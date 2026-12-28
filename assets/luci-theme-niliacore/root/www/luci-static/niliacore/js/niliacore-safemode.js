@@ -129,7 +129,7 @@
 		st.id = 'nilia-safemode-style';
 		st.textContent = [
 			'/* NiliaCore Safe Mode & Critical Service Lockout Shield */',
-			'.nilia-sm-btn{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 11px;border-radius:var(--nilia-radius-sm,8px);border:1px solid var(--nilia-border-subtle,rgba(255,255,255,.1));background:var(--nilia-surface-2,rgba(255,255,255,.04));color:var(--nilia-fg-secondary,#c4c5cc);font-size:12px;font-weight:600;font-family:inherit;cursor:pointer;white-space:nowrap;flex-shrink:0;transition:background 140ms ease,border-color 140ms ease,color 140ms ease,box-shadow 140ms ease;}',
+			'.nilia-sm-btn{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 11px;margin-inline-end:4px;border-radius:var(--nilia-radius-sm,8px);border:1px solid var(--nilia-border-subtle,rgba(255,255,255,.1));background:var(--nilia-surface-2,rgba(255,255,255,.04));color:var(--nilia-fg-secondary,#c4c5cc);font-size:12px;font-weight:600;font-family:inherit;cursor:pointer;white-space:nowrap;flex-shrink:0;transition:background 140ms ease,border-color 140ms ease,color 140ms ease,box-shadow 140ms ease;}',
 			'.nilia-sm-btn:hover{border-color:var(--nilia-border-strong,rgba(255,209,107,.45));color:var(--nilia-fg,#faf9f5);background:var(--nilia-accent-soft,rgba(255,209,107,.12));}',
 			'.nilia-sm-btn:focus-visible{outline:2px solid var(--nilia-accent,#ffd16b);outline-offset:2px;}',
 			'.nilia-sm-btn.is-armed{background:var(--nilia-accent-soft,rgba(255,209,107,.16));border-color:var(--nilia-accent,#ffd16b);color:var(--nilia-accent,#ffd16b);box-shadow:0 0 0 1px rgba(255,209,107,.18),0 0 16px var(--nilia-accent-glow,rgba(255,190,63,.2));}',
@@ -727,27 +727,26 @@
 			topbarBtn = btn;
 		}
 
-		/* Place right next to .nilia-lang-btn or #proton-mode-toggle / .nilia-theme-btn */
-		var langBtn = menubarInner.querySelector('.nilia-lang-btn');
+		/* Place Safe Mode pill cleanly BEFORE the compact utility icon cluster
+		   (Search · Theme · Lang · Width · Poll) so icons stay grouped and never shift on expand */
+		var searchBox = document.getElementById('proton-search-container');
 		var themeBtn = menubarInner.querySelector('.nilia-theme-btn') || document.getElementById('proton-mode-toggle');
+		var langBtn = menubarInner.querySelector('.nilia-lang-btn');
 		var widthBtn = document.getElementById('proton-width-toggle');
 		var indicators = document.getElementById('indicators');
+		var anchor = (searchBox && searchBox.parentNode === menubarInner) ? searchBox
+			: (themeBtn && themeBtn.parentNode === menubarInner) ? themeBtn
+			: (langBtn && langBtn.parentNode === menubarInner) ? langBtn
+			: (widthBtn && widthBtn.parentNode === menubarInner) ? widthBtn
+			: (indicators && indicators.parentNode === menubarInner) ? indicators
+			: null;
 
-		if (langBtn && langBtn.parentNode === menubarInner) {
-			if (langBtn.nextElementSibling !== topbarBtn) {
-				langBtn.insertAdjacentElement('afterend', topbarBtn);
-			}
-		} else if (themeBtn && themeBtn.parentNode === menubarInner) {
-			if (themeBtn.nextElementSibling !== topbarBtn) {
-				themeBtn.insertAdjacentElement('afterend', topbarBtn);
+		if (anchor) {
+			if (topbarBtn.nextElementSibling !== anchor) {
+				menubarInner.insertBefore(topbarBtn, anchor);
 			}
 		} else if (!topbarBtn.parentNode) {
-			var anchor = widthBtn || indicators;
-			if (anchor && anchor.parentNode === menubarInner) {
-				menubarInner.insertBefore(topbarBtn, anchor);
-			} else {
-				menubarInner.appendChild(topbarBtn);
-			}
+			menubarInner.appendChild(topbarBtn);
 		}
 
 		updateTopbarButton();

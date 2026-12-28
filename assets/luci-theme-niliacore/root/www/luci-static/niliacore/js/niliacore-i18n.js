@@ -607,6 +607,14 @@
 		'Inbox Balance Found': 'مانده بسته از پیامک یافت شد',
 		'Inbox Scan Complete': 'اسکن صندوق ورودی تکمیل شد',
 		'No carrier balance SMS found in inbox yet.': 'هنوز پیامکی از مانده بسته اپراتور در صندوق ورودی یافت نشد.',
+		'No carrier balance SMS found in inbox.': 'هیچ پیامکی از مانده بسته اپراتور در صندوق ورودی یافت نشد.',
+		'5G/LTE modem is registered in SMS-only mode (CREG 0,6) without CSFB/IMS USSD. Use SMS Balance Inquiry or Scan Inbox SMS instead.': 'مودم 5G/LTE در حالت فقط پیامک (CREG 0,6) بدون پشتیبانی از USSD شبکه ثبت شده است. از استعلام پیامکی یا اسکن صندوق ورودی استفاده کنید.',
+		'No USSD reply received from carrier within 8s. Try SMS Balance Inquiry or Scan Inbox SMS.': 'در ۸ ثانیه پاسخی از کد USSD اپراتور دریافت نشد. استعلام پیامکی یا اسکن صندوق ورودی را امتحان کنید.',
+		'Invalid USSD code (use digits, * and # only).': 'کد USSD نامعتبر است (فقط از اعداد، * و # استفاده کنید).',
+		'Invalid or empty SMS shortcode.': 'شماره کوتاه پیامک نامعتبر یا خالی است.',
+		'Invalid or empty SMS inquiry message.': 'متن پیامک استعلام نامعتبر یا خالی است.',
+		'Failed to invoke x28-sms': 'خطا در اجرای سرویس پیامک (x28-sms)',
+		'Failed to send SMS via modem': 'ارسال پیامک از طریق مودم ناموفق بود',
 		'Inbox Scan Failed': 'خطا در اسکن صندوق ورودی',
 		'USSD Code Required': 'کد USSD الزامی است',
 		'Enter a valid USSD code such as *555*1*4*1#.': 'یک کد USSD معتبر مانند *555*1*4*1# وارد کنید.',
@@ -4754,6 +4762,10 @@
 		{
 			re: /^Force DNS ports:\s*(.+?)\.?$/i,
 			fn: function (_, ports) { return 'پورت‌های DNS اجباری: ' + toFaDigits(ports) + '.'; }
+		},
+		{
+			re: /^SMS sent to ([^,]+), but no carrier reply arrived within 24s\. Try Scan Inbox SMS in a moment\.$/,
+			fn: function (_, dest) { return 'پیامک به ' + dest + ' ارسال شد، اما ظرف ۲۴ ثانیه پاسخی از اپراتور نرسید. لحظاتی دیگر اسکن پیامک‌های دریافتی را بزنید.'; }
 		}
 	];
 

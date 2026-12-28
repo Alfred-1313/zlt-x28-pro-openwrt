@@ -5234,8 +5234,6 @@ textarea::placeholder {
 }
 .nilia-suite-kpis-6 {
     grid-template-columns: repeat(6, minmax(0, 1fr));
-    margin-top: 0;
-    flex: 1 1 560px;
 }
 @media (max-width: 1180px) {
     .nilia-suite-kpis-6 {
@@ -5661,6 +5659,7 @@ html[dir="rtl"] .proton-log-viewer,
 html[dir="rtl"] textarea[readonly],
 html[dir="rtl"] textarea#log_textarea,
 html[dir="rtl"] body[data-page*="log"] textarea,
+html[dir="rtl"] body[data-page*="passwall2"] textarea,
 html[dir="rtl"] table.assoclist .ifacebadge,
 html[dir="rtl"] #cbi-firewall-rule .ifacebadge,
 html[dir="rtl"] td.nilia-pw2b-num,
@@ -6291,4 +6290,8 @@ html[dir="rtl"] .login-submit-icon {
 html[dir="rtl"] .nilia-theme-btn.nilia-login-theme-btn {
     left: 16px !important;
     right: auto !important;
+}
+html[dir="rtl"] body[data-page*="passwall2"] textarea {
+    text-align: left !important;
+    font-family: var(--nilia-font-mono);
 }

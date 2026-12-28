@@ -202,7 +202,7 @@ def _normalize_tarinfo(ti: tarfile.TarInfo) -> tarfile.TarInfo:
     ti.gname = "root"
     if ti.isdir():
         ti.mode = 0o755
-    elif ti.name in {"etc/init.d/x28-bwlimit", "etc/hotplug.d/iface/96-x28-guestwifi", "usr/libexec/x28-procstat", "usr/bin/x28-adblock-update", "usr/bin/x28-pw2-adblock-sync", "usr/bin/x28-pw2-daily-update", "usr/bin/x28-pw2-bench", "usr/bin/x28-pw2-balancer-sync", "usr/bin/x28-backup-rotate", "usr/bin/x28-balance", "usr/bin/x28-diag", "usr/bin/x28-quota", "usr/bin/x28-rflog", "usr/bin/x28-tgbot", "usr/bin/x28-guestwifi", "usr/bin/x28-bootguard", "usr/bin/x28-ota", "usr/bin/x28-wol-sched", "usr/bin/x28-safemode", "lib/netifd/proto/x28_mipc.sh", "sbin/x28-plmn-scan", "sbin/x28-modem-status"}:
+    elif ti.name in {"etc/init.d/x28-bwlimit", "etc/hotplug.d/iface/96-x28-guestwifi", "usr/libexec/x28-procstat", "usr/bin/x28-adblock-update", "usr/bin/x28-pw2-adblock-sync", "usr/bin/x28-pw2-daily-update", "usr/bin/x28-pw2-bench", "usr/bin/x28-pw2-balancer-sync", "usr/bin/x28-backup-rotate", "usr/bin/x28-balance", "usr/bin/x28-diag", "usr/bin/x28-quota", "usr/bin/x28-rflog", "usr/bin/x28-tgbot", "usr/bin/x28-guestwifi", "usr/bin/x28-bootguard", "usr/bin/x28-ota", "usr/bin/x28-wol-sched", "usr/bin/x28-safemode", "usr/bin/x28-shecan-rescue", "lib/netifd/proto/x28_mipc.sh", "sbin/x28-plmn-scan", "sbin/x28-modem-status"}:
         ti.mode = 0o755
     elif ti.name in {"etc/config/niliacore", "etc/config/x28_tgbot"}:
         ti.mode = 0o600
@@ -808,26 +808,44 @@ uci set passwall2.@global[0].loglevel='error'
 uci set passwall2.@global[0].dns_redirect='1'
 uci set passwall2.@global_xray[0].sniffing_override_dest='1'
 
-# Iran Direct shunt rule (in default group, includes Shecan domains & DNS IPs)
+# Remove upstream CN/RU shunt rules and unused sample nodes so only IR rules exist by default
+for _s in DirectFront ProxyFront DirectGame ProxyGame CN Russia_Block Russia examplenode rulenode; do
+  uci -q delete "passwall2.${{_s}}" || true
+done
+
+# Iran Direct shunt rule (IR group, includes Shecan & Iranian Smart-DNS domains/IPs)
 uci set passwall2.Iran='shunt_rules'
 uci set passwall2.Iran.remarks='Iran & Shecan Direct'
-uci -q delete passwall2.Iran.group || true
+uci set passwall2.Iran.group='IR'
 uci set passwall2.Iran.network='tcp,udp'
 uci set passwall2.Iran.domain_list='geosite:ir
 geosite:category-ir
 regexp:.*\\.ir$
 domain:shecan.ir
-domain:shecan.org'
+domain:shecan.org
+domain:403.online
+domain:electro-team.ir
+domain:radar.game
+domain:begzar.ir'
 uci set passwall2.Iran.ip_list='geoip:ir
 geoip:private
 178.22.122.100/32
 178.22.122.101/32
 185.51.200.2/32
-185.51.200.1/32'
+185.51.200.1/32
+10.202.10.202/32
+10.202.10.102/32
+10.202.10.10/32
+10.202.10.11/32
+78.157.42.100/32
+78.157.42.101/32
+185.55.226.26/32
+185.55.225.25/32'
 
-# Zero-RAM Xray Ads & Malware Blackhole shunt rule
+# Zero-RAM Xray Ads & Malware Blackhole shunt rule (IR group)
 uci set passwall2.AdsBlock='shunt_rules'
 uci set passwall2.AdsBlock.remarks='Ads & Malware Block'
+uci set passwall2.AdsBlock.group='IR'
 uci set passwall2.AdsBlock.network='tcp,udp'
 uci set passwall2.AdsBlock.domain_list='geosite:category-ads-all
 geosite:malware
@@ -841,6 +859,7 @@ uci set passwall2.iran_shunt='nodes'
 uci set passwall2.iran_shunt.remarks='Iran Shunt (Ready for Proxy)'
 uci set passwall2.iran_shunt.type='Xray'
 uci set passwall2.iran_shunt.protocol='_shunt'
+uci set passwall2.iran_shunt.shunt_group='IR'
 uci set passwall2.iran_shunt.domainStrategy='IPIfNonMatch'
 uci set passwall2.iran_shunt.domainMatcher='hybrid'
 uci set passwall2.iran_shunt.Iran='_direct'
@@ -923,14 +942,54 @@ fi
 /etc/init.d/x28-bwlimit enable
 /etc/init.d/x28-bwlimit start >/dev/null 2>&1 || true
 
-# Shecan anti-poisoning SNI rescue (routes Iran 10.10.34.34-37 sinkholes into PSW2)
+# Shecan / Iranian Smart-DNS bypass + anti-poisoning SNI rescue
 cat << 'SREOF' > /usr/bin/x28-shecan-rescue
 #!/bin/sh
-iptables -t mangle -L PSW2 >/dev/null 2>&1 || exit 0
-for cidr in 10.10.34.34/31 10.10.34.36/31; do
-  iptables -t mangle -C PREROUTING -d "$cidr" -j PSW2 2>/dev/null || \
-    iptables -t mangle -I PREROUTING 1 -d "$cidr" -j PSW2
-done
+# 1. Bypass PassWall 2 PSW2_DNS & AdBlock-Fast force_dns hijacking for Iranian Smart-DNS
+#    servers (Shecan Free/Pro, 403.online, Radar Game, Electro, Begzar).
+SMART_DNS_IPS="
+178.22.122.100/32
+178.22.122.101/32
+185.51.200.1/32
+185.51.200.2/32
+10.202.10.202/32
+10.202.10.102/32
+10.202.10.10/32
+10.202.10.11/32
+78.157.42.100/32
+78.157.42.101/32
+185.55.226.26/32
+185.55.225.25/32
+"
+if command -v iptables >/dev/null 2>&1; then
+  iptables -t nat -N X28_SMARTDNS_BYPASS 2>/dev/null || iptables -t nat -F X28_SMARTDNS_BYPASS
+  for ip in $SMART_DNS_IPS; do
+    iptables -t nat -A X28_SMARTDNS_BYPASS -d "$ip" -p udp --dport 53 -j ACCEPT
+    iptables -t nat -A X28_SMARTDNS_BYPASS -d "$ip" -p tcp --dport 53 -j ACCEPT
+  done
+  while iptables -t nat -D PREROUTING -j X28_SMARTDNS_BYPASS 2>/dev/null; do :; done
+  iptables -t nat -I PREROUTING 1 -j X28_SMARTDNS_BYPASS
+
+  if iptables -t filter -L forwarding_rule >/dev/null 2>&1; then
+    iptables -t filter -N X28_SMARTDNS_FWD 2>/dev/null || iptables -t filter -F X28_SMARTDNS_FWD
+    for ip in $SMART_DNS_IPS; do
+      iptables -t filter -A X28_SMARTDNS_FWD -d "$ip" -p udp --dport 53 -j ACCEPT
+      iptables -t filter -A X28_SMARTDNS_FWD -d "$ip" -p tcp --dport 53 -j ACCEPT
+      iptables -t filter -A X28_SMARTDNS_FWD -d "$ip" -p tcp --dport 853 -j ACCEPT
+      iptables -t filter -A X28_SMARTDNS_FWD -d "$ip" -p udp --dport 853 -j ACCEPT
+    done
+    while iptables -t filter -D forwarding_rule -j X28_SMARTDNS_FWD 2>/dev/null; do :; done
+    iptables -t filter -I forwarding_rule 1 -j X28_SMARTDNS_FWD
+  fi
+
+  # 2. Route Iran DNS-poisoning sinkhole IPs (10.10.34.34-37) into PassWall 2 PSW2 chain
+  if iptables -t mangle -L PSW2 >/dev/null 2>&1; then
+    for cidr in 10.10.34.34/31 10.10.34.36/31; do
+      iptables -t mangle -C PREROUTING -d "$cidr" -j PSW2 2>/dev/null || \
+        iptables -t mangle -I PREROUTING 1 -d "$cidr" -j PSW2
+    done
+  fi
+fi
 SREOF
 chmod +x /usr/bin/x28-shecan-rescue
 grep -q 'x28-shecan-rescue' /etc/firewall.user 2>/dev/null || echo '/usr/bin/x28-shecan-rescue' >> /etc/firewall.user
