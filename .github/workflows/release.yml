@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. 2.0.0)'
+        description: 'Release version (e.g. 1.0.0)'
         required: true
 
 permissions:
@@ -38,9 +38,19 @@ jobs:
 
       - name: Validate JS, Shell & Python syntax
         run: |
-          find assets/luci-theme-niliacore/root/www -name '*.js' -exec node --check {} +
-          for s in assets/luci-theme-niliacore/root/usr/bin/x28-* assets/luci-theme-niliacore/root/sbin/x28-* assets/luci-theme-niliacore/root/lib/netifd/proto/x28_mipc.sh; do
-            [ -f "$s" ] && sh -n "$s"
+          find assets/luci-theme-niliacore/root/www assets/x28-bwlimit/www -name '*.js' -print0 | xargs -0 -n 1 node --check
+          for js in assets/niliacore-theme/*.js assets/x28-core-theme/*.js; do
+            if [ -f "$js" ]; then node --check "$js"; fi
+          done
+          for s in \
+            assets/luci-theme-niliacore/root/usr/bin/x28-* \
+            assets/luci-theme-niliacore/root/sbin/x28-* \
+            assets/luci-theme-niliacore/root/lib/netifd/proto/x28_mipc.sh \
+            assets/luci-theme-niliacore/root/etc/hotplug.d/iface/96-x28-guestwifi \
+            assets/x28-bwlimit/etc/init.d/x28-bwlimit \
+            assets/x28-bwlimit/usr/libexec/x28-procstat \
+            assets/niliacore-theme/x28-*; do
+            if [ -f "$s" ]; then sh -n "$s"; fi
           done
           python3 -m py_compile scripts/provision_x28.py scripts/build_ota_release.py
 

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Re-apply Guest Wi-Fi traffic shaping limit when the guest interface comes up
+# Note: hotplug-call sources this file — never call exit at top level.
+if [ "$INTERFACE" = "guest" ] && [ "$ACTION" = "ifup" ] && [ -x /usr/bin/x28-guestwifi ]; then
+	/usr/bin/x28-guestwifi --reapply-tc >/dev/null 2>&1 || true
+fi

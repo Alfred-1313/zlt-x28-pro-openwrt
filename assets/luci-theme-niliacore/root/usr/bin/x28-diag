@@ -14,7 +14,7 @@ die() {
 
 [ -n "$ACTION" ] || die "usage: x28-diag <action> [target]"
 
-if [ "$ACTION" = "status" ]; then
+if [ "$ACTION" = "status" ] || [ "$ACTION" = "--status" ]; then
 	WAN4_DEV=$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
 	if [ -z "$WAN4_DEV" ] && command -v ubus >/dev/null 2>&1 && command -v jsonfilter >/dev/null 2>&1; then
 		WAN4_DEV=$(ubus call network.interface.wan status 2>/dev/null | jsonfilter -e '@.l3_device' 2>/dev/null)
@@ -26,7 +26,7 @@ if [ "$ACTION" = "status" ]; then
 	PW2_INST=0
 	[ -x /etc/init.d/passwall2 ] && PW2_INST=1
 	PW2_RUN=0
-	if pgrep -f "/xray" >/dev/null 2>&1 || pgrep -x xray >/dev/null 2>&1; then
+	if pgrep -f "/xray" >/dev/null 2>&1 || pgrep -x xray >/dev/null 2>&1 || pgrep -f "/sing-box" >/dev/null 2>&1 || pgrep -x sing-box >/dev/null 2>&1; then
 		PW2_RUN=1
 	fi
 	PW2_REM=""
@@ -168,7 +168,7 @@ PW2_ADDR=""
 PW2_PORT=""
 
 load_pw2_info() {
-	if pgrep -f "/xray" >/dev/null 2>&1 || pgrep -x xray >/dev/null 2>&1; then
+	if pgrep -f "/xray" >/dev/null 2>&1 || pgrep -x xray >/dev/null 2>&1 || pgrep -f "/sing-box" >/dev/null 2>&1 || pgrep -x sing-box >/dev/null 2>&1; then
 		PW2_RUNNING=1
 	else
 		PW2_RUNNING=0

@@ -24,5 +24,5 @@ All notable changes to **NiliaCore X28 Pro Suite** for **ZLT X28** & **ZLT X28 P
 - **Dual-Mode Diagnostics** (`Network → Diagnostics`): Auto-detecting Ping, Traceroute, and Nslookup over **Direct WAN** (bypassing PassWall 2 by default) or **Via PassWall 2**.
 
 ### Resilience, Boot Guard & OTA
-- **Dual-Slot A/B Boot Guard** (`System → Boot & OTA`): Read-only MT6890 Slot A/B boot integrity monitor (`x28-bootok`) with verified `misc` partition backup snapshots and rotating system backups.
-- **1-Click GitHub OTA & Rollback**: SHA-256 verified suite updates directly from GitHub Releases with automatic rollback snapshots and strict preservation of `/etc/config/*` user credentials.
+- **Dual-Slot A/B Boot Guard** (`System → Boot & OTA`): Read-only MT6890 Slot A/B boot integrity monitor (`x28-bootok`) with 1-click PC-side browser **`Download misc Backup`** (zero router flash wear) and rotating system backups.
+- **1-Click GitHub OTA & Rollback**: SHA-256 verified suite updates directly from GitHub Releases with a formatted OTA changelog renderer, automatic rollback snapshots, and strict preservation of `/etc/config/*` user credentials.

@@ -1,6 +1,6 @@
 #!/bin/sh
 # X28 1-Click Isolated Guest Wi-Fi Manager (mt_wifi secondary VIFs + isolated firewall zone)
-# Usage: x28-guestwifi [--status | --apply <0|1> <ssid> <pass> <2g|5g|both> <limit_mbps>]
+# Usage: x28-guestwifi [--status | --apply <0|1> <ssid> <pass> <2g|5g|both> <limit_mbps> | --reapply-tc]
 
 GUEST_SUBNET="192.168.79"
 
@@ -176,8 +176,21 @@ cmd_apply() {
 	cmd_status
 }
 
+cmd_reapply_tc() {
+	local auto lim
+	auto=$(uci -q get network.guest.auto 2>/dev/null || echo 0)
+	lim=$(uci -q get network.guest.x28_guest_limit_mbps 2>/dev/null || echo 0)
+	echo "$lim" | grep -Eq '^[0-9]+$' || lim=0
+	if [ "$auto" = "1" ] && [ "$lim" -gt 0 ]; then
+		apply_tc_limit "$lim"
+	else
+		apply_tc_limit 0
+	fi
+}
+
 case "${1:-status}" in
 	--status|status) cmd_status ;;
 	--apply) shift; cmd_apply "$@" ;;
-	*) echo "Usage: $0 [--status | --apply <0|1> <ssid> <pass> <2g|5g|both> <limit_mbps>]" >&2; exit 1 ;;
+	--reapply-tc) cmd_reapply_tc ;;
+	*) echo "Usage: $0 [--status | --apply <0|1> <ssid> <pass> <2g|5g|both> <limit_mbps> | --reapply-tc]" >&2; exit 1 ;;
 esac

@@ -111,7 +111,7 @@
 	var a = localStorage.getItem('proton-accent-color') || 'blue';
 	var c = {
 		default: { accent: '#4b5563', hover: '#374151', glow: 'rgba(75, 85, 99, 0.22)', rgb: '75, 85, 99' },
-		blue:    { accent: '#ffd16b', hover: '#7db2ff', glow: 'rgba(94, 158, 255, 0.18)', rgb: '94, 158, 255' },
+		blue:    { accent: '#ffd16b', hover: '#ffdf91', glow: 'rgba(255, 209, 107, 0.18)', rgb: '255, 209, 107' },
 		purple:  { accent: '#a78bfa', hover: '#c3b4ff', glow: 'rgba(167, 139, 250, 0.22)', rgb: '167, 139, 250' },
 		green:   { accent: '#34d399', hover: '#2fb885', glow: 'rgba(52, 211, 153, 0.18)', rgb: '52, 211, 153' },
 		orange:  { accent: '#fb923c', hover: '#f47c1f', glow: 'rgba(251, 146, 60, 0.20)', rgb: '251, 146, 60' },
@@ -171,7 +171,7 @@
 	window.protonApplyHostnameLogo = applyHostnameLogo;
 	window.addEventListener('proton-settings-synced', applyHostnameLogo);
 
-	var bgSolid = themeMode === 'light' ? '#ffffff' : '#0c0d0f';
+	var bgSolid = themeMode === 'light' ? '#f9f8f4' : '#0c0d0f';
 	document.documentElement.style.setProperty('background-color', bgSolid);
 })();
 </script>
@@ -194,23 +194,23 @@ html {
 	background-color: #0c0d0f;
 }
 :root[data-theme="light"] {
-	background-color: #ffffff;
+	background-color: #f9f8f4;
 }
 body {
 	min-height: 100%;
 	margin: 0;
 	background-color: inherit;
 	background-image:
-		radial-gradient(circle at 20% 30%, rgba(var(--proton-accent-rgb, 94, 158, 255), 0.06) 0%, transparent 50%),
-		radial-gradient(circle at 80% 70%, rgba(var(--proton-accent-rgb, 94, 158, 255), 0.03) 0%, transparent 50%),
+		radial-gradient(circle at 20% 30%, rgba(var(--proton-accent-rgb, 255, 209, 107), 0.06) 0%, transparent 50%),
+		radial-gradient(circle at 80% 70%, rgba(var(--proton-accent-rgb, 255, 209, 107), 0.03) 0%, transparent 50%),
 		linear-gradient(135deg, #0c0d0f 0%, #18191c 100%);
 	background-attachment: fixed;
 }
 :root[data-theme="light"] body {
 	background-image:
-		radial-gradient(circle at 20% 30%, rgba(var(--proton-accent-rgb, 75, 85, 99), 0.04) 0%, transparent 50%),
-		radial-gradient(circle at 80% 70%, rgba(var(--proton-accent-rgb, 75, 85, 99), 0.025) 0%, transparent 50%),
-		linear-gradient(135deg, #ffffff 0%, #f8f9fa 100%);
+		radial-gradient(circle at 20% 30%, rgba(var(--proton-accent-rgb, 146, 81, 0), 0.04) 0%, transparent 50%),
+		radial-gradient(circle at 80% 70%, rgba(var(--proton-accent-rgb, 146, 81, 0), 0.025) 0%, transparent 50%),
+		linear-gradient(135deg, #f9f8f4 0%, #f1efe8 100%);
 }
 
 /* Critical: keep header height stable before cascade.css loads */
@@ -286,7 +286,7 @@ body {
 <link rel="stylesheet" media="screen" fetchpriority="high" href="{{ media }}/css/cascade.css" />
 {%
 	let __rawCustomCss = type(protonSettings.custom_css) == 'string' ? protonSettings.custom_css : '';
-	let __safeCustomCss = replace(__rawCustomCss, /<\/style/gi, '');
+	let __safeCustomCss = replace(__rawCustomCss, /</g, '\\3c ');
 -%}
 <style id="proton-custom-css">{{ __safeCustomCss }}</style>
 
@@ -648,7 +648,7 @@ body {
 	<div id="menubar-inner">
 		<h2 class="navigation"><a id="navigation" name="navigation">{{ _('Navigation') }}</a></h2>
 
-		<span class="hostname"><a class="nilia-brand-link" href="{{ dispatcher.build_url('admin/status/overview') }}"><svg class="nilia-brand-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#ffcf60"/><g fill="#12110f"><path fill-rule="evenodd" d="M7 5h10a8 8 0 0 1 0 16h-4v5l-6 2V5Zm6 5v6h4a3 3 0 0 0 0-6Z"/><circle cx="23" cy="25" r="3"/></g></svg><span class="nilia-brand-text">{{ striptags(boardinfo.hostname ?? '?') }}</span></a></span>
+		<span class="hostname"><a class="nilia-brand-link" href="{{ dispatcher.build_url('admin/status/overview') }}"><svg class="nilia-brand-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#ffd16b"/><g fill="#1d1606"><path fill-rule="evenodd" d="M7 5h10a8 8 0 0 1 0 16h-4v5l-6 2V5Zm6 5v6h4a3 3 0 0 0 0-6Z"/><circle cx="23" cy="25" r="3"/></g></svg><span class="nilia-brand-text">{{ striptags(boardinfo.hostname ?? '?') }}</span></a></span>
 		<div id="mainmenu"></div>
 		<div id="proton-search-container"></div>
 		<span id="indicators"></span>

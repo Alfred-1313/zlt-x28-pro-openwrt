@@ -13,10 +13,24 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSET_ROOT = ROOT / "assets" / "luci-theme-niliacore" / "root"
+BWLIMIT_ROOT = ROOT / "assets" / "x28-bwlimit"
+NILIA_EXTRA_DIR = ROOT / "assets" / "niliacore-theme"
 DIST_DIR = ROOT / "dist"
+
+EXTRA_VIEWS = {
+    "15_temperature.js": "www/luci-static/resources/view/status/include/15_temperature.js",
+    "20_memory.js": "www/luci-static/resources/view/status/include/20_memory.js",
+    "telephony-contacts.js": "www/luci-static/resources/view/x28-telephony/contacts.js",
+    "telephony-api.js": "www/luci-static/resources/view/x28-telephony/api.js",
+    "x28-adblock-update": "usr/bin/x28-adblock-update",
+    "x28-pw2-adblock-sync": "usr/bin/x28-pw2-adblock-sync",
+    "x28-pw2-daily-update": "usr/bin/x28-pw2-daily-update",
+    "x28-backup-rotate": "usr/bin/x28-backup-rotate",
+}
 
 EXEC_PATHS = {
     "etc/init.d/x28-bwlimit",
+    "etc/hotplug.d/iface/96-x28-guestwifi",
     "usr/libexec/x28-procstat",
     "usr/bin/x28-adblock-update",
     "usr/bin/x28-pw2-adblock-sync",
@@ -44,34 +58,64 @@ def read_version() -> str:
     return vf.read_text(encoding="utf-8").strip() if vf.exists() else "1.0.0"
 
 
+def collect_entries() -> list[tuple[str, Path]]:
+    """Collect runtime OTA entries with ASSET_ROOT winning on any path overlap."""
+    entries: dict[str, Path] = {}
+
+    def register(rel: str, fp: Path) -> None:
+        # Never overwrite user secrets/configs on OTA extract (tar also excludes etc/config/*)
+        if rel.startswith("etc/config/"):
+            return
+        if rel not in entries:
+            entries[rel] = fp
+
+    # 1. Primary standalone NiliaCore root (highest precedence)
+    for dirpath, _, filenames in os.walk(ASSET_ROOT):
+        for fn in sorted(filenames):
+            fp = Path(dirpath) / fn
+            rel = fp.relative_to(ASSET_ROOT).as_posix()
+            register(rel, fp)
+
+    # 2. Bandwidth Limits & QoS runtime files (etc/config/* strictly excluded above)
+    if not BWLIMIT_ROOT.exists():
+        raise FileNotFoundError(f"Missing x28-bwlimit asset directory: {BWLIMIT_ROOT}")
+    for dirpath, _, filenames in os.walk(BWLIMIT_ROOT):
+        for fn in sorted(filenames):
+            fp = Path(dirpath) / fn
+            rel = fp.relative_to(BWLIMIT_ROOT).as_posix()
+            register(rel, fp)
+
+    # 3. Extra runtime views & helper scripts from assets/niliacore-theme/
+    for src_name, dst_rel in EXTRA_VIEWS.items():
+        fp = NILIA_EXTRA_DIR / src_name
+        if not fp.exists():
+            raise FileNotFoundError(f"Missing extra OTA runtime asset: {fp}")
+        register(dst_rel, fp)
+
+    return sorted(entries.items(), key=lambda item: item[0])
+
+
 def build(version: str) -> None:
     DIST_DIR.mkdir(parents=True, exist_ok=True)
     tar_name = f"x28-niliacore-suite-{version}.tar.gz"
     tar_path = DIST_DIR / tar_name
     sha_path = DIST_DIR / f"{tar_name}.sha256"
 
-    count = 0
+    entries = collect_entries()
     with tarfile.open(tar_path, "w:gz") as tf:
-        for dirpath, _, filenames in os.walk(ASSET_ROOT):
-            for fn in sorted(filenames):
-                fp = Path(dirpath) / fn
-                rel = fp.relative_to(ASSET_ROOT).as_posix()
-                # Never overwrite user secrets/configs on OTA extract (tar also excludes etc/config/*)
-                if rel.startswith("etc/config/"):
-                    continue
-                ti = tf.gettarinfo(str(fp), arcname=rel)
-                ti.uid = 0
-                ti.gid = 0
-                ti.uname = "root"
-                ti.gname = "root"
-                ti.mode = 0o755 if rel in EXEC_PATHS else 0o644
-                with open(fp, "rb") as f:
-                    tf.addfile(ti, f)
-                count += 1
+        for rel, fp in entries:
+            ti = tf.gettarinfo(str(fp), arcname=rel)
+            ti.uid = 0
+            ti.gid = 0
+            ti.uname = "root"
+            ti.gname = "root"
+            ti.mode = 0o755 if rel in EXEC_PATHS else 0o644
+            with open(fp, "rb") as f:
+                tf.addfile(ti, f)
 
     digest = hashlib.sha256(tar_path.read_bytes()).hexdigest()
     sha_path.write_text(f"{digest}  {tar_name}\n", encoding="utf-8", newline="\n")
-    print(f"Built {tar_path} ({count} files, {tar_path.stat().st_size:,} bytes)")
+    print(f"Built {tar_path} ({len(entries)} files, {tar_path.stat().st_size:,} bytes)")
     print(f"SHA-256: {digest}")
 
 

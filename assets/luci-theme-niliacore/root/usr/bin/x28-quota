@@ -4,6 +4,29 @@
 
 STATE_FLASH="/etc/x28-quota.json"
 STATE_TMP="/tmp/x28-quota-state.json"
+LOCK_FILE="/tmp/x28-quota.lock"
+
+with_lock() {
+	if command -v flock >/dev/null 2>&1; then
+		(
+			flock -x 9 || exit 1
+			"$@"
+		) 9>"$LOCK_FILE"
+	else
+		local ldir="${LOCK_FILE}.d" i=0 rc=0
+		while ! mkdir "$ldir" 2>/dev/null; do
+			i=$((i + 1))
+			[ "$i" -ge 30 ] && return 1
+			sleep 1
+		done
+		trap "rmdir '$ldir' 2>/dev/null || true" EXIT INT TERM
+		"$@"
+		rc=$?
+		rmdir "$ldir" 2>/dev/null || true
+		trap - EXIT INT TERM
+		return "$rc"
+	fi
+}
 
 detect_wan_dev() {
 	local d
@@ -83,8 +106,9 @@ local cur_tx = read_num("/sys/class/net/" .. wdev .. "/statistics/tx_bytes")
 local st = load_json(tmp_path) or load_json(flash_path) or {}
 
 if action == "reset" or st.cycle_id ~= cycle_id then
-	local init_rx = (action == "reset") and 0 or cur_rx
-	local init_tx = (action == "reset") and 0 or cur_tx
+	local is_first_init = (action ~= "reset" and st.cycle_id == nil)
+	local init_rx = is_first_init and cur_rx or 0
+	local init_tx = is_first_init and cur_tx or 0
 	st = {
 		cycle_id = cycle_id,
 		rx_total = init_rx,
@@ -242,13 +266,13 @@ print(jsonc.stringify({
 
 case "${1:-status}" in
 	--sample)
-		run_lua_quota sample
+		with_lock run_lua_quota sample
 		;;
 	--status|status)
-		run_lua_quota status
+		with_lock run_lua_quota status
 		;;
 	--reset)
-		run_lua_quota reset
+		with_lock run_lua_quota reset
 		;;
 	--save)
 		en="${2:-1}"; cap="${3:-100}"; rday="${4:-1}"; wp="${5:-80}"; cp="${6:-95}"; ov="${7:-1}"
@@ -269,7 +293,7 @@ case "${1:-status}" in
 		uci -q set "x28_quota.main.crit_pct=$cp"
 		uci -q set "x28_quota.main.show_overview=$ov"
 		uci -q commit x28_quota
-		run_lua_quota status
+		with_lock run_lua_quota status
 		;;
 	*)
 		echo "Usage: $0 [--sample | --status | --save <en> <cap_gb> <reset_day> <warn> <crit> <ov> | --reset]" >&2

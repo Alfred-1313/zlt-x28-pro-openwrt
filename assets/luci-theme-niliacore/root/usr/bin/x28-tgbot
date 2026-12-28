@@ -25,23 +25,35 @@ load_cfg() {
 	HOST=$(uci -q get system.@system[0].hostname || hostname)
 }
 
+get_wan_dev() {
+	local d
+	d=$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+	if [ -z "$d" ] && command -v ubus >/dev/null 2>&1 && command -v jsonfilter >/dev/null 2>&1; then
+		d=$(ubus call network.interface.wan status 2>/dev/null | jsonfilter -e '@.l3_device' 2>/dev/null)
+	fi
+	printf '%s' "$d"
+}
+
 tg_send() {
-	local text="$1"
+	local text="$1" resp ok
 	[ -n "$BOT_TOKEN" ] && [ -n "$CHAT_ID" ] || return 1
-	curl -4 -sS --connect-timeout 6 --max-time 12 \
+	resp=$(curl -4 -fsS --connect-timeout 6 --max-time 12 \
 		-X POST "${API_BASE}/bot${BOT_TOKEN}/sendMessage" \
 		--data-urlencode "chat_id=${CHAT_ID}" \
 		--data-urlencode "text=${text}" \
-		-d "disable_web_page_preview=true" >/dev/null 2>&1
+		-d "disable_web_page_preview=true" 2>/dev/null) || return 1
+	ok=$(printf '%s' "$resp" | jsonfilter -e '@.ok' 2>/dev/null)
+	[ "$ok" = "true" ]
 }
 
 build_status_text() {
-	local up mem wan_ip pw2_st temp_c
+	local up mem wdev wan_ip pw2_st temp_c
 	up=$(uptime | sed 's/.*up *//; s/, *load.*//')
 	mem=$(free -m | awk '/Mem:/{printf "%d/%d MB free", $7, $2}')
-	wan_ip=$(ip -4 addr show dev "$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')" 2>/dev/null | awk '/inet /{print $2; exit}')
+	wdev=$(get_wan_dev)
+	wan_ip=$([ -n "$wdev" ] && ip -4 addr show dev "$wdev" 2>/dev/null | awk '/inet /{print $2; exit}')
 	pw2_st="Stopped"
-	if pgrep -f "/xray" >/dev/null 2>&1 || pgrep -x xray >/dev/null 2>&1; then
+	if pgrep -f "/xray" >/dev/null 2>&1 || pgrep -x xray >/dev/null 2>&1 || pgrep -f "/sing-box" >/dev/null 2>&1 || pgrep -x sing-box >/dev/null 2>&1; then
 		local gn dn rem
 		gn=$(uci -q get passwall2.@global[0].node)
 		dn=$(uci -q get "passwall2.${gn}.default_node")
@@ -50,7 +62,7 @@ build_status_text() {
 	elif [ -s /tmp/x28-pw2-watchdog.state ]; then
 		pw2_st="$(head -n 1 /tmp/x28-pw2-watchdog.state)"
 	fi
-	temp_c=$(awk '{if($1>1000 && $1<120000) printf "%.1f°C", $1/1000; exit}' /sys/class/thermal/thermal_zone*/temp 2>/dev/null)
+	temp_c=$(awk '{if($1>1000 && $1<120000) { printf "%.1f°C", $1/1000; exit }}' /sys/class/thermal/thermal_zone*/temp 2>/dev/null)
 	printf "Router: %s\nUptime: %s\nRAM: %s\nTemp: %s\nWAN IP: %s\nPassWall 2: %s" \
 		"$HOST" "${up:-?}" "${mem:-?}" "${temp_c:-?}" "${wan_ip:-offline}" "$pw2_st"
 }
@@ -59,11 +71,11 @@ build_signal_text() {
 	local out
 	out=$(/sbin/x28-modem-status 2>/dev/null)
 	[ -n "$out" ] || { echo "Modem status unavailable"; return; }
-	echo "$out" | awk -F'\t' '
+	echo "$out" | awk -F'\t' -v host="$HOST" '
 		$1=="rat"{rat=toupper($2)}
 		$1=="operator"{op=$2}
 		$1=="lock"{lk=$2}
-		$1=="serving"{split($2,a,":"); printf "Signal (%s)\nRAT: %s | Band: B%s\nEARFCN: %s | PCI: %s\nRSRP: %s dBm | RSRQ: %s dB\nLock: %s | PLMN: %s\n", "'"$HOST"'", rat, $3, a[1], a[2], $4, $5, lk, op}
+		$1=="serving"{split($2,a,":"); printf "Signal (%s)\nRAT: %s | Band: B%s\nEARFCN: %s | PCI: %s\nRSRP: %s dBm | RSRQ: %s dB\nLock: %s | PLMN: %s\n", host, rat, $3, a[1], a[2], $4, $5, lk, op}
 	'
 }
 
@@ -235,11 +247,15 @@ if w then w:close(); os.rename(sf .. ".tmp", sf) end
 		local qjson qcyc qpct qlvl qcap qused
 		qjson=$(/usr/bin/x28-quota --status 2>/dev/null)
 		if [ -n "$qjson" ]; then
-			eval "$(echo "$qjson" | lua -e '
-local jsonc = require("luci.jsonc")
-local d = jsonc.parse(io.read("*a") or "") or {}
-print(string.format("qcyc=%q qpct=%q qlvl=%q qcap=%q qused=%q", tostring(d.cycle_id or ""), tostring(d.used_pct or 0), tostring(d.level or "ok"), tostring(d.cap_gb or 100), tostring(d.used_gb or 0)))
-' 2>/dev/null)"
+			qcyc=$(printf '%s' "$qjson" | jsonfilter -e '@.cycle_id' 2>/dev/null | tr -cd '0-9-')
+			qpct=$(printf '%s' "$qjson" | jsonfilter -e '@.used_pct' 2>/dev/null)
+			qlvl=$(printf '%s' "$qjson" | jsonfilter -e '@.level' 2>/dev/null)
+			qcap=$(printf '%s' "$qjson" | jsonfilter -e '@.cap_gb' 2>/dev/null)
+			qused=$(printf '%s' "$qjson" | jsonfilter -e '@.used_gb' 2>/dev/null)
+			qpct="${qpct:-0}"
+			qlvl="${qlvl:-ok}"
+			qcap="${qcap:-100}"
+			qused="${qused:-0}"
 			if [ "$qlvl" = "warn" ] || [ "$qlvl" = "crit" ]; then
 				local qflag="${STATE_DIR}/quota_${qcyc}_${qlvl}"
 				if [ ! -f "$qflag" ]; then
@@ -288,6 +304,33 @@ print(string.format("qcyc=%q qpct=%q qlvl=%q qcap=%q qused=%q", tostring(d.cycle
 		if [ -n "$cur_pw" ] && [ "$cur_pw" != "$prev_pw" ]; then
 			echo "$cur_pw" > "${STATE_DIR}/pw2_prev"
 			[ -n "$prev_pw" ] && tg_send "$(printf "[%s PassWall 2 Status]\nChanged: %s -> %s" "$HOST" "$prev_pw" "$(head -n 1 /tmp/x28-pw2-watchdog.state)")"
+		fi
+	fi
+
+	# 6. WAN state / IP change alert
+	if [ "$ALERT_WAN" = "1" ]; then
+		local wan_state_file="/tmp/x28-tgbot-wan.state"
+		local wdev="" wan_up="down" wan_ip="" cur_ws prev_ws prev_up prev_ip
+		wdev=$(get_wan_dev)
+		if [ -n "$wdev" ]; then
+			wan_ip=$(ip -4 addr show dev "$wdev" 2>/dev/null | awk '/inet /{sub(/\/.*/, "", $2); print $2; exit}')
+			[ -n "$wan_ip" ] && wan_up="up"
+		fi
+		cur_ws="${wan_up}|${wan_ip:-none}"
+		prev_ws=$(cat "$wan_state_file" 2>/dev/null)
+		if [ "$cur_ws" != "$prev_ws" ]; then
+			printf '%s\n' "$cur_ws" > "$wan_state_file"
+			if [ -n "$prev_ws" ]; then
+				prev_up="${prev_ws%%|*}"
+				prev_ip="${prev_ws#*|}"
+				if [ "$wan_up" = "up" ] && [ "$prev_up" != "up" ]; then
+					tg_send "$(printf "[%s WAN Restored]\nInterface: %s\nIP: %s" "$HOST" "${wdev:-wan}" "$wan_ip")"
+				elif [ "$wan_up" != "up" ] && [ "$prev_up" = "up" ]; then
+					tg_send "$(printf "[%s WAN Disconnected]\nPrevious IP: %s" "$HOST" "$prev_ip")" || true
+				elif [ "$wan_up" = "up" ] && [ "$wan_ip" != "$prev_ip" ]; then
+					tg_send "$(printf "[%s WAN IP Changed]\nInterface: %s\nOld IP: %s\nNew IP: %s" "$HOST" "${wdev:-wan}" "$prev_ip" "$wan_ip")"
+				fi
+			fi
 		fi
 	fi
 }
@@ -348,6 +391,23 @@ case "${1:-status}" in
 		en="${2:-0}"; tok="$3"; cid="$4"; api="${5:-https://api.telegram.org}"
 		a_sms="${6:-1}"; a_q="${7:-1}"; a_w="${8:-1}"; a_f="${9:-1}"; a_t="${10:-1}"; a_c="${11:-1}"; th="${12:-82}"
 		case "$en" in 0|1) ;; *) en=0 ;; esac
+		case "$a_sms" in 0|1) ;; *) a_sms=1 ;; esac
+		case "$a_q" in 0|1) ;; *) a_q=1 ;; esac
+		case "$a_w" in 0|1) ;; *) a_w=1 ;; esac
+		case "$a_f" in 0|1) ;; *) a_f=1 ;; esac
+		case "$a_t" in 0|1) ;; *) a_t=1 ;; esac
+		case "$a_c" in 0|1) ;; *) a_c=1 ;; esac
+		api="${api%/}"
+		if ! [ "$(printf '%s\n' "$api" | wc -l)" -eq 1 ] || ! printf '%s\n' "$api" | grep -Eq '^https://[^[:space:][:cntrl:]]+$'; then
+			echo '{"ok":false,"error":"Invalid API Base URL (must start with https://)."}' >&2
+			exit 1
+		fi
+		if [ -n "$cid" ]; then
+			if ! [ "$(printf '%s\n' "$cid" | wc -l)" -eq 1 ] || ! printf '%s\n' "$cid" | grep -Eq '^-?[0-9]+$'; then
+				echo '{"ok":false,"error":"Invalid Chat ID (must be numeric)."}' >&2
+				exit 1
+			fi
+		fi
 		echo "$th" | grep -Eq '^[0-9]+$' || th=82
 		uci -q set x28_tgbot.main=settings
 		uci -q set "x28_tgbot.main.enabled=$en"

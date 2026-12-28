@@ -8,7 +8,7 @@
   </p>
   <p align="center" style="text-align: center;">
     <a href="https://github.com/ParhamGhafouri/zlt-x28-pro-openwrt/releases/latest"><img alt="Latest Release" src="https://img.shields.io/github/v/release/ParhamGhafouri/zlt-x28-pro-openwrt?label=Release&color=D99B26&style=flat-square&logo=github&logoColor=white"></a>&nbsp;<a href="#hardware-compatibility"><img alt="OpenWrt 23.05.5" src="https://img.shields.io/badge/OpenWrt-23.05.5%20%2F%20ARMv8-00B5E2?style=flat-square&logo=openwrt&logoColor=white"></a>&nbsp;<a href="#hardware-compatibility"><img alt="ZLT X28 / X28 PRO" src="https://img.shields.io/badge/Supported-ZLT%20X28%20%26%20X28%20PRO-1F2937?style=flat-square"></a>&nbsp;<a href="#7-dual-slot-ab-boot-guard--1-click-github-ota"><img alt="SHA-256 Verified OTA" src="https://img.shields.io/badge/OTA-SHA--256%20Verified-16A34A?style=flat-square"></a><br>
-    <a href="https://t.me/ParhamGhafouri"><img alt="Telegram" src="https://img.shields.io/badge/Telegram-%40ParhamGhafouri-26A5E4?style=flat-square&logo=telegram&logoColor=white"></a>&nbsp;<a href="https://www.linkedin.com/in/parhaam/"><img alt="LinkedIn" src="https://img.shields.io/badge/LinkedIn-parhaam-0A66C2?style=flat-square&logo=linkedin&logoColor=white"></a>&nbsp;<a href="mailto:parham@live.com"><img alt="Email" src="https://img.shields.io/badge/Email-parham%40live.com-EA4335?style=flat-square&logo=gmail&logoColor=white"></a>&nbsp;<a href="https://parham.id.ir"><img alt="Website" src="https://img.shields.io/badge/Web-parham.id.ir-D99B26?style=flat-square"></a>
+    <a href="https://t.me/parhaam"><img alt="Telegram" src="https://img.shields.io/badge/Telegram-%40parhaam-26A5E4?style=flat-square&logo=telegram&logoColor=white"></a>&nbsp;<a href="https://www.linkedin.com/in/parhaam/"><img alt="LinkedIn" src="https://img.shields.io/badge/LinkedIn-parhaam-0A66C2?style=flat-square&logo=linkedin&logoColor=white"></a>&nbsp;<a href="mailto:parham@live.com"><img alt="Email" src="https://img.shields.io/badge/Email-parham%40live.com-EA4335?style=flat-square&logo=gmail&logoColor=white"></a>&nbsp;<a href="https://parham.id.ir"><img alt="Website" src="https://img.shields.io/badge/Web-parham.id.ir-D99B26?style=flat-square"></a>
   </p>
   <p align="center" style="text-align: center;">
     <sub><strong>Zero PassWall 2 Package Edits</strong> &bull; Dual-Slot A/B Safe &bull; Offline Provisioner Ready &bull; Automatic Rollback Snapshots</sub>
@@ -27,7 +27,7 @@
 > **After initial installation**, every future theme, feature, and security update is installed **over-the-air in 1 click** right inside **`System → Boot & OTA`** — you will never need to send the device again.
 >
 > **Get in touch with Parham Ghafouri:**
-> - **Telegram:** [@ParhamGhafouri](https://t.me/ParhamGhafouri)
+> - **Telegram:** [@parhaam](https://t.me/parhaam)
 > - **LinkedIn:** [linkedin.com/in/parhaam](https://www.linkedin.com/in/parhaam/)
 > - **Email:** [parham@live.com](mailto:parham@live.com)
 > - **Website:** [parham.id.ir](https://parham.id.ir)
@@ -60,16 +60,16 @@ The **ZLT X28** and **ZLT X28 PRO** pack flagship 5G CPE hardware — MediaTek *
 
 | Feature | LuCI Location | What It Provides |
 | :--- | :--- | :--- |
-| **NiliaCore Design System** | Global UI + Login | Warm-obsidian Dark & Cream Light themes, DM Sans + Vazirmatn Persian typography, modern `base-select` dropdowns, zero-blink buttons/modals, and dynamic `Wi-Fi 6 · 2.4 / 5 GHz` badges. |
-| **Proxy Stability & Media Test** | `Services → Proxy Stability` | Parallel isolated Xray benchmarker (`sockopt.mark=255`) testing real public Instagram Reels & YouTube endpoints per subscription group. Ranks strictly by lowest packet loss first, uses **Sticky Primary + Failover-Only** (zero country-hopping), and survives PassWall 2 updates. |
+| **NiliaCore Design System & Navigation** | Global UI + Login | Warm-obsidian Dark & Cream Light themes, DM Sans + Vazirmatn Persian typography, **Frequency-First menu ordering** (`Status → Network → VPN → Services → Statistics → System`), live suite version indicator (`NiliaCore v1.0.0`) in both footer and login screen, automatic right-side floating **login update notification**, and crisp `Wi-Fi 6 · 2.4 / 5 GHz` badges. |
+| **PassWall 2 & Proxy Stability** | `Services → PassWall 2` & `Proxy Stability` | Pre-tuned Xray/Sing-box Iran split-tunnel shunt plus parallel isolated Xray benchmarker (`sockopt.mark=255`) testing real public Instagram Reels & YouTube endpoints per subscription group. Ranks strictly by lowest packet loss first, uses **Sticky Primary + Failover-Only** (zero country-hopping), and survives PassWall 2 updates. |
 | **SIM Monthly Quota & Top Talkers** | `Status → SIM Quota & Traffic` + `Overview` | Flash-friendly monthly cellular quota tracker with billing-cycle reset, 80%/95% warnings, live rate, and per-device `nlbwmon` bandwidth ranking. |
 | **5G / LTE Signal & RF Advisor** | `Status → Signal & RF Advisor` | 24-hour serving-cell RSRP/RSRQ SVG trend chart, live neighbor cells, and 1-click RF + Direct WAN speed snapshots to objectively rank Band/PCI locks. |
 | **Multi-Entry Cell & Band Lock** | `Network → Interfaces → wan` | Single or multiple priority-ordered `EARFCN + PCI` locks with automatic failover & `CFUN=0/1` recovery, plus full 4G/5G Band Lock. |
-| **Isolated Guest Wi-Fi + QR** | `Network → Guest Wi-Fi` | 1-click isolated `192.168.79.0/24` guest network with AP client isolation, firewall blocking LAN/LuCI/SSH, optional Mbps cap, and 100% offline SVG Wi-Fi QR card. |
+| **Isolated Guest Wi-Fi & Bandwidth Limits** | `Network → Guest Wi-Fi` & `Bandwidth Limits & QoS` | 1-click isolated `192.168.79.0/24` guest network (LAN/LuCI/SSH blocked) with 100% offline SVG QR code, plus per-device **Bandwidth Limits & QoS** (`fq_codel` anti-lag + per-host shaping). |
 | **Telegram Bot & Remote SMS OTP** | `Services → Telegram & Alerts` | Lightweight 1-min cron bot (zero idle RAM, strict Chat ID allowlist) with `/status`, `/signal`, `/quota`, `/sms`, `/bench`, `/switch`, `/reboot_confirm` + push alerts. |
-| **Dual-Slot Boot Guard & OTA** | `System → Boot & OTA` | Read-only MT6890 `misc` A/B slot health inspector, byte-verified `misc` backups, and **SHA-256 verified 1-click GitHub OTA updates + rollback**. |
+| **Dual-Slot Boot Guard & OTA** | `System → Boot & OTA` | Read-only MT6890 `misc` A/B slot health inspector, 1-click **PC-side browser `Download misc Backup` (zero router flash)**, formatted OTA changelog renderer, and **SHA-256 verified 1-click GitHub OTA updates + rollback**. |
 | **Dual-Mode Diagnostics** | `Network → Diagnostics` | **Direct WAN** (default — bypasses PassWall 2 & local DNS cache via ISP WAN + ISP DNS) and auto-detected **Via PassWall 2** (TCP/HTTPS tunnel latency, exit IP/country & path to proxy server). |
-| **Curated AdBlock & Self-Healing** | Automated Cron | 15-list AdBlock-Fast (HaGeZi Multi PRO, TIF, Popup, DoH, Malware, PersianBlocker), PassWall 2 watchdog with direct fallback, Shecan rescue, ZRAM hygiene, and rotating backups. |
+| **Full Services, VPN & Self-Healing Stack** | `Services` + `VPN` + Cron | **AdBlock Fast** (15 curated lists synced with PassWall 2 DNS), **Telephony (SMS/Phone book)**, **Bandwidth Monitor (`nlbw`)**, **Web Terminal (`ttyd`)**, **UPnP**, **Wake on LAN**, **Watchcat**, **WireGuard**, **OpenVPN**, PassWall 2 direct-fallback watchdog, Shecan rescue, ZRAM hygiene, and rotating backups. |
 
 ---
 
@@ -77,7 +77,7 @@ The **ZLT X28** and **ZLT X28 PRO** pack flagship 5G CPE hardware — MediaTek *
 
 ### 1. NiliaCore Interface & System Telemetry
 
-A unified Dark & Light LuCI experience with dynamic hardware model detection (adapts automatically between **ZLT X28** and **ZLT X28 PRO**), filtered SoC thermal telemetry, clean `Wi-Fi 6 · 2.4 / 5 GHz` cards, and an embedded SIM Data Quota bar on `Status → Overview`.
+A unified Dark & Light LuCI experience with **Frequency-First menu ordering** (`Status → Network → VPN → Services → Statistics → System`), live suite version indicator (`NiliaCore v1.0.0`) in both the login screen and footer, automatic right-side floating update alerts on login when a newer release is available, dynamic hardware model detection (**ZLT X28** & **ZLT X28 PRO**), filtered SoC thermal telemetry, crisp `Wi-Fi 6 · 2.4 / 5 GHz` cards, and an embedded SIM Data Quota bar on `Status → Overview`.
 
 <p align="center">
   <img src="docs/screenshots/overview-dark.png" alt="NiliaCore Status Overview and System Telemetry" width="940">
@@ -174,8 +174,8 @@ Inspect MT6890 dual-slot boot integrity and install future updates directly from
   <em>Read-only MT6890 <code>misc</code> A/B slot health inspector paired with SHA-256 verified 1-click GitHub Releases OTA updater.</em>
 </p>
 
-* **Read-Only Boot Slot Audit:** Verifies all 4 redundant boot-control records in `/dev/mtd3` (`misc`), Slot A/B priority & confirmed tries (`0`), `x28-bootok` status, and 1-click verified `misc` partition snapshots.
-* **SHA-256 Verified OTA + Rollback:** Downloads `x28-niliacore-suite-<ver>.tar.gz` + `.sha256`, verifies checksum before writing, archives `/overlay/x28-ota-rollback.tar.gz`, and extracts cleanly while **never overwriting `/etc/config/*` user secrets or subscriptions**.
+* **Read-Only Boot Slot Audit & PC-Side `Download misc Backup`:** Verifies all 4 redundant boot-control records in `/dev/mtd3` (`misc`), Slot A/B priority & confirmed tries (`0`), `x28-bootok` status, and streams a byte-verified **`Download misc Backup`** straight to your browser on PC (**zero router flash wear**).
+* **Formatted OTA Changelog & SHA-256 Verified Rollback:** Renders structured release notes right inside `System → Boot & OTA`, downloads `x28-niliacore-suite-<ver>.tar.gz` + `.sha256`, verifies checksum before writing, archives `/overlay/x28-ota-rollback.tar.gz`, and extracts cleanly while **never overwriting `/etc/config/*` user secrets or subscriptions**.
 
 ---
 
@@ -232,6 +232,6 @@ Diagnose either your direct ISP cellular link or your live PassWall 2 proxy tunn
 
   <p align="center" style="text-align: center;">
     <strong>Architected &amp; Developed by Parham Ghafouri</strong><br>
-    <a href="https://github.com/ParhamGhafouri"><img alt="GitHub: ParhamGhafouri" src="https://img.shields.io/badge/GitHub-ParhamGhafouri-24292e?style=flat-square&logo=github"></a>&nbsp;<a href="https://t.me/ParhamGhafouri"><img alt="Telegram: ParhamGhafouri" src="https://img.shields.io/badge/Telegram-%40ParhamGhafouri-26A5E4?style=flat-square&logo=telegram&logoColor=white"></a>&nbsp;<a href="https://www.linkedin.com/in/parhaam/"><img alt="LinkedIn: parhaam" src="https://img.shields.io/badge/LinkedIn-parhaam-0A66C2?style=flat-square&logo=linkedin"></a>&nbsp;<a href="https://parham.id.ir"><img alt="Web: parham.id.ir" src="https://img.shields.io/badge/Web-parham.id.ir-D99B26?style=flat-square"></a>
+    <a href="https://github.com/ParhamGhafouri"><img alt="GitHub: ParhamGhafouri" src="https://img.shields.io/badge/GitHub-ParhamGhafouri-24292e?style=flat-square&logo=github"></a>&nbsp;<a href="https://t.me/parhaam"><img alt="Telegram: parhaam" src="https://img.shields.io/badge/Telegram-%40parhaam-26A5E4?style=flat-square&logo=telegram&logoColor=white"></a>&nbsp;<a href="https://www.linkedin.com/in/parhaam/"><img alt="LinkedIn: parhaam" src="https://img.shields.io/badge/LinkedIn-parhaam-0A66C2?style=flat-square&logo=linkedin"></a>&nbsp;<a href="https://parham.id.ir"><img alt="Web: parham.id.ir" src="https://img.shields.io/badge/Web-parham.id.ir-D99B26?style=flat-square"></a>
   </p>
 </div>

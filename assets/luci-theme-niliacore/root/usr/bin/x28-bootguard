@@ -61,6 +61,7 @@ print(jsonc.stringify({
 
 cmd_download_misc() {
 	local misc_dev="" tmp="/tmp/x28-misc-dl-$$.bin" sha="" sz=0 b64="" host="" fname=""
+	trap "rm -f '$tmp'" EXIT INT TERM
 	if [ -r /lib/upgrade/platform.sh ]; then
 		# shellcheck disable=SC1091
 		. /lib/upgrade/platform.sh 2>/dev/null

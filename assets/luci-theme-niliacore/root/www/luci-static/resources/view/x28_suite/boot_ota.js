@@ -31,16 +31,33 @@ return view.extend({
 		document.body.appendChild(alert);
 	},
 
-	_renderInline: function(text) {
+	_extractError: function(r, parsedStdout, fallback) {
+		if (parsedStdout && parsedStdout.error)
+			return String(parsedStdout.error);
+		var rawErr = (r && r.stderr) ? String(r.stderr).trim() : '';
+		if (rawErr) {
+			try {
+				var parsedErr = JSON.parse(rawErr);
+				if (parsedErr && parsedErr.error)
+					return String(parsedErr.error);
+			} catch (e) {}
+			return rawErr;
+		}
+		return fallback;
+	},
+
+	_renderInline: function(text, inBold) {
 		var nodes = [];
-		var re = /(\*\*[^*]+\*\*|`[^`]+`|https?:\/\/[^\s)]+)/g;
+		var re = inBold
+			? /(`[^`]+`|https?:\/\/[^\s)]+)/g
+			: /(\*\*[^*]+\*\*|`[^`]+`|https?:\/\/[^\s)]+)/g;
 		var last = 0, m;
 		while ((m = re.exec(text)) !== null) {
 			if (m.index > last)
 				nodes.push(text.slice(last, m.index));
 			var tok = m[0];
-			if (tok.indexOf('**') === 0) {
-				nodes.push(E('strong', {}, tok.slice(2, -2)));
+			if (!inBold && tok.indexOf('**') === 0) {
+				nodes.push(E('strong', {}, this._renderInline(tok.slice(2, -2), true)));
 			} else if (tok.charAt(0) === '`') {
 				nodes.push(E('code', {}, tok.slice(1, -1)));
 			} else {
@@ -96,7 +113,7 @@ return view.extend({
 				href: releaseUrl,
 				target: '_blank',
 				rel: 'noopener noreferrer'
-			}, _('View on GitHub ↗'))
+			}, _('View on GitHub'))
 			: E('span', {});
 
 		dom.content(this._notesWrap, [
@@ -212,7 +229,7 @@ return view.extend({
 				window.setTimeout(function() { window.location.reload(); }, 1500);
 			} else {
 				this._syncOta(this._lastOta);
-				this._toast(_('OTA Update Failed'), r.stderr || d.error || _('Update failed.'), 'danger', 7000);
+				this._toast(_('OTA Update Failed'), this._extractError(r, d, _('Update failed.')), 'danger', 7000);
 			}
 		}, this)).catch(L.bind(function(err) {
 			this._busy = false;
@@ -230,12 +247,14 @@ return view.extend({
 		fs.exec('/usr/bin/x28-ota', ['--rollback']).then(L.bind(function(r) {
 			this._busy = false;
 			this._rbBtn.textContent = _('Rollback Previous');
+			var d = {};
+			try { d = JSON.parse((r && r.stdout) || '{}'); } catch (e) {}
 			if (r.code === 0) {
 				this._toast(_('Rollback Restored'), _('Previous suite snapshot restored. Reloading LuCI…'), 'info', 5000);
 				window.setTimeout(function() { window.location.reload(); }, 1500);
 			} else {
 				this._syncOta(this._lastOta);
-				this._toast(_('Rollback Failed'), r.stderr || _('No rollback snapshot available.'), 'danger', 6000);
+				this._toast(_('Rollback Failed'), this._extractError(r, d, _('No rollback snapshot available.')), 'danger', 6000);
 			}
 		}, this)).catch(L.bind(function(err) {
 			this._busy = false;
@@ -272,7 +291,7 @@ return view.extend({
 					this._miscBtn.disabled = false;
 					this._miscBtn.textContent = _('Download misc Backup');
 				}
-				this._toast(_('Download Failed'), (r && r.stderr) || d.error || _('Failed to read misc partition.'), 'danger', 6000);
+				this._toast(_('Download Failed'), this._extractError(r, d, _('Failed to read misc partition.')), 'danger', 6000);
 				return;
 			}
 			var binStr = atob(d.gzip_b64);
@@ -389,7 +408,7 @@ return view.extend({
 						E('a', {
 							class: 'btn cbi-button cbi-button-neutral nilia-pw2b-btn',
 							href: ota.repo_url || 'https://github.com/ParhamGhafouri/zlt-x28-pro-openwrt',
-							target: '_blank', rel: 'noreferrer'
+							target: '_blank', rel: 'noopener noreferrer'
 						}, _('GitHub Repo'))
 					])
 				]),

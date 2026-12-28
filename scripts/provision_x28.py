@@ -201,7 +201,7 @@ def _normalize_tarinfo(ti: tarfile.TarInfo) -> tarfile.TarInfo:
     ti.gname = "root"
     if ti.isdir():
         ti.mode = 0o755
-    elif ti.name in {"etc/init.d/x28-bwlimit", "usr/libexec/x28-procstat", "usr/bin/x28-adblock-update", "usr/bin/x28-pw2-adblock-sync", "usr/bin/x28-pw2-daily-update", "usr/bin/x28-pw2-bench", "usr/bin/x28-pw2-balancer-sync", "usr/bin/x28-backup-rotate", "usr/bin/x28-diag", "usr/bin/x28-quota", "usr/bin/x28-rflog", "usr/bin/x28-tgbot", "usr/bin/x28-guestwifi", "usr/bin/x28-bootguard", "usr/bin/x28-ota", "lib/netifd/proto/x28_mipc.sh", "sbin/x28-plmn-scan", "sbin/x28-modem-status"}:
+    elif ti.name in {"etc/init.d/x28-bwlimit", "etc/hotplug.d/iface/96-x28-guestwifi", "usr/libexec/x28-procstat", "usr/bin/x28-adblock-update", "usr/bin/x28-pw2-adblock-sync", "usr/bin/x28-pw2-daily-update", "usr/bin/x28-pw2-bench", "usr/bin/x28-pw2-balancer-sync", "usr/bin/x28-backup-rotate", "usr/bin/x28-diag", "usr/bin/x28-quota", "usr/bin/x28-rflog", "usr/bin/x28-tgbot", "usr/bin/x28-guestwifi", "usr/bin/x28-bootguard", "usr/bin/x28-ota", "lib/netifd/proto/x28_mipc.sh", "sbin/x28-plmn-scan", "sbin/x28-modem-status"}:
         ti.mode = 0o755
     elif ti.name in {"etc/config/niliacore", "etc/config/x28_tgbot"}:
         ti.mode = 0o600
@@ -904,9 +904,10 @@ add_adb_list 'HaGeZi - Native Tracker (Apple)' 'https://raw.githubusercontent.co
 
 echo "[6/9] Deploying custom guards, Bandwidth Limits & QoS UI, Watchcat, Statistics, ttyd & UPnP..."
 tar -xzf /tmp/x28-core-bundle.tar.gz -C /
-sed -i 's/\\r$//' /usr/libexec/x28-procstat /etc/init.d/x28-bwlimit /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan /sbin/x28-modem-status 2>/dev/null || true
-chmod 755 /etc/init.d/x28-bwlimit /usr/libexec/x28-procstat /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan
+sed -i 's/\\r$//' /usr/libexec/x28-procstat /etc/init.d/x28-bwlimit /etc/hotplug.d/iface/96-x28-guestwifi /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /usr/bin/x28-bootguard /usr/bin/x28-diag /usr/bin/x28-guestwifi /usr/bin/x28-ota /usr/bin/x28-pw2-balancer-sync /usr/bin/x28-pw2-bench /usr/bin/x28-quota /usr/bin/x28-rflog /usr/bin/x28-tgbot /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan /sbin/x28-modem-status 2>/dev/null || true
+chmod 755 /etc/init.d/x28-bwlimit /usr/libexec/x28-procstat /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /usr/bin/x28-bootguard /usr/bin/x28-diag /usr/bin/x28-guestwifi /usr/bin/x28-ota /usr/bin/x28-pw2-balancer-sync /usr/bin/x28-pw2-bench /usr/bin/x28-quota /usr/bin/x28-rflog /usr/bin/x28-tgbot /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan
 [ -f /sbin/x28-modem-status ] && chmod 755 /sbin/x28-modem-status || true
+[ -f /etc/hotplug.d/iface/96-x28-guestwifi ] && chmod 755 /etc/hotplug.d/iface/96-x28-guestwifi || true
 
 # Grant Diagnostics LuCI ACL permission to execute /usr/sbin/mtr (mtr-nojson)
 if [ -f /usr/share/rpcd/acl.d/luci-mod-network.json ] && ! grep -q '"/usr/sbin/mtr"' /usr/share/rpcd/acl.d/luci-mod-network.json; then
@@ -1375,8 +1376,8 @@ uci commit luci
 if opkg list-installed | grep -q '^luci-theme-proton2025 '; then
   opkg remove luci-theme-proton2025 >/dev/null 2>&1 || true
   tar -xzf /tmp/x28-core-bundle.tar.gz -C / 2>/dev/null || true
-  sed -i 's/\\r$//' /usr/libexec/x28-procstat /etc/init.d/x28-bwlimit /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan /sbin/x28-modem-status 2>/dev/null || true
-  chmod 755 /etc/init.d/x28-bwlimit /usr/libexec/x28-procstat /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan /sbin/x28-modem-status 2>/dev/null || true
+  sed -i 's/\\r$//' /usr/libexec/x28-procstat /etc/init.d/x28-bwlimit /etc/hotplug.d/iface/96-x28-guestwifi /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /usr/bin/x28-bootguard /usr/bin/x28-diag /usr/bin/x28-guestwifi /usr/bin/x28-ota /usr/bin/x28-pw2-balancer-sync /usr/bin/x28-pw2-bench /usr/bin/x28-quota /usr/bin/x28-rflog /usr/bin/x28-tgbot /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan /sbin/x28-modem-status 2>/dev/null || true
+  chmod 755 /etc/init.d/x28-bwlimit /etc/hotplug.d/iface/96-x28-guestwifi /usr/libexec/x28-procstat /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /usr/bin/x28-bootguard /usr/bin/x28-diag /usr/bin/x28-guestwifi /usr/bin/x28-ota /usr/bin/x28-pw2-balancer-sync /usr/bin/x28-pw2-bench /usr/bin/x28-quota /usr/bin/x28-rflog /usr/bin/x28-tgbot /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan /sbin/x28-modem-status 2>/dev/null || true
 fi
 rm -rf /www/luci-static/proton2025 /usr/share/ucode/luci/template/themes/proton2025 /etc/config/proton2025 /usr/libexec/proton2025-locale
 rm -f /tmp/x28-core-bundle.tar.gz
@@ -1394,7 +1395,7 @@ uci commit niliacore
 # Enforce strict RPCD/ACL/UCI permissions (rpcd skips world-writable ucode scripts) + legacy UCI symlink
 chmod 755 /usr/share/rpcd /usr/share/rpcd/ucode /usr/share/rpcd/acl.d /usr/share/luci /usr/share/luci/menu.d 2>/dev/null || true
 chmod 644 /usr/share/rpcd/ucode/* /usr/share/rpcd/acl.d/*.json /usr/share/luci/menu.d/*.json 2>/dev/null || true
-chmod 600 /etc/config/niliacore 2>/dev/null || true
+chmod 600 /etc/config/niliacore /etc/config/x28_tgbot 2>/dev/null || true
 ln -sf /etc/config/niliacore /etc/config/proton2025
 
 for p in \
@@ -1413,6 +1414,7 @@ for p in \
   /etc/init.d/zram_x28 \
   /etc/hotplug.d/iface/15-x28-rps \
   /etc/hotplug.d/iface/16-x28-wan-reset \
+  /etc/hotplug.d/iface/96-x28-guestwifi \
   /etc/hotplug.d/iface/99-x28-shecan-rescue \
   /usr/libexec/x28-procstat \
   /usr/libexec/platform/packet-steering.sh \

@@ -6,6 +6,8 @@
 -#}
 
 {%
+	import { readfile } from 'fs';
+	const __suiteVer = trim(readfile('/etc/x28-suite-version') || '1.0.0');
 	const boardinfo = ubus.call('system', 'board') || {};
 
 	// Optional custom login branding (router name + uploaded logo).
@@ -312,7 +314,7 @@ html, body.login-page { background-color: #0c0d0f; }
 						</svg>
 					</span>
 					<input type="text" id="luci_username" name="luci_username"
-						value="{{ fuser ?? 'root' }}" autocomplete="username"
+						value="{{ entityencode(fuser ?? 'root', true) }}" autocomplete="username"
 						autocapitalize="off" />
 				</div>
 			</div>
@@ -350,7 +352,7 @@ html, body.login-page { background-color: #0c0d0f; }
 		</form>
 
 		<div class="login-footer">
-			<div class="nilia-footer-core"><span class="nilia-footer-ver">{{ _('Powered by') }} <a href="https://openwrt.org/" target="_blank" rel="noopener noreferrer">{{ version?.distname || 'OpenWrt' }}</a> {{ version?.distversion || '23.05.5' }} · <a href="https://github.com/openwrt/luci" target="_blank" rel="noopener noreferrer">LuCI</a></span></div>
+			<div class="nilia-footer-core"><span class="nilia-footer-ver" tabindex="0" data-nilia-tip="{{ entityencode((version?.distname || 'OpenWrt') + ' ' + (version?.distversion || '23.05.5') + ' · LuCI · NiliaCore X28 Pro Suite v' + __suiteVer, true) }}">{{ _('Powered by') }} <a href="https://openwrt.org/" target="_blank" rel="noopener noreferrer">{{ version?.distname || 'OpenWrt' }}</a> {{ version?.distversion || '23.05.5' }} · <a href="https://github.com/openwrt/luci" target="_blank" rel="noopener noreferrer">LuCI</a> · <a href="https://github.com/ParhamGhafouri/zlt-x28-pro-openwrt/releases" target="_blank" rel="noopener noreferrer">NiliaCore v{{ entityencode(__suiteVer, true) }}</a></span></div>
 			<div class="nilia-credit-wrap">
 				<div class="nilia-credit-pill">
 					<a class="nilia-credit-author" href="https://parham.id.ir/" target="_blank" rel="noopener noreferrer">

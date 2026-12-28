@@ -172,11 +172,14 @@
     function applyTheme(next) {
         var root = document.documentElement;
         var isLight = next === 'light';
+        var bg = isLight ? '#f9f8f4' : '#0c0d0f';
         root.setAttribute('data-theme', isLight ? 'light' : 'dark');
         root.setAttribute('data-darkmode', isLight ? 'false' : 'true');
+        root.style.colorScheme = isLight ? 'light' : 'dark';
+        root.style.setProperty('background-color', bg);
         try { localStorage.setItem('proton-theme-mode', next); } catch (e) {}
         var metaTheme = document.querySelector('meta[name="theme-color"]');
-        if (metaTheme) metaTheme.setAttribute('content', isLight ? '#f9f8f4' : '#0c0d0f');
+        if (metaTheme) metaTheme.setAttribute('content', bg);
         syncThemeButtonLabels();
     }
 

@@ -4,11 +4,37 @@
 
 HIST_TSV="/tmp/x28-rf-history.tsv"
 ADVISOR_JSON="/etc/x28-rf-advisor.json"
+LOCK_FILE="/tmp/x28-rflog.lock"
 MAX_ROWS=288
+
+with_lock() {
+	if command -v flock >/dev/null 2>&1; then
+		(
+			flock -x 9 || exit 1
+			"$@"
+		) 9>"$LOCK_FILE"
+	else
+		local ldir="${LOCK_FILE}.d" i=0 rc=0
+		while ! mkdir "$ldir" 2>/dev/null; do
+			i=$((i + 1))
+			[ "$i" -ge 30 ] && return 1
+			sleep 1
+		done
+		trap "rmdir '$ldir' 2>/dev/null || true" EXIT INT TERM
+		"$@"
+		rc=$?
+		rmdir "$ldir" 2>/dev/null || true
+		trap - EXIT INT TERM
+		return "$rc"
+	fi
+}
 
 detect_wan_dev() {
 	local d
 	d=$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+	if [ -z "$d" ] && command -v ubus >/dev/null 2>&1 && command -v jsonfilter >/dev/null 2>&1; then
+		d=$(ubus call network.interface.wan status 2>/dev/null | jsonfilter -e '@.l3_device' 2>/dev/null)
+	fi
 	printf '%s' "${d:-ccmni1}"
 }
 
@@ -192,13 +218,13 @@ print(jsonc.stringify({
 
 case "${1:-status}" in
 	--sample)
-		run_rf_lua sample
+		with_lock run_rf_lua sample
 		;;
 	--status|status)
-		run_rf_lua status
+		with_lock run_rf_lua status
 		;;
 	--clear)
-		run_rf_lua clear
+		with_lock run_rf_lua clear
 		;;
 	--snapshot)
 		wdev="$(detect_wan_dev)"
@@ -206,7 +232,7 @@ case "${1:-status}" in
 		pms=$(/bin/ping -4 -c 3 -W 2 -I "$wdev" 1.1.1.1 2>/dev/null | awk -F'/' '/round-trip|rtt/ {printf "%.0f", $4}')
 		# Quick 1 MB direct speed sample via Cloudflare (uses direct interface)
 		dl=$(curl -4 --interface "$wdev" -sS --connect-timeout 4 --max-time 7 -o /dev/null -w "%{speed_download}" "https://speed.cloudflare.com/__down?bytes=1000000" 2>/dev/null | awk '{printf "%.2f", ($1 + 0) * 8 / 1000000}')
-		run_rf_lua snapshot "${pms:-0}" "${dl:-0}"
+		with_lock run_rf_lua snapshot "${pms:-0}" "${dl:-0}"
 		;;
 	*)
 		echo "Usage: $0 [--sample | --status | --snapshot | --clear]" >&2

@@ -9,8 +9,12 @@
 	</div>
 </div>
 
+{%
+	import { readfile } from 'fs';
+	const __suiteVer = trim(readfile('/etc/x28-suite-version') || '1.0.0');
+-%}
 <footer class="proton-footer">
-	<div class="nilia-footer-core"><span class="nilia-footer-ver" tabindex="0" data-nilia-tip="{{ entityencode((version.distname || 'OpenWrt') + ' ' + (version.distversion || '') + ' (' + (version.distrevision || '') + ') · LuCI ' + replace(version.luciversion || '', /-x28r\d+$/, ''), true) }}">{{ _('Powered by') }} <a href="https://openwrt.org/" target="_blank" rel="noopener noreferrer">{{ version.distname }}</a> {{ version.distversion }} · <a href="https://github.com/openwrt/luci" target="_blank" rel="noopener noreferrer">LuCI</a></span></div>
+	<div class="nilia-footer-core"><span class="nilia-footer-ver" tabindex="0" data-nilia-tip="{{ entityencode((version.distname || 'OpenWrt') + ' ' + (version.distversion || '') + ' (' + (version.distrevision || '') + ') · LuCI ' + replace(version.luciversion || '', /-x28r\d+$/, '') + ' · NiliaCore X28 Pro Suite v' + __suiteVer, true) }}">{{ _('Powered by') }} <a href="https://openwrt.org/" target="_blank" rel="noopener noreferrer">{{ version.distname }}</a> {{ version.distversion }} · <a href="https://github.com/openwrt/luci" target="_blank" rel="noopener noreferrer">LuCI</a> · <a href="https://github.com/ParhamGhafouri/zlt-x28-pro-openwrt/releases" target="_blank" rel="noopener noreferrer">NiliaCore v{{ entityencode(__suiteVer, true) }}</a></span></div>
 </footer>
 
 <script>

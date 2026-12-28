@@ -199,7 +199,20 @@ function qrEscape(s) {
 function genPass() {
 	var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
 	var out = '';
-	for (var i = 0; i < 12; i++) out += chars.charAt(Math.floor(Math.random() * chars.length));
+	var cryptoObj = (typeof window !== 'undefined') ? (window.crypto || window.msCrypto) : null;
+	if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
+		var max = 256 - (256 % chars.length);
+		var buf = new Uint8Array(24);
+		while (out.length < 12) {
+			cryptoObj.getRandomValues(buf);
+			for (var i = 0; i < buf.length && out.length < 12; i++) {
+				if (buf[i] < max)
+					out += chars.charAt(buf[i] % chars.length);
+			}
+		}
+		return out;
+	}
+	for (var j = 0; j < 12; j++) out += chars.charAt(Math.floor(Math.random() * chars.length));
 	return out;
 }
 
@@ -219,6 +232,37 @@ return view.extend({
 		if (this._qrBox) dom.content(this._qrBox, QREncoder.toSvg(payload));
 		if (this._qrSsid) this._qrSsid.textContent = ssid;
 		if (this._qrPass) this._qrPass.textContent = pass ? pass : _('(set password to generate valid WPA2 QR)');
+	},
+
+	_copyPassword: function() {
+		var val = (this._passIn && this._passIn.value) || '';
+		var onCopied = function() {
+			ui.addNotification(null, E('p', _('Guest Wi-Fi password copied.')), 'info');
+		};
+		var fallbackCopy = function() {
+			var ok = false;
+			try {
+				var ta = document.createElement('textarea');
+				ta.value = val;
+				ta.setAttribute('readonly', '');
+				ta.style.position = 'fixed';
+				ta.style.opacity = '0';
+				document.body.appendChild(ta);
+				ta.select();
+				ok = document.execCommand('copy');
+				document.body.removeChild(ta);
+			} catch (e) {}
+			if (ok) {
+				onCopied();
+			} else {
+				ui.addNotification(null, E('p', _('Could not access clipboard automatically. Please select and copy the password manually.')), 'warning');
+			}
+		};
+		if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+			navigator.clipboard.writeText(val).then(onCopied, fallbackCopy);
+		} else {
+			fallbackCopy();
+		}
 	},
 
 	_handleApply: function() {
@@ -335,10 +379,7 @@ return view.extend({
 							E('button', {
 								type: 'button',
 								class: 'btn cbi-button cbi-button-neutral nilia-pw2b-btn',
-								click: L.bind(function() {
-									if (navigator.clipboard) navigator.clipboard.writeText(this._passIn.value);
-									ui.addNotification(null, E('p', _('Guest Wi-Fi password copied.')), 'info');
-								}, this)
+								click: L.bind(this._copyPassword, this)
 							}, _('Copy Password'))
 						])
 					])

@@ -98,6 +98,7 @@
     --nilia-rose-700: #b22b3c;
 
     /* Radii & Motion */
+    --nilia-radius-xs: 4px;
     --nilia-radius-sm: 8px;
     --nilia-radius-md: 12px;
     --nilia-radius-lg: 16px;
@@ -782,9 +783,8 @@ button.cbi-button {
 button.cbi-button-action.important,
 .proton-login-btn,
 .cbi-page-actions .cbi-dropdown.cbi-button-apply,
-#modal_overlay > .modal .btn.primary,
-#modal_overlay > .modal button.primary,
-body[data-page="admin-system-leds"] #cbi-system-led .cbi-button-edit {
+#modal_overlay > :where(.modal) :where(.btn.primary, button.primary),
+:where(body[data-page="admin-system-leds"]) #cbi-system-led .cbi-button-edit {
     background: var(--nilia-accent) !important;
     border: 1px solid var(--nilia-accent) !important;
     color: var(--nilia-accent-ink) !important;
@@ -933,9 +933,9 @@ body[data-page="admin-system-leds"] #cbi-system-led .cbi-button-add:hover:not(:d
 .cbi-button-save,
 .cbi-button-reset,
 .cbi-button-neutral,
-.cbi-button-action:not(.important),
-#modal_overlay .btn:not(.important):not(.primary):not(.cbi-button-apply):not(.cbi-button-positive):not(.cbi-button-add):not(.cbi-button-remove):not(.cbi-button-negative),
-#maincontent .btn:not(.important):not(.primary):not(.cbi-button-apply):not(.cbi-button-positive):not(.cbi-button-add):not(.cbi-button-remove):not(.cbi-button-negative):not(.pk-act) {
+.cbi-button-action:where(:not(.important)),
+#modal_overlay .btn:where(:not(.important):not(.primary):not(.cbi-button-apply):not(.cbi-button-positive):not(.cbi-button-add):not(.cbi-button-remove):not(.cbi-button-negative)),
+#maincontent .btn:where(:not(.important):not(.primary):not(.cbi-button-apply):not(.cbi-button-positive):not(.cbi-button-add):not(.cbi-button-remove):not(.cbi-button-negative):not(.pk-act)) {
     background: var(--nilia-surface-2) !important;
     color: var(--nilia-fg) !important;
     border: 1px solid var(--nilia-border-default) !important;
@@ -3820,10 +3820,20 @@ body.login-page .login-form input[type="password"],
     -webkit-text-fill-color: var(--nilia-fg) !important;
     box-shadow: none !important;
 }
-body.login-page .login-form input[type="text"]:focus,
-body.login-page .login-form input[type="password"]:focus,
-:root[data-theme="light"] body.login-page .login-form input[type="text"]:focus,
-:root[data-theme="light"] body.login-page .login-form input[type="password"]:focus {
+body.login-page .login-form input[type="text"]:focus-visible,
+body.login-page .login-form input[type="password"]:focus-visible,
+:root[data-theme="light"] body.login-page .login-form input[type="text"]:focus-visible,
+:root[data-theme="light"] body.login-page .login-form input[type="password"]:focus-visible {
+    background: var(--nilia-surface-2) !important;
+    border-color: var(--nilia-accent) !important;
+    box-shadow: 0 0 0 4px var(--nilia-accent-soft) !important;
+    outline: 2px solid var(--nilia-focus-ring) !important;
+    outline-offset: 2px !important;
+}
+body.login-page .login-form input[type="text"]:focus:not(:focus-visible),
+body.login-page .login-form input[type="password"]:focus:not(:focus-visible),
+:root[data-theme="light"] body.login-page .login-form input[type="text"]:focus:not(:focus-visible),
+:root[data-theme="light"] body.login-page .login-form input[type="password"]:focus:not(:focus-visible) {
     background: var(--nilia-surface-2) !important;
     border-color: var(--nilia-accent) !important;
     box-shadow: 0 0 0 4px var(--nilia-accent-soft) !important;
@@ -5278,7 +5288,12 @@ textarea::placeholder {
 #modal_overlay .btn:disabled,
 #modal_overlay .cbi-button:disabled {
     opacity: 0.42 !important;
+    background: var(--nilia-surface-2) !important;
+    color: var(--nilia-fg-muted) !important;
+    border-color: var(--nilia-border-subtle) !important;
+    box-shadow: none !important;
     cursor: not-allowed !important;
+    pointer-events: auto !important;
 }
 .nilia-ota-notes {
     margin-top: 16px;
@@ -5342,7 +5357,7 @@ textarea::placeholder {
     font-size: 12px;
     padding: 0 4px;
     border-radius: var(--nilia-radius-xs);
-    background: var(--nilia-surface-1);
+    background: var(--nilia-surface-card);
     border: 1px solid var(--nilia-border-subtle);
     color: var(--nilia-fg);
 }
@@ -5383,7 +5398,11 @@ html::-webkit-scrollbar-thumb:hover {
     .cbi-button {
         border: 1px solid ButtonBorder !important;
     }
-    :where(a, button, input, select, textarea):focus-visible {
+    :where(a, button, input, select, textarea):focus-visible,
+    body.login-page .login-form input[type="text"]:focus-visible,
+    body.login-page .login-form input[type="password"]:focus-visible,
+    :root[data-theme="light"] body.login-page .login-form input[type="text"]:focus-visible,
+    :root[data-theme="light"] body.login-page .login-form input[type="password"]:focus-visible {
         outline: 2px solid Highlight !important;
     }
 }

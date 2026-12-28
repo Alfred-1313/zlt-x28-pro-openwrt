@@ -31,7 +31,7 @@ fetch_latest() {
 	printf '%s' "$raw" | OTA_REPO="$repo" OTA_CUR="$cur" OTA_CACHE="$CACHE_FILE" lua -e '
 local jsonc = require("luci.jsonc")
 local repo = os.getenv("OTA_REPO")
-local cur = os.getenv("OTA_CUR") or "2.0.0"
+local cur = os.getenv("OTA_CUR") or "1.0.0"
 local cache = os.getenv("OTA_CACHE")
 local raw = io.read("*a") or ""
 local d = jsonc.parse(raw)
@@ -116,72 +116,123 @@ print(jsonc.stringify(d))
 '
 }
 
+is_valid_gh_url() {
+	local u="$1"
+	[ -n "$u" ] || return 1
+	[ "$(printf '%s\n' "$u" | wc -l)" -eq 1 ] || return 1
+	printf '%s\n' "$u" | grep -Eq '^https://(github\.com|objects\.githubusercontent\.com)/[^[:space:][:cntrl:]]+$'
+}
+
+is_valid_ver() {
+	local v="$1"
+	[ -n "$v" ] || return 1
+	[ "$(printf '%s\n' "$v" | wc -l)" -eq 1 ] || return 1
+	printf '%s\n' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9._]+)?$'
+}
+
+fix_perms() {
+	chmod 755 \
+		/usr/bin/x28-* \
+		/sbin/x28-* \
+		/lib/netifd/proto/x28_mipc.sh \
+		/etc/init.d/x28-bwlimit \
+		/etc/hotplug.d/iface/96-x28-guestwifi \
+		/usr/libexec/x28-procstat 2>/dev/null || true
+}
+
+create_rollback_snapshot() {
+	(
+		cd / || exit 1
+		set --
+		for p in \
+			www/luci-static/niliacore \
+			www/luci-static/resources/menu-niliacore.js \
+			www/luci-static/resources/protocol/x28_mipc*.js \
+			www/luci-static/resources/view/x28_pw2bench \
+			www/luci-static/resources/view/x28_suite \
+			www/luci-static/resources/view/x28_bwlimit \
+			www/luci-static/resources/view/network/diagnostics.js \
+			www/luci-static/resources/view/network/wireless.js \
+			www/luci-static/resources/view/status/include/60_wifi.js \
+			www/luci-static/resources/view/status/include/22_x28quota.js \
+			usr/share/ucode/luci/template/themes/niliacore \
+			usr/share/ucode/luci/template/commands.ut \
+			usr/bin/x28-* \
+			sbin/x28-* \
+			lib/netifd/proto/x28_mipc.sh \
+			etc/init.d/x28-bwlimit \
+			etc/hotplug.d/iface/96-x28-guestwifi \
+			usr/libexec/x28-procstat \
+			usr/share/luci/menu.d/luci-app-x28-* \
+			usr/share/luci/menu.d/luci-theme-niliacore.json \
+			usr/share/rpcd/acl.d/luci-app-x28-* \
+			usr/share/rpcd/acl.d/luci-theme-niliacore.json \
+			usr/share/rpcd/ucode/luci.proton-* \
+			etc/x28-suite-version
+		do
+			[ -e "$p" ] && set -- "$@" "$p"
+		done
+		[ "$#" -gt 0 ] && tar -czf "${ROLLBACK_TGZ}.tmp" "$@" 2>/dev/null
+	) || true
+	[ -s "${ROLLBACK_TGZ}.tmp" ] && mv "${ROLLBACK_TGZ}.tmp" "$ROLLBACK_TGZ"
+}
+
 cmd_apply() {
 	fetch_latest
-	local tar_url sha_url latest
-	eval "$(lua -e '
-local jsonc = require("luci.jsonc")
-local f = io.open("/tmp/x28-ota-latest.json", "r")
-local d = f and jsonc.parse(f:read("*a") or "") or {}
-if f then f:close() end
-print(string.format("tar_url=%q sha_url=%q latest=%q", tostring(d.tar_url or ""), tostring(d.sha_url or ""), tostring(d.latest or "")))
-' 2>/dev/null)"
+	local tar_url="" sha_url="" latest=""
+	if [ -r "$CACHE_FILE" ]; then
+		tar_url=$(jsonfilter -i "$CACHE_FILE" -e '@.tar_url' 2>/dev/null)
+		sha_url=$(jsonfilter -i "$CACHE_FILE" -e '@.sha_url' 2>/dev/null)
+		latest=$(jsonfilter -i "$CACHE_FILE" -e '@.latest' 2>/dev/null)
+	fi
 
 	[ -n "$tar_url" ] || { echo '{"ok":false,"error":"No downloadable x28-niliacore-suite tarball found in latest GitHub release."}' >&2; exit 1; }
+	[ -n "$sha_url" ] || { echo '{"ok":false,"error":"Missing SHA-256 checksum asset in GitHub release — update aborted."}' >&2; exit 1; }
+	is_valid_gh_url "$tar_url" || { echo '{"ok":false,"error":"Invalid release tarball URL."}' >&2; exit 1; }
+	is_valid_gh_url "$sha_url" || { echo '{"ok":false,"error":"Invalid release SHA-256 checksum URL."}' >&2; exit 1; }
+	is_valid_ver "$latest" || { echo '{"ok":false,"error":"Invalid release version tag."}' >&2; exit 1; }
+
 	rm -rf "$WORK_DIR"
 	mkdir -p "$WORK_DIR"
 
 	curl -4 -fsSL --connect-timeout 10 --max-time 60 -o "${WORK_DIR}/suite.tar.gz" "$tar_url" || {
+		rm -rf "$WORK_DIR"
 		echo '{"ok":false,"error":"Failed to download release tarball."}' >&2; exit 1
 	}
 
-	if [ -n "$sha_url" ]; then
-		curl -4 -fsSL --connect-timeout 10 --max-time 20 -o "${WORK_DIR}/suite.sha256" "$sha_url" || {
-			echo '{"ok":false,"error":"Failed to download SHA-256 checksum."}' >&2; exit 1
-		}
-		local want got
-		want=$(awk '{print $1; exit}' "${WORK_DIR}/suite.sha256")
-		got=$(sha256sum "${WORK_DIR}/suite.tar.gz" | awk '{print $1}')
-		if [ -z "$want" ] || [ "$want" != "$got" ]; then
-			rm -rf "$WORK_DIR"
-			echo '{"ok":false,"error":"SHA-256 verification failed! Update aborted safely."}' >&2
-			exit 1
-		fi
+	curl -4 -fsSL --connect-timeout 10 --max-time 20 -o "${WORK_DIR}/suite.sha256" "$sha_url" || {
+		rm -rf "$WORK_DIR"
+		echo '{"ok":false,"error":"Failed to download SHA-256 checksum."}' >&2; exit 1
+	}
+	local want got
+	want=$(awk '{print $1; exit}' "${WORK_DIR}/suite.sha256")
+	got=$(sha256sum "${WORK_DIR}/suite.tar.gz" | awk '{print $1}')
+	if [ -z "$want" ] || [ "$want" != "$got" ]; then
+		rm -rf "$WORK_DIR"
+		echo '{"ok":false,"error":"SHA-256 verification failed! Update aborted safely."}' >&2
+		exit 1
 	fi
 
 	# Snapshot current installed suite for 1-click rollback
-	tar -czf "${ROLLBACK_TGZ}.tmp" -C / \
-		www/luci-static/niliacore \
-		www/luci-static/resources/menu-niliacore.js \
-		www/luci-static/resources/view/x28_pw2bench \
-		www/luci-static/resources/view/x28_suite \
-		www/luci-static/resources/view/network/diagnostics.js \
-		www/luci-static/resources/view/network/wireless.js \
-		www/luci-static/resources/view/status/include/60_wifi.js \
-		www/luci-static/resources/view/status/include/22_x28quota.js \
-		usr/share/ucode/luci/template/themes/niliacore \
-		usr/bin/x28-* \
-		usr/share/luci/menu.d/luci-app-x28-* \
-		usr/share/rpcd/acl.d/luci-app-x28-* \
-		etc/x28-suite-version 2>/dev/null || true
-	[ -s "${ROLLBACK_TGZ}.tmp" ] && mv "${ROLLBACK_TGZ}.tmp" "$ROLLBACK_TGZ"
+	create_rollback_snapshot
 
 	# Extract suite cleanly while NEVER overwriting user /etc/config/* secrets (BusyBox tar uses -X)
 	printf 'etc/config/*\n./etc/config/*\n' > "${WORK_DIR}/exclude.lst"
 	tar -xzf "${WORK_DIR}/suite.tar.gz" -C / -X "${WORK_DIR}/exclude.lst" || {
+		rm -rf "$WORK_DIR"
 		echo '{"ok":false,"error":"Extraction failed — use Rollback if needed."}' >&2; exit 1
 	}
-	chmod 755 /usr/bin/x28-* /sbin/x28-* 2>/dev/null || true
-	[ -n "$latest" ] && echo "$latest" > "$VER_FILE"
+	fix_perms
+	printf '%s\n' "$latest" > "$VER_FILE"
 	rm -rf "$WORK_DIR" /tmp/luci-modulecache /tmp/luci-indexcache*
 	/etc/init.d/rpcd reload >/dev/null 2>&1 || true
-	echo "{\"ok\":true,\"installed\":\"${latest}\"}"
+	printf '{"ok":true,"installed":"%s"}\n' "$latest"
 }
 
 cmd_rollback() {
 	[ -s "$ROLLBACK_TGZ" ] || { echo '{"ok":false,"error":"No rollback snapshot found."}' >&2; exit 1; }
 	tar -xzf "$ROLLBACK_TGZ" -C / || { echo '{"ok":false,"error":"Rollback extraction failed."}' >&2; exit 1; }
-	chmod 755 /usr/bin/x28-* 2>/dev/null || true
+	fix_perms
 	rm -rf /tmp/luci-modulecache /tmp/luci-indexcache*
 	/etc/init.d/rpcd reload >/dev/null 2>&1 || true
 	echo '{"ok":true}'

@@ -165,7 +165,7 @@
 	var a = localStorage.getItem('proton-accent-color') || 'blue';
 	var c = {
 		default: { accent: '#4b5563', hover: '#374151', glow: 'rgba(75, 85, 99, 0.22)', rgb: '75, 85, 99' },
-		blue:    { accent: '#ffd16b', hover: '#7db2ff', glow: 'rgba(94, 158, 255, 0.18)', rgb: '94, 158, 255' },
+		blue:    { accent: '#ffd16b', hover: '#ffdf91', glow: 'rgba(255, 209, 107, 0.18)', rgb: '255, 209, 107' },
 		purple:  { accent: '#a78bfa', hover: '#c3b4ff', glow: 'rgba(167, 139, 250, 0.22)', rgb: '167, 139, 250' },
 		green:   { accent: '#34d399', hover: '#2fb885', glow: 'rgba(52, 211, 153, 0.18)', rgb: '52, 211, 153' },
 		orange:  { accent: '#fb923c', hover: '#f47c1f', glow: 'rgba(251, 146, 60, 0.20)', rgb: '251, 146, 60' },
@@ -192,7 +192,7 @@
 	if (localStorage.getItem('proton-animations') === 'false') document.documentElement.classList.add('proton-no-animations');
 
 	// Background color and theme-color meta (set before cascade.css loads to avoid a flash)
-	var bgSolid = themeMode === 'light' ? '#ffffff' : '#0c0d0f';
+	var bgSolid = themeMode === 'light' ? '#f9f8f4' : '#0c0d0f';
 	document.documentElement.style.setProperty('background-color', bgSolid);
 	if (document.body) {
 		document.body.style.setProperty('background-color', bgSolid);
@@ -203,7 +203,7 @@
 	};
 	if (document.readyState === 'loading') {
 		document.addEventListener('DOMContentLoaded', function () {
-			var cur = document.documentElement.getAttribute('data-theme') === 'light' ? '#ffffff' : '#0c0d0f';
+			var cur = document.documentElement.getAttribute('data-theme') === 'light' ? '#f9f8f4' : '#0c0d0f';
 			syncThemeColorMeta(cur);
 		}, { once: true });
 	}
@@ -213,7 +213,7 @@
 		var mq = window.matchMedia('(prefers-color-scheme: dark)');
 		var applyOsTheme = function (dark) {
 			var theme = dark ? 'dark' : 'light';
-			var color = dark ? '#0c0d0f' : '#ffffff';
+			var color = dark ? '#0c0d0f' : '#f9f8f4';
 			document.documentElement.setAttribute('data-theme', theme);
 			document.documentElement.setAttribute('data-darkmode', dark ? 'true' : 'false');
 			document.documentElement.style.colorScheme = theme;
@@ -243,7 +243,7 @@
 })();
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="theme-color" content="{{ serverTheme === 'light' ? '#ffffff' : '#0c0d0f' }}" />
+<meta name="theme-color" content="{{ serverTheme === 'light' ? '#f9f8f4' : '#0c0d0f' }}" />
 <meta name="color-scheme" content="dark light" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -255,7 +255,7 @@
 
 <style>
 html, body.login-page { background-color: #0c0d0f; }
-:root[data-theme="light"], :root[data-theme="light"] body.login-page { background-color: #ffffff; }
+:root[data-theme="light"], :root[data-theme="light"] body.login-page { background-color: #f9f8f4; }
 </style>
 
 
@@ -314,7 +314,7 @@ html, body.login-page { background-color: #0c0d0f; }
 						</svg>
 					</span>
 					<input type="text" id="luci_username" name="luci_username"
-						value="{{ fuser ?? 'root' }}" autocomplete="username"
+						value="{{ entityencode(fuser ?? 'root', true) }}" autocomplete="username"
 						autocapitalize="off" />
 				</div>
 			</div>
