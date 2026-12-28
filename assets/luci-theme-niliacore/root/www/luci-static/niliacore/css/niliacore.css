@@ -2632,14 +2632,16 @@ button.nilia-stats-refresh.spinning::before {
     pointer-events: auto;
 }
 .nilia-tooltip kbd {
-    display: inline-block;
-    padding: 0 4px;
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 8px;
     border-radius: 4px;
     background: var(--nilia-tip-kbd-bg);
     border: 1px solid var(--nilia-tip-kbd-border);
-    font-family: var(--nilia-font-mono);
-    font-size: 10.5px;
+    font-family: var(--nilia-font-sans);
+    font-size: 11px;
     font-weight: 600;
+    line-height: 1.4;
     color: var(--nilia-tip-fg);
 }
 
