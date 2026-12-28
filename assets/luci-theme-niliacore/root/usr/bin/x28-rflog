@@ -41,8 +41,13 @@ detect_wan_dev() {
 run_rf_lua() {
 	local action="$1" ping_ms="${2:-0}" dl_mbps="${3:-0}"
 	RF_ACTION="$action" RF_PING="$ping_ms" RF_DL="$dl_mbps" RF_HIST="$HIST_TSV" RF_ADV="$ADVISOR_JSON" RF_MAX="$MAX_ROWS" lua -e '
+local uci = require("luci.model.uci").cursor()
 local jsonc = require("luci.jsonc")
 local action = os.getenv("RF_ACTION") or "status"
+local enabled = (uci:get("x28_rflog", "main", "enabled") or "0") == "1"
+if action == "sample" and not enabled then
+	os.exit(0)
+end
 local ping_ms = tonumber(os.getenv("RF_PING")) or 0
 local dl_mbps = tonumber(os.getenv("RF_DL")) or 0
 local hist_path = os.getenv("RF_HIST") or "/tmp/x28-rf-history.tsv"
@@ -181,9 +186,9 @@ if rf then
 	rf:close()
 end
 
--- If history is empty on first visit, seed 1 live point so chart renders immediately
+-- If history is empty on first visit, seed 1 live point so chart renders immediately (only persist when enabled)
 if #history == 0 and cur.rsrp then
-	append_sample(true)
+	if enabled then append_sample(true) end
 	history[1] = {
 		ts = now_t, time = os.date("%H:%M", now_t),
 		rat = cur.rat, band = cur.band, earfcn = cur.earfcn, pci = cur.pci,
@@ -208,6 +213,7 @@ end
 table.sort(advisor, function(a, b) return a.score > b.score end)
 
 print(jsonc.stringify({
+	enabled = enabled,
 	current = cur,
 	history = history,
 	advisor = advisor,
@@ -218,7 +224,16 @@ print(jsonc.stringify({
 
 case "${1:-status}" in
 	--sample)
+		[ "$(uci -q get x28_rflog.main.enabled 2>/dev/null || echo 0)" = "1" ] || exit 0
 		with_lock run_rf_lua sample
+		;;
+	--set-enabled)
+		en="${2:-0}"
+		case "$en" in 0|1) ;; *) en=0 ;; esac
+		uci -q set x28_rflog.main=settings
+		uci -q set "x28_rflog.main.enabled=$en"
+		uci -q commit x28_rflog
+		with_lock run_rf_lua status
 		;;
 	--status|status)
 		with_lock run_rf_lua status

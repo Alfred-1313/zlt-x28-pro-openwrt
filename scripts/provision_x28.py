@@ -1476,6 +1476,7 @@ for p in \
   /www/luci-static/resources/view/x28_pw2bench/ \
   /etc/config/x28_pw2bench \
   /etc/config/x28_quota \
+  /etc/config/x28_rflog \
   /etc/config/x28_tgbot \
   /etc/config/x28_ota \
   /etc/x28-suite-version \

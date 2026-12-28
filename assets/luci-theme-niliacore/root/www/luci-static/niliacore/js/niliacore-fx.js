@@ -787,10 +787,40 @@
         syncThemeButtonLabels();
     }
 
+    function initNavLoader() {
+        if (window.__niliaNavLoaderInit) return;
+        window.__niliaNavLoaderInit = true;
+        var hide = function () {
+            var el = document.getElementById('nilia-nav-loader');
+            if (el && el.parentNode) el.parentNode.removeChild(el);
+        };
+        var show = function () {
+            if (document.getElementById('nilia-nav-loader')) return;
+            var bar = document.createElement('div');
+            bar.id = 'nilia-nav-loader';
+            bar.setAttribute('aria-hidden', 'true');
+            document.body.appendChild(bar);
+            setTimeout(hide, 12000);
+        };
+        document.addEventListener('click', function (ev) {
+            if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+            var a = ev.target && ev.target.closest ? ev.target.closest('#mainmenu a, #tabmenu a, .cbi-tabmenu a, .tabs a, #modemenu a') : null;
+            if (!a) return;
+            var href = a.getAttribute('href') || '';
+            if (!href || href.charAt(0) === '#' || href.indexOf('javascript:') === 0) return;
+            if (a.target && a.target !== '_self') return;
+            show();
+        }, false);
+        window.addEventListener('pageshow', hide);
+        window.addEventListener('proton-spa-navigated', hide);
+        window.addEventListener('niliacore-spa-navigated', hide);
+    }
+
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', function () { printConsoleSignature(); boot(); });
+        document.addEventListener('DOMContentLoaded', function () { printConsoleSignature(); initNavLoader(); boot(); });
     } else {
         printConsoleSignature();
+        initNavLoader();
         boot();
     }
 })();

@@ -126,6 +126,7 @@ return view.extend({
 		}
 		if (this._kRsrq) this._kRsrq.textContent = (cur.rsrq != null) ? (cur.rsrq + ' dB') : '—';
 		if (this._kLock) this._kLock.textContent = cur.lock || 'off';
+		if (this._enChk) this._enChk.checked = !!d.enabled;
 		if (this._chartBox) dom.content(this._chartBox, buildSvgChart(hist));
 
 		if (this._advBody) {
@@ -193,6 +194,26 @@ return view.extend({
 		}, this));
 	},
 
+	_handleToggleEnabled: function() {
+		if (this._busy || !this._enChk) return;
+		var en = this._enChk.checked ? '1' : '0';
+		this._busy = true;
+		this._enChk.disabled = true;
+		fs.exec('/usr/bin/x28-rflog', ['--set-enabled', en]).then(L.bind(function(r) {
+			this._busy = false;
+			this._enChk.disabled = false;
+			try { this._sync(JSON.parse(r.stdout || '{}')); } catch (e) {}
+			ui.addNotification(null, E('p', en === '1'
+				? _('Background RF logging enabled.')
+				: _('Background RF logging disabled.')), 'info');
+		}, this)).catch(L.bind(function(err) {
+			this._busy = false;
+			this._enChk.disabled = false;
+			this._enChk.checked = (en !== '1');
+			ui.addNotification(null, E('p', String(err.message || err)), 'danger');
+		}, this));
+	},
+
 	_handleClear: function() {
 		if (this._busy) return;
 		this._busy = true;
@@ -210,6 +231,11 @@ return view.extend({
 		this._kRsrp = E('span', { class: 'nilia-pw2b-badge nilia-pw2b-neutral' }, '—');
 		this._kRsrq = E('strong', {}, '—');
 		this._kLock = E('strong', {}, '—');
+		this._enChk = E('input', {
+			type: 'checkbox',
+			id: 'x28rf_en',
+			change: L.bind(this._handleToggleEnabled, this)
+		});
 		this._chartBox = E('div', { class: 'nilia-rf-chart-wrap' });
 		this._snapBtn = E('button', {
 			type: 'button',
@@ -250,18 +276,19 @@ return view.extend({
 				_('Logs 24-hour serving cell RSRP/RSRQ every 5 minutes and ranks every Band + PCI you test with direct WAN latency and throughput.')),
 			E('div', { class: 'cbi-section nilia-pw2b-card' }, [
 				E('div', { class: 'nilia-pw2b-topbar' }, [
-					E('div', { class: 'nilia-suite-kpis nilia-suite-kpis-6' }, [
-						E('div', { class: 'nilia-suite-kpi' }, [E('span', { class: 'nilia-pw2b-stat-lbl' }, _('Network')), this._kRat]),
-						E('div', { class: 'nilia-suite-kpi' }, [E('span', { class: 'nilia-pw2b-stat-lbl' }, _('Serving Band')), this._kBand]),
-						E('div', { class: 'nilia-suite-kpi' }, [E('span', { class: 'nilia-pw2b-stat-lbl' }, _('EARFCN : PCI')), this._kCell]),
-						E('div', { class: 'nilia-suite-kpi' }, [E('span', { class: 'nilia-pw2b-stat-lbl' }, _('RSRP')), this._kRsrp]),
-						E('div', { class: 'nilia-suite-kpi' }, [E('span', { class: 'nilia-pw2b-stat-lbl' }, _('RSRQ')), this._kRsrq]),
-						E('div', { class: 'nilia-suite-kpi' }, [E('span', { class: 'nilia-pw2b-stat-lbl' }, _('Cell Lock')), this._kLock])
-					]),
+					E('label', { class: 'nilia-pw2b-autolabel' }, [this._enChk, E('span', {}, _('Background Logging'))]),
 					E('div', { class: 'nilia-pw2b-controls' }, [
 						this._snapBtn,
 						E('button', { type: 'button', class: 'btn cbi-button cbi-button-neutral nilia-pw2b-btn', click: L.bind(this._handleClear, this) }, _('Clear History'))
 					])
+				]),
+				E('div', { class: 'nilia-suite-kpis nilia-suite-kpis-6' }, [
+					E('div', { class: 'nilia-suite-kpi' }, [E('span', { class: 'nilia-pw2b-stat-lbl' }, _('Network')), this._kRat]),
+					E('div', { class: 'nilia-suite-kpi' }, [E('span', { class: 'nilia-pw2b-stat-lbl' }, _('Serving Band')), this._kBand]),
+					E('div', { class: 'nilia-suite-kpi' }, [E('span', { class: 'nilia-pw2b-stat-lbl' }, _('EARFCN : PCI')), this._kCell]),
+					E('div', { class: 'nilia-suite-kpi' }, [E('span', { class: 'nilia-pw2b-stat-lbl' }, _('RSRP')), this._kRsrp]),
+					E('div', { class: 'nilia-suite-kpi' }, [E('span', { class: 'nilia-pw2b-stat-lbl' }, _('RSRQ')), this._kRsrq]),
+					E('div', { class: 'nilia-suite-kpi' }, [E('span', { class: 'nilia-pw2b-stat-lbl' }, _('Cell Lock')), this._kLock])
 				]),
 				this._chartBox
 			]),

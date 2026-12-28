@@ -119,7 +119,11 @@ local function map_carrier(mccmnc)
 		["43235"] = "Irancell",
 		["43211"] = "MCI (Hamrah-e-Aval)",
 		["43220"] = "Rightel",
-		["43208"] = "Shatel Mobile"
+		["43208"] = "Shatel Mobile",
+		["43245"] = "Zitel",
+		["43244"] = "MobinNet",
+		["43212"] = "HiWEB",
+		["43232"] = "Taliya"
 	}
 	return m[mccmnc] or "Unknown"
 end

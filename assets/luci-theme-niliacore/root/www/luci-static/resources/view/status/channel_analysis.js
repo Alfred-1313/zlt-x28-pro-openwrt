@@ -370,7 +370,7 @@ return view.extend({
 
 			cbi_update_table(table, rows, E('em', {}, _('No neighboring access points detected on this band.')));
 			if (results.length > 0 && radio.scanStatus) {
-				radio.scanStatus.textContent = '%d neighboring access points detected'.format(results.length);
+				radio.scanStatus.textContent = _('%d neighboring access points detected').format(results.length);
 				radio.scanStatus.classList.remove('is-loading');
 			} else if (radio.scanStatus) {
 				radio.scanStatus.textContent = _('Listening for neighboring access points — click Refresh Channels to re-scan');

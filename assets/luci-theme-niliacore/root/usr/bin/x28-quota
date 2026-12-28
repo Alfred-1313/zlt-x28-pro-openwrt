@@ -75,14 +75,17 @@ local function save_json(p, tbl)
 	return true
 end
 
-local enabled = (uci:get("x28_quota", "main", "enabled") or "1") == "1"
+local enabled = (uci:get("x28_quota", "main", "enabled") or "0") == "1"
+if action == "sample" and not enabled then
+	os.exit(0)
+end
 local cap_gb = tonumber(uci:get("x28_quota", "main", "cap_gb") or "100") or 100
 if cap_gb < 1 then cap_gb = 1 end
 local reset_day = tonumber(uci:get("x28_quota", "main", "reset_day") or "1") or 1
 if reset_day < 1 then reset_day = 1 elseif reset_day > 28 then reset_day = 28 end
 local warn_pct = tonumber(uci:get("x28_quota", "main", "warn_pct") or "80") or 80
 local crit_pct = tonumber(uci:get("x28_quota", "main", "crit_pct") or "95") or 95
-local show_ov = (uci:get("x28_quota", "main", "show_overview") or "1") == "1"
+local show_ov = (uci:get("x28_quota", "main", "show_overview") or "0") == "1"
 
 local now_t = os.time()
 local dt = os.date("*t", now_t)
@@ -153,7 +156,12 @@ save_json(tmp_path, st)
 
 -- Flash wear protection: persist to /etc only on reset, >=30 min elapsed, or >=50 MiB delta
 local total_bytes = (st.rx_total or 0) + (st.tx_total or 0)
-if action == "reset" or (now_t - (st.last_flash_ts or 0)) >= 1800 or (total_bytes - (st.last_flash_bytes or 0)) >= 52428800 then
+if enabled and (action == "reset" or (now_t - (st.last_flash_ts or 0)) >= 1800 or (total_bytes - (st.last_flash_bytes or 0)) >= 52428800) then
+	st.last_flash_ts = now_t
+	st.last_flash_bytes = total_bytes
+	save_json(flash_path, st)
+	save_json(tmp_path, st)
+elseif action == "reset" then
 	st.last_flash_ts = now_t
 	st.last_flash_bytes = total_bytes
 	save_json(flash_path, st)

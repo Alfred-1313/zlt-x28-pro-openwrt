@@ -510,7 +510,7 @@ local fmap = {}
 for idx_f, id in ipairs(fnodes) do fmap[id] = idx_f end
 
 local auto_cfg = {
-	enabled = (uci:get("x28_pw2bench", "main", "auto_enabled") or "1") == "1",
+	enabled = (uci:get("x28_pw2bench", "main", "auto_enabled") or "0") == "1",
 	duration = tonumber(uci:get("x28_pw2bench", "main", "auto_duration") or "60") or 60,
 	mode = uci:get("x28_pw2bench", "main", "auto_mode") or "media",
 	top_n = tonumber(uci:get("x28_pw2bench", "main", "auto_top_n") or "3") or 3,
