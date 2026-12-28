@@ -64,6 +64,8 @@
     /* Fonts */
     --nilia-font-sans: 'DM', 'Vazirmatn', system-ui, -apple-system, sans-serif;
     --nilia-font-display: 'Space', 'Estedad', 'DM', 'Vazirmatn', system-ui, sans-serif;
+    --nilia-font-sans-rtl: 'Vazirmatn', 'DM', system-ui, -apple-system, sans-serif;
+    --nilia-font-display-rtl: 'Estedad', 'Vazirmatn', 'Space', system-ui, sans-serif;
     --nilia-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
 
     /* Obsidian & Warm Paper Neutrals */
@@ -1120,6 +1122,8 @@ img[src*="port_down"] {
     border-radius: var(--nilia-radius-sm) !important;
     background: var(--nilia-bar-track) !important;
     border: 1px solid var(--nilia-border-subtle) !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
 }
 .proton-signal-badge::before,
 .proton-signal-cell .ifacebadge::before {
@@ -1149,22 +1153,51 @@ img[src*="port_down"] {
     font-family: var(--nilia-font-sans) !important;
     font-weight: 600 !important;
 }
-table.assoclist {
+table.assoclist,
+#wifi_assoclist_table {
+    width: 100% !important;
+    max-width: 100% !important;
     table-layout: auto !important;
+    box-sizing: border-box !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
 }
-table.assoclist td {
+table.assoclist th,
+table.assoclist td,
+#wifi_assoclist_table th,
+#wifi_assoclist_table td {
+    min-width: 0 !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
     overflow: visible !important;
     text-overflow: clip !important;
+    box-sizing: border-box !important;
 }
-table.assoclist td[data-title="Host"i],
-table.assoclist td[data-title*="Rate"i],
-#wifi_assoclist_table td[data-title="Host"i],
-#wifi_assoclist_table td[data-title*="Rate"i] {
-    white-space: normal !important;
+@media (min-width: 1120px) {
+    table.assoclist td:nth-child(2),
+    #wifi_assoclist_table td:nth-child(2) {
+        white-space: nowrap !important;
+    }
+}
+@media (min-width: 801px) and (max-width: 1200px) {
+    table.assoclist th,
+    table.assoclist td,
+    #wifi_assoclist_table th,
+    #wifi_assoclist_table td {
+        padding: 8px !important;
+    }
+}
+@media (min-width: 801px) {
+    table.assoclist td.cbi-section-actions,
+    #wifi_assoclist_table td.cbi-section-actions {
+        width: 1% !important;
+        white-space: nowrap !important;
+    }
 }
 table.assoclist td.nowrap,
 #wifi_assoclist_table td.nowrap {
-    text-align: left !important;
+    text-align: start !important;
 }
 table.assoclist td.nowrap .ifacebadge.nilia-assoc-net,
 #wifi_assoclist_table td.nowrap .ifacebadge.nilia-assoc-net,
@@ -1172,11 +1205,14 @@ table.assoclist .nilia-assoc-net,
 #wifi_assoclist_table .nilia-assoc-net {
     display: inline-flex !important;
     flex-direction: row !important;
+    flex-wrap: wrap !important;
     align-items: center !important;
     gap: 8px !important;
     padding: 8px 12px !important;
-    white-space: nowrap !important;
+    max-width: 100% !important;
+    white-space: normal !important;
     border-radius: var(--nilia-radius-sm) !important;
+    box-sizing: border-box !important;
 }
 table.assoclist .nilia-assoc-icon,
 #wifi_assoclist_table .nilia-assoc-icon {
@@ -1197,11 +1233,13 @@ table.assoclist .nilia-assoc-icon,
 table.assoclist .nilia-assoc-ssid,
 #wifi_assoclist_table .nilia-assoc-ssid {
     display: inline-flex !important;
+    flex-wrap: wrap !important;
     align-items: center !important;
     gap: 8px !important;
+    min-width: 0 !important;
     font-size: 13px !important;
     font-weight: 600 !important;
-    white-space: nowrap !important;
+    white-space: normal !important;
 }
 table.assoclist .nilia-assoc-band,
 #wifi_assoclist_table .nilia-assoc-band {
@@ -2183,12 +2221,53 @@ table.table:has(> .tr.placeholder) {
 }
 
 /* PassWall 2 & AdBlock-Fast Contained Responsive Tables & Subtle Helper Text */
-.cbi-tblsection {
-    max-width: 100% !important;
-    overflow-x: auto !important;
-}
+.cbi-section,
 .cbi-section-node {
     max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+}
+.cbi-section > div {
+    max-width: 100% !important;
+    min-width: 0 !important;
+}
+.cbi-tblsection {
+    max-width: 100% !important;
+    min-width: 0 !important;
+    overflow-x: auto !important;
+    box-sizing: border-box !important;
+}
+.cbi-section-node:has(> table.table:not(.assoclist)):not(:has(.cbi-dropdown)),
+.cbi-section-node:has(> div.table):not(:has(.cbi-dropdown)) {
+    overflow-x: auto;
+}
+.cbi-section table,
+.cbi-section .table,
+.cbi-section-node table,
+.cbi-section-node .table,
+.cbi-section-table,
+#status_leases,
+#status_leases6 {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+}
+#status_leases td:not(.cbi-section-actions),
+#status_leases6 td:not(.cbi-section-actions) {
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
+    min-width: 0 !important;
+}
+.cbi-section .control-group,
+table .control-group,
+.cbi-value-field .control-group {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
 }
 body[data-page^="admin-services-passwall2"] table.cbi-section-table {
     width: 100% !important;
@@ -3731,6 +3810,9 @@ body[data-page="admin-network-switch"] .cbi-section-table td {
     grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
     gap: 16px !important;
     margin-bottom: 0 !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
 }
 @media (max-width: 900px) {
     .nilia-diag-grid {
@@ -3741,6 +3823,8 @@ body[data-page="admin-network-switch"] .cbi-section-table td {
     display: flex !important;
     flex-direction: column !important;
     gap: 8px !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
     padding: 16px !important;
     background: var(--nilia-surface-card) !important;
     border: 1px solid var(--nilia-border-subtle) !important;
@@ -4805,12 +4889,17 @@ textarea::placeholder {
     align-items: center;
     justify-content: space-between;
     gap: 16px;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
 }
 .nilia-pw2b-stat {
     display: flex;
     flex-direction: column;
     gap: 4px;
-    min-width: 220px;
+    min-width: 0;
+    max-width: 100%;
+    flex: 1 1 220px;
 }
 .nilia-pw2b-stat-lbl {
     font-size: 12px;
@@ -4831,6 +4920,8 @@ textarea::placeholder {
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+    min-width: 0;
+    max-width: 100%;
 }
 .nilia-pw2b-sel {
     width: auto !important;
@@ -5009,10 +5100,14 @@ textarea::placeholder {
 }
 
 /* X28 Pro Suite: SIM Quota, RF Advisor SVG, Telegram, Guest Wi-Fi QR, Boot & OTA */
+.nilia-qov-top,
 .nilia-qov-wrap {
     display: flex;
     flex-direction: column;
     gap: 12px;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
 }
 .nilia-qov-head {
     display: flex;
@@ -5020,12 +5115,16 @@ textarea::placeholder {
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    max-width: 100%;
+    min-width: 0;
 }
 .nilia-qov-nums {
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+    max-width: 100%;
+    min-width: 0;
 }
 .nilia-qov-big,
 .nilia-suite-hero-val {
@@ -5064,6 +5163,8 @@ textarea::placeholder {
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+    max-width: 100%;
+    min-width: 0;
 }
 .nilia-qov-talk-lbl {
     font-size: 12px;
@@ -5074,28 +5175,41 @@ textarea::placeholder {
     display: inline-flex;
     flex-wrap: wrap;
     gap: 8px;
+    max-width: 100%;
+    min-width: 0;
 }
 .nilia-qov-chip {
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
     padding: 4px 8px;
     border-radius: var(--nilia-radius-sm);
     background: var(--nilia-surface-2);
     border: 1px solid var(--nilia-border-subtle);
     font-size: 12px;
     color: var(--nilia-fg-secondary);
+    box-sizing: border-box;
 }
 .nilia-suite-kpis {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 12px;
     margin-top: 12px;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
 }
 .nilia-suite-kpis-6 {
     grid-template-columns: repeat(6, minmax(0, 1fr));
     margin-top: 0;
-    flex: 1 1 auto;
+    flex: 1 1 560px;
+}
+@media (max-width: 1180px) {
+    .nilia-suite-kpis-6 {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
 }
 @media (max-width: 960px) {
     .nilia-suite-kpis,
@@ -5107,6 +5221,10 @@ textarea::placeholder {
     display: flex;
     flex-direction: column;
     gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: break-word;
+    box-sizing: border-box;
     padding: 12px;
     border-radius: var(--nilia-radius-sm);
     background: var(--nilia-surface-2);
@@ -5251,6 +5369,9 @@ textarea::placeholder {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px;
     margin-top: 16px;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
 }
 @media (max-width: 720px) {
     .nilia-slots-grid {
@@ -5259,6 +5380,9 @@ textarea::placeholder {
 }
 .nilia-slot-card {
     padding: 16px;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
     border-radius: var(--nilia-radius-sm);
     background: var(--nilia-surface-2);
     border: 1px solid var(--nilia-border-subtle);
@@ -5271,6 +5395,7 @@ textarea::placeholder {
 }
 .nilia-slot-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
@@ -5405,4 +5530,625 @@ html::-webkit-scrollbar-thumb:hover {
     :root[data-theme="light"] body.login-page .login-form input[type="password"]:focus-visible {
         outline: 2px solid Highlight !important;
     }
+}
+
+/* ==========================================================================
+   BILINGUAL SWITCHER (.nilia-lang-btn) & FULL PERSIAN RTL LAYOUT
+   ========================================================================== */
+.login-topbar-actions {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    flex-shrink: 0 !important;
+}
+.nilia-lang-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 36px !important;
+    min-width: 36px !important;
+    padding: 0 8px !important;
+    border-radius: var(--nilia-radius-sm) !important;
+    color: var(--nilia-fg-secondary) !important;
+    background: transparent !important;
+    border: 1px solid transparent !important;
+    font-family: var(--nilia-font-sans) !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    line-height: 1 !important;
+    letter-spacing: 0 !important;
+    cursor: pointer !important;
+    flex-shrink: 0 !important;
+    transition: background-color var(--nilia-dur-micro) var(--nilia-ease-out),
+                color var(--nilia-dur-micro) var(--nilia-ease-out),
+                border-color var(--nilia-dur-micro) var(--nilia-ease-out) !important;
+}
+.nilia-lang-btn:hover {
+    color: var(--nilia-accent) !important;
+    background: var(--nilia-accent-soft) !important;
+    border-color: var(--nilia-border-accent-soft) !important;
+}
+.nilia-lang-btn:focus:not(:focus-visible) {
+    outline: none !important;
+    box-shadow: none !important;
+}
+.nilia-lang-btn:focus-visible {
+    outline: 2px solid var(--nilia-focus-ring) !important;
+    outline-offset: 2px !important;
+}
+.nilia-lang-btn.nilia-login-lang-btn {
+    min-width: 40px !important;
+    padding: 0 12px !important;
+    background: var(--nilia-surface-2) !important;
+    border: 1px solid var(--nilia-border-subtle) !important;
+}
+.nilia-lang-btn.nilia-login-lang-btn:hover {
+    background: var(--nilia-accent-soft) !important;
+    border-color: var(--nilia-border-accent-soft) !important;
+    color: var(--nilia-accent) !important;
+}
+#menubar-inner .nilia-lang-btn {
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+    vertical-align: middle !important;
+}
+
+/* Persian RTL Typography & Logical Layout Mirroring */
+html[dir="rtl"] {
+    --nilia-font-sans: var(--nilia-font-sans-rtl);
+    --nilia-font-display: var(--nilia-font-display-rtl);
+}
+html[dir="rtl"] h1,
+html[dir="rtl"] h2,
+html[dir="rtl"] h3,
+html[dir="rtl"] h4,
+html[dir="rtl"] .proton-login-brand,
+html[dir="rtl"] .proton-login-title,
+html[dir="rtl"] #menubar .mainmenu.l1 > li > a,
+html[dir="rtl"] #mainmenu .mainmenu.l1 > li > a,
+html[dir="rtl"] .proton-menu-label {
+    letter-spacing: 0 !important;
+}
+
+/* Keep technical code, logs, URLs, IPs, MACs, EARFCNs & numeric cells strictly LTR (never <th>) */
+html[dir="rtl"] code,
+html[dir="rtl"] pre,
+html[dir="rtl"] input[type="url"],
+html[dir="rtl"] input[type="email"],
+html[dir="rtl"] .nilia-cl-mono,
+html[dir="rtl"] .mono,
+html[dir="rtl"] .nilia-qr-pass,
+html[dir="rtl"] .nilia-diag-pre,
+html[dir="rtl"] #command-output,
+html[dir="rtl"] .proton-log-viewer,
+html[dir="rtl"] .ifacebadge,
+html[dir="rtl"] td.nilia-pw2b-num,
+html[dir="rtl"] span.nilia-pw2b-num,
+html[dir="rtl"] div.nilia-pw2b-num {
+    direction: ltr;
+    unicode-bidi: isolate;
+}
+html[dir="rtl"] td.nilia-pw2b-num {
+    text-align: right !important;
+}
+
+/* Date, IP, MAC, Host & Numeric inputs stay LTR + right-aligned so timestamps & IPs never reverse */
+html[dir="rtl"] #localtime,
+html[dir="rtl"] input[id*="localtime"],
+html[dir="rtl"] body[data-page="admin-system-system"] input[readonly],
+html[dir="rtl"] input[type="url"],
+html[dir="rtl"] input[type="email"],
+html[dir="rtl"] input[type="number"],
+html[dir="rtl"] input[type="tel"],
+html[dir="rtl"] input.nilia-diag-input,
+html[dir="rtl"] input.nilia-cl-input,
+html[dir="rtl"] input[data-datatype*="ip"],
+html[dir="rtl"] input[data-datatype*="cidr"],
+html[dir="rtl"] input[data-datatype*="host"],
+html[dir="rtl"] input[data-datatype*="mac"],
+html[dir="rtl"] input[data-datatype*="port"],
+html[dir="rtl"] input[data-datatype*="integer"],
+html[dir="rtl"] input[type="text"][id*="ipaddr"],
+html[dir="rtl"] input[type="text"][id*="gateway"],
+html[dir="rtl"] input[type="text"][id*="netmask"],
+html[dir="rtl"] input[type="text"][id*="dns"],
+html[dir="rtl"] input[type="text"][id*="mac"],
+html[dir="rtl"] input[type="text"][id*="ntp"],
+html[dir="rtl"] .cbi-value[data-name*="ipaddr"] input[type="text"],
+html[dir="rtl"] .cbi-value[data-name*="ip6"] input[type="text"],
+html[dir="rtl"] .cbi-value[data-name*="netmask"] input[type="text"],
+html[dir="rtl"] .cbi-value[data-name*="gateway"] input[type="text"],
+html[dir="rtl"] .cbi-value[data-name*="dns"] input[type="text"],
+html[dir="rtl"] .cbi-value[data-name*="mac"] input[type="text"],
+html[dir="rtl"] .cbi-value[data-name*="server"] input[type="text"],
+html[dir="rtl"] .cbi-value[data-name*="hostname"] input[type="text"],
+html[dir="rtl"] .cbi-value[data-name*="ntp"] input[type="text"],
+html[dir="rtl"] .cbi-value[data-name*="address"] input[type="text"],
+html[dir="rtl"] .cbi-value[data-name*="subnet"] input[type="text"] {
+    direction: ltr !important;
+    unicode-bidi: isolate;
+    text-align: right !important;
+}
+
+/* Floating alerts & dismiss controls mirrored to left edge in RTL */
+html[dir="rtl"] .alert-message {
+    direction: rtl !important;
+    text-align: right !important;
+    padding: 12px 16px 12px 44px !important;
+}
+html[dir="rtl"] .alert-message > .alert-message-content {
+    text-align: right !important;
+}
+html[dir="rtl"] .alert-message::before {
+    left: auto !important;
+    right: 0 !important;
+}
+html[dir="rtl"] .alert-message .alert-message-close {
+    left: 12px !important;
+    right: auto !important;
+    margin-left: 0 !important;
+    margin-right: auto !important;
+}
+html[dir="rtl"] .alert-message.proton-alert-floating {
+    left: 24px !important;
+    right: auto !important;
+}
+@media (max-width: 800px) {
+    html[dir="rtl"] .alert-message.proton-alert-floating {
+        left: 12px !important;
+        right: auto !important;
+    }
+}
+
+/* Topbar brand, dropdowns, active vertical accent bars, search & side navigation mirrored for RTL */
+html[dir="rtl"] #menubar-inner .hostname a.nilia-brand-link {
+    padding: 0 4px 0 12px !important;
+}
+html[dir="rtl"] #menubar .dropdown-menu,
+html[dir="rtl"] #mainmenu .dropdown-menu,
+html[dir="rtl"]:not(.proton-menu-side) #mainmenu ul ul,
+html[dir="rtl"] .proton-dropdown {
+    right: 0 !important;
+    left: auto !important;
+    text-align: right !important;
+}
+html[dir="rtl"] #menubar .dropdown-menu li a,
+html[dir="rtl"] #mainmenu .mainmenu.l2 > li > a {
+    text-align: right !important;
+    padding: 8px 16px 8px 12px !important;
+}
+html[dir="rtl"] #mainmenu .mainmenu.l2 > li.selected > a::before,
+html[dir="rtl"] #mainmenu .mainmenu.l2 > li > a:hover::before,
+html[dir="rtl"] ul.mainmenu.l2 > li.selected > a::before,
+html[dir="rtl"] ul.mainmenu.l2 > li > a:hover::before {
+    left: auto !important;
+    right: 4px !important;
+}
+html[dir="rtl"].proton-menu-side #mainmenu {
+    border-right: none !important;
+    border-left: 1px solid var(--proton-border) !important;
+}
+html[dir="rtl"].proton-menu-side #proton-search-container {
+    margin-left: 0 !important;
+    margin-right: auto !important;
+}
+html[dir="rtl"].proton-menu-side #mainmenu .mainmenu.l1 > li > a:has(+ ul)::after {
+    margin-left: 0 !important;
+    margin-right: auto !important;
+    transform: scaleX(-1);
+}
+html[dir="rtl"].proton-menu-side #mainmenu .mainmenu.l1 > li.active > a:has(+ ul)::after,
+html[dir="rtl"].proton-menu-side #mainmenu .mainmenu.l1:not(.active) > li.selected:not(.proton-section-collapsed) > a:has(+ ul)::after {
+    transform: rotate(90deg);
+}
+html[dir="rtl"].proton-menu-side #mainmenu .mainmenu.l2 {
+    margin: 0 20px 0 0 !important;
+    border-left: none !important;
+    border-right: 1px solid var(--proton-border) !important;
+}
+html[dir="rtl"].proton-menu-side #mainmenu .mainmenu.l2 > li > a {
+    padding: 8px 20px 8px 12px !important;
+}
+html[dir="rtl"].proton-menu-side #mainmenu .mainmenu.l2 > li.selected > a::before,
+html[dir="rtl"].proton-menu-side #mainmenu .mainmenu.l2 > li > a:hover::before {
+    left: auto !important;
+    right: 0 !important;
+}
+html[dir="rtl"].proton-menu-side #proton-menu-toggle {
+    text-align: right !important;
+}
+html[dir="rtl"] .proton-search-result-item {
+    border-left: none !important;
+    border-right: 2px solid transparent !important;
+    text-align: right !important;
+}
+html[dir="rtl"] .proton-search-result-item:hover,
+html[dir="rtl"] .proton-search-result-item.selected {
+    border-left-color: transparent !important;
+    border-right-color: var(--nilia-accent) !important;
+}
+@media (max-width: 800px) {
+    html[dir="rtl"] #mainmenu {
+        border-right: none !important;
+        border-left: 1px solid var(--proton-border) !important;
+    }
+    html[dir="rtl"] #mainmenu .mainmenu.l1 > li > a {
+        border-left: none !important;
+        border-right: 2px solid transparent !important;
+    }
+    html[dir="rtl"] #mainmenu .mainmenu.l1 > li > a:active,
+    html[dir="rtl"] #mainmenu .mainmenu.l1 > li.selected > a,
+    html[dir="rtl"] #mainmenu li.selected > a {
+        border-left-color: transparent !important;
+        border-right-color: var(--nilia-accent) !important;
+    }
+    html[dir="rtl"] #mainmenu .mainmenu.l2 > li.selected > a::before,
+    html[dir="rtl"] #mainmenu .mainmenu.l2 > li > a:hover::before {
+        left: auto !important;
+        right: 44px !important;
+    }
+}
+html[dir="rtl"] .proton-breadcrumb-sep {
+    display: inline-block;
+    transform: scaleX(-1);
+}
+
+/* Sections, forms, labels, descriptions, dynlist & tabs in RTL */
+html[dir="rtl"] .cbi-map > h2,
+html[dir="rtl"] .cbi-section > h3,
+html[dir="rtl"] .cbi-section > legend:first-child {
+    text-align: right !important;
+}
+html[dir="rtl"] .cbi-map-descr,
+html[dir="rtl"] .cbi-section-descr,
+html[dir="rtl"] .cbi-value-description {
+    unicode-bidi: plaintext !important;
+    text-align: right !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+}
+html[dir="rtl"] .cbi-value > label:first-child,
+html[dir="rtl"] .cbi-value-title {
+    padding-right: 0 !important;
+    padding-left: 16px !important;
+    text-align: right !important;
+    box-sizing: border-box !important;
+}
+html[dir="rtl"] .cbi-value-field {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    text-align: right !important;
+}
+@media (max-width: 800px) {
+    html[dir="rtl"] .cbi-value > label:first-child,
+    html[dir="rtl"] .cbi-value-title {
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+    }
+    html[dir="rtl"] .cbi-value-field > :is(button, .btn, .cbi-button),
+    html[dir="rtl"] .cbi-value-field > :is(output, span, p) > :is(button, .btn, .cbi-button),
+    html[dir="rtl"] .cbi-value-field > div:not([class]):not([style*="flex"]):not([style*="grid"]) > :is(button, .btn, .cbi-button) {
+        margin: 0 0 8px 8px !important;
+    }
+}
+html[dir="rtl"] .cbi-dynlist > .item {
+    padding: 12px 16px 12px 52px !important;
+    text-align: right !important;
+}
+html[dir="rtl"] .cbi-dynlist > .item::after,
+html[dir="rtl"]:root[data-theme="light"] .cbi-dynlist > .item::after {
+    left: 12px !important;
+    right: auto !important;
+}
+html[dir="rtl"] #tabmenu {
+    text-align: right !important;
+}
+html[dir="rtl"] .cbi-tabmenu,
+html[dir="rtl"] .tabs,
+html[dir="rtl"] .proton-tabs-navigation {
+    direction: rtl !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+}
+
+/* Native <select>, LuCI .cbi-dropdown & .cbi-page-actions in RTL */
+html[dir="rtl"] select,
+html[dir="rtl"] .cbi-input-select {
+    background-position: left 12px center !important;
+    padding-left: 36px !important;
+    padding-right: 12px !important;
+    text-align: right !important;
+}
+html[dir="rtl"] body[data-page^="admin-statistics-graphs"] select,
+html[dir="rtl"] .controls select,
+html[dir="rtl"] select.cbi-input-select {
+    padding-left: 36px !important;
+    padding-right: 12px !important;
+    margin-right: 0 !important;
+    margin-left: 8px !important;
+}
+@supports (appearance: base-select) {
+    html[dir="rtl"] select,
+    html[dir="rtl"] .cbi-input-select,
+    html[dir="rtl"] .controls select,
+    html[dir="rtl"] body[data-page^="admin-statistics-graphs"] select {
+        padding-left: 12px !important;
+        padding-right: 12px !important;
+    }
+    html[dir="rtl"] select::picker-icon,
+    html[dir="rtl"] .cbi-input-select::picker-icon,
+    html[dir="rtl"] select option::checkmark,
+    html[dir="rtl"] .cbi-input-select option::checkmark {
+        margin-left: 0 !important;
+        margin-right: auto !important;
+    }
+}
+html[dir="rtl"] body[data-page^="admin-statistics-graphs"] .btn,
+html[dir="rtl"] body[data-page^="admin-statistics-graphs"] button,
+html[dir="rtl"] body[data-page^="admin-statistics-graphs"] input[type="button"],
+html[dir="rtl"] body[data-page^="admin-statistics-graphs"] input[type="submit"] {
+    margin-right: 0 !important;
+    margin-left: 12px !important;
+}
+html[dir="rtl"] .nilia-stats-refresh,
+html[dir="rtl"] .x28-compose button {
+    margin-left: 0 !important;
+    margin-right: auto !important;
+}
+html[dir="rtl"] .cbi-dropdown > .open {
+    border-left: none !important;
+    border-right: 1px solid var(--nilia-border-default) !important;
+}
+html[dir="rtl"] .cbi-dropdown > ul > li {
+    text-align: right !important;
+}
+html[dir="rtl"] .cbi-dropdown:not(.btn):not(.cbi-button)[open] > ul.dropdown {
+    right: 0 !important;
+    left: auto !important;
+    max-width: 100% !important;
+}
+html[dir="rtl"] .cbi-dropdown[open] > ul.dropdown > li input[type="checkbox"] {
+    margin: 0 0 0 8px !important;
+}
+html[dir="rtl"] .cbi-page-actions {
+    text-align: left !important;
+    justify-content: flex-end !important;
+}
+html[dir="rtl"] .cbi-page-actions .cbi-dropdown.btn > .open,
+html[dir="rtl"] .cbi-page-actions .cbi-dropdown.cbi-button > .open,
+html[dir="rtl"] .cbi-dropdown.btn > span.open,
+html[dir="rtl"] .cbi-dropdown.cbi-button > span.open,
+html[dir="rtl"] #modal_overlay .cbi-dropdown.btn > span.open,
+html[dir="rtl"] #modal_overlay .cbi-dropdown.cbi-button > span.open {
+    border-left: none !important;
+    border-right: 1px solid var(--nilia-split-divider) !important;
+}
+html[dir="rtl"] .cbi-page-actions .cbi-dropdown[open] > ul.dropdown,
+html[dir="rtl"] .cbi-dropdown.btn[open] > ul.dropdown,
+html[dir="rtl"] .cbi-dropdown.cbi-button[open] > ul.dropdown {
+    left: 0 !important;
+    right: auto !important;
+}
+html[dir="rtl"] .button-row > :not(:last-child) {
+    margin-right: 0 !important;
+    margin-left: 8px !important;
+}
+html[dir="rtl"] .button-row > :first-child {
+    margin-right: 0 !important;
+    margin-left: auto !important;
+}
+html[dir="rtl"] input[type="file"]::file-selector-button {
+    margin-right: 0 !important;
+    margin-left: 12px !important;
+}
+
+/* Tables, RTL headers, assoclist LTR data cells & numeric RF/signal badges */
+html[dir="rtl"] table th,
+html[dir="rtl"] .table .th,
+html[dir="rtl"] th.nilia-pw2b-num,
+html[dir="rtl"] th.right,
+html[dir="rtl"] .table .th.right,
+html[dir="rtl"] .nilia-pw2b-table thead tr.table-titles th,
+html[dir="rtl"] .nilia-cl-table thead tr.table-titles th {
+    direction: rtl !important;
+    unicode-bidi: isolate !important;
+    text-align: right !important;
+}
+html[dir="rtl"] table td,
+html[dir="rtl"] .table .td,
+html[dir="rtl"] .nilia-pw2b-table tbody tr td {
+    text-align: right !important;
+}
+html[dir="rtl"] th:first-child,
+html[dir="rtl"] .cbi-section-table-titles th:first-child {
+    border-radius: 0 var(--nilia-radius-sm) 0 0 !important;
+}
+html[dir="rtl"] th:last-child,
+html[dir="rtl"] .cbi-section-table-titles th:last-child {
+    border-radius: var(--nilia-radius-sm) 0 0 0 !important;
+}
+html[dir="rtl"] th:only-child {
+    border-radius: var(--nilia-radius-sm) var(--nilia-radius-sm) 0 0 !important;
+}
+html[dir="rtl"] .cbi-section-table .cbi-section-table-titles.named::before,
+html[dir="rtl"] .cbi-section-table .cbi-section-table-descr.named::before,
+html[dir="rtl"] .cbi-section-table .cbi-section-table-row[data-title]::before {
+    text-align: right !important;
+    border-radius: 0 var(--nilia-radius-sm) 0 0 !important;
+}
+html[dir="rtl"] th.cbi-section-actions,
+html[dir="rtl"] .th.cbi-section-actions,
+html[dir="rtl"] td.cbi-section-actions,
+html[dir="rtl"] .td.cbi-section-actions,
+html[dir="rtl"] .nilia-pw2b-table thead tr.table-titles th.nilia-pw2b-act-col,
+html[dir="rtl"] .nilia-pw2b-act-col,
+html[dir="rtl"] .nilia-cl-table thead tr.table-titles th.nilia-cl-actions-col,
+html[dir="rtl"] .nilia-cl-actions-col {
+    text-align: left !important;
+}
+html[dir="rtl"] th.cbi-section-actions:empty::after,
+html[dir="rtl"] .th.cbi-section-actions:empty::after {
+    content: 'عملیات';
+}
+
+/* Keep table.assoclist MAC, Host/IP, Signal/Noise & RX/TX Rate cleanly LTR + right-aligned */
+html[dir="rtl"] table.assoclist td:nth-child(1),
+html[dir="rtl"] #wifi_assoclist_table td:nth-child(1) {
+    text-align: right !important;
+}
+html[dir="rtl"] table.assoclist td:nth-child(2),
+html[dir="rtl"] table.assoclist td:nth-child(3),
+html[dir="rtl"] table.assoclist td:nth-child(4),
+html[dir="rtl"] table.assoclist td:nth-child(5),
+html[dir="rtl"] #wifi_assoclist_table td:nth-child(2),
+html[dir="rtl"] #wifi_assoclist_table td:nth-child(3),
+html[dir="rtl"] #wifi_assoclist_table td:nth-child(4),
+html[dir="rtl"] #wifi_assoclist_table td:nth-child(5),
+html[dir="rtl"] #status_leases td:nth-child(2),
+html[dir="rtl"] #status_leases td:nth-child(3),
+html[dir="rtl"] #status_leases6 td:nth-child(2),
+html[dir="rtl"] #status_leases6 td:nth-child(3) {
+    direction: ltr !important;
+    unicode-bidi: isolate !important;
+    text-align: right !important;
+}
+html[dir="rtl"] table.assoclist td:nth-child(5) > span,
+html[dir="rtl"] table.assoclist td:nth-child(5) > span > span,
+html[dir="rtl"] #wifi_assoclist_table td:nth-child(5) > span,
+html[dir="rtl"] #wifi_assoclist_table td:nth-child(5) > span > span {
+    direction: ltr !important;
+    unicode-bidi: isolate !important;
+}
+@media (max-width: 800px) {
+    html[dir="rtl"] td[data-title]::before {
+        display: block !important;
+        direction: rtl !important;
+        unicode-bidi: isolate !important;
+        text-align: right !important;
+        margin: 0 0 4px 0 !important;
+    }
+}
+
+/* Keep numeric RF, signal & quota badges LTR (-88 dBm never flips to dBm 88-) while Persian badges stay RTL */
+html[dir="rtl"] .proton-signal-badge,
+html[dir="rtl"] .proton-signal-cell .ifacebadge,
+html[dir="rtl"] .proton-signal-badge > span,
+html[dir="rtl"] .proton-signal-cell .ifacebadge > span,
+html[dir="rtl"] .nilia-pw2b-table td.nilia-pw2b-num .nilia-pw2b-badge,
+html[dir="rtl"] body[data-page="admin-status-rf"] .nilia-pw2b-table td .nilia-pw2b-badge:not(.nilia-pw2b-accent),
+html[dir="rtl"] body[data-page="admin-status-rf"] .nilia-suite-kpi > .nilia-pw2b-badge,
+html[dir="rtl"] body[data-page="admin-status-rf"] .nilia-suite-kpi:nth-child(-n+5) > strong,
+html[dir="rtl"] body[data-page="admin-status-rf"] .nilia-pw2b-table td:nth-child(2) > strong,
+html[dir="rtl"] .nilia-qov-big,
+html[dir="rtl"] .nilia-suite-hero-val,
+html[dir="rtl"] .nilia-qov-nums > .nilia-pw2b-badge {
+    direction: ltr !important;
+    unicode-bidi: isolate !important;
+}
+html[dir="rtl"] body[data-page="admin-status-rf"] .nilia-suite-kpi > .nilia-pw2b-badge {
+    align-self: flex-start !important;
+}
+html[dir="rtl"] body[data-page="admin-status-rf"] .nilia-suite-kpi:nth-child(-n+5) > strong,
+html[dir="rtl"] body[data-page="admin-status-rf"] .nilia-suite-kpi > .nilia-pw2b-badge {
+    text-align: right !important;
+}
+html[dir="rtl"] body[data-page="admin-status-rf"] .nilia-suite-kpi:nth-child(6) > strong {
+    unicode-bidi: plaintext;
+    text-align: right !important;
+}
+
+/* Overview, Wireless, Realtime, Processes, Status Ports & Suite directional polish in RTL */
+html[dir="rtl"] body[data-page="admin-status-overview"] table.table.proton-system-table td:first-child {
+    padding-right: 16px !important;
+    padding-left: 24px !important;
+}
+html[dir="rtl"] body[data-page="admin-status-overview"] table.table.proton-system-table td:last-child {
+    padding-left: 16px !important;
+    padding-right: 24px !important;
+}
+html[dir="rtl"] body[data-page="admin-status-overview"] .proton-package-arch {
+    margin-left: 0 !important;
+    margin-right: 12px !important;
+    direction: ltr !important;
+    unicode-bidi: isolate !important;
+}
+html[dir="rtl"] body[data-page^="admin-status"] .cbi-section > div > div[style*="display:grid"] > .ifacebox > .ifacebox-head:not(.cbi-tooltip-container) {
+    text-align: right !important;
+}
+html[dir="rtl"] body[data-page^="admin-status"] .cbi-section > div > div[style*="display:grid"] > .ifacebox > .ifacebox-head.cbi-tooltip-container > .cbi-tooltip {
+    right: calc(100% + 12px) !important;
+    left: auto !important;
+}
+html[dir="rtl"] #cbi-wireless tr[data-band][data-radio-device],
+html[dir="rtl"] #cbi-wireless tr[data-band][data-section-id]:not([data-radio-device]) {
+    border-left: 1px solid var(--nilia-border-subtle) !important;
+    border-right: 2px solid var(--freq-color, var(--nilia-border-subtle)) !important;
+}
+html[dir="rtl"] #cbi-wireless tr[data-section-id]:not([data-radio-device]) {
+    padding: 16px 28px 16px 16px !important;
+}
+html[dir="rtl"] #cbi-wireless tr[data-section-id]:not([data-radio-device]) td.cbi-section-actions {
+    margin-left: 0 !important;
+    margin-right: auto !important;
+}
+html[dir="rtl"] body[data-page^="admin-status-realtime"] table td:has(> strong[style*="border-bottom"]) {
+    text-align: right !important;
+    padding-left: 12px !important;
+    padding-right: 16px !important;
+}
+html[dir="rtl"] #modal_overlay > .modal label.btn {
+    text-align: right !important;
+}
+html[dir="rtl"] .nilia-proc-ktag {
+    margin-left: 0 !important;
+    margin-right: 8px !important;
+}
+html[dir="rtl"] .nilia-credit-pill {
+    padding: 4px 8px 4px 12px;
+}
+html[dir="rtl"] .nilia-suite-ml {
+    margin-left: 0;
+    margin-right: 8px;
+}
+html[dir="rtl"] .nilia-pw2b-prog-fill,
+html[dir="rtl"] .nilia-qov-fill {
+    transform-origin: right center;
+}
+html[dir="rtl"] .cbi-progressbar::after,
+html[dir="rtl"] .cbi-progressbar[title]::after {
+    direction: rtl;
+    unicode-bidi: plaintext;
+}
+html[dir="rtl"] .nilia-ota-notes-ul {
+    padding-right: 20px;
+    padding-left: 0;
+}
+
+/* Login card header, input icons & password reveal toggle in RTL */
+html[dir="rtl"] .login-topbar > .login-header,
+html[dir="rtl"] .login-topbar > .login-header.login-header-branded {
+    text-align: right !important;
+}
+html[dir="rtl"] .login-input-wrap input {
+    padding-right: 44px !important;
+    padding-left: 16px !important;
+}
+html[dir="rtl"] .login-password-wrap input {
+    padding-right: 44px !important;
+    padding-left: 44px !important;
+}
+html[dir="rtl"] .login-input-icon {
+    right: 12px !important;
+    left: auto !important;
+}
+html[dir="rtl"] .login-password-toggle {
+    left: 12px !important;
+    right: auto !important;
+}
+html[dir="rtl"] .login-submit-icon {
+    transform: scaleX(-1);
+}
+html[dir="rtl"] .nilia-theme-btn.nilia-login-theme-btn {
+    left: 16px !important;
+    right: auto !important;
 }

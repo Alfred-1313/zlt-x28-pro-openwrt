@@ -6,20 +6,25 @@ All notable changes to **NiliaCore X28 Pro Suite** for **ZLT X28** & **ZLT X28 P
 
 ### Theme, Navigation & UX
 - **NiliaCore Light & Dark UI**: Bespoke design system with unified typography, crisp Wi-Fi 6 `2.4 GHz` / `5 GHz` band badges, custom SSH ASCII banner & MOTD, and live suite version indicator in both the login screen and footer.
-- **Frequency-First Menu Ordering**: Non-invasive LuCI navigation order (`Status → Network → VPN → Services → Statistics → System`) with daily tools surfaced at the top of every dropdown.
+- **Full Bilingual Panel (`EN / فا`)**: 1-click English (LTR) ↔ Persian (RTL with `Vazirmatn`) language switcher in both the Login screen and Top Navigation bar.
+- **Frequency-First Menu Ordering**: Non-invasive LuCI navigation order (`Status → Network → Services → Statistics → System`, with `OpenVPN` folded cleanly under `Network → OpenVPN`) and daily tools surfaced at the top of every dropdown.
 - **Login Update Notifications**: Automatic right-side floating notification on login whenever a newer verified GitHub release is available.
 
 ### Proxy, VPN & Services Stack
 - **PassWall 2 & Smart Shunt**: Pre-tuned Xray/Sing-box transparent proxy with Iran direct/proxy shunting, automated daily subscription updates, and Sticky Primary + Failover balancer integration.
-- **Proxy Stability & Media Benchmark** (`Services → Proxy Stability`): Per-subscription parallel Instagram Reels & YouTube real-media test with 5:00 AM scheduled auto-switch and zero connection interruption.
+- **Proxy Stability & Media Benchmark** (`Services → Proxy Stability`): Per-subscription parallel Instagram Reels & YouTube real-media test with 5:00 AM scheduled auto-switch, zero connection interruption, detached zero-timeout `Pin #1 + 2 Failover` / `Use` background reload (instant `<1s` UI response with zero XHR timeouts), and right-side floating toast notifications.
+- **SMS & SIM Hub** (`Services → SMS & SIM Hub`, replacing stock `Telephony`): Redesigned Messages inbox & 5G SMS composer (Phone Book autocomplete, live GSM-7/Persian UCS-2 multipart counter, automatic 4–8 digit OTP extraction with 1-click `Copy OTP`), searchable Phone Book, and HTTP API & Webhooks management with 1-click key copy and `curl` snippet.
 - **AdBlock Fast**: Automated ad & tracker blocking synced with PassWall 2 DNS routing.
 - **Telegram Bot & Remote SMS OTP** (`Services → Telegram & Alerts`): Instant SMS/OTP forwarding, system alerts, and remote router commands via Telegram.
-- **Full Service Suite**: Integrated **Telephony (SMS/Phone book)**, **Bandwidth Monitor (`nlbw`)**, **Web Terminal (`ttyd`)**, **UPnP**, **Wake on LAN**, **Watchcat**, **WireGuard**, and **OpenVPN**.
+- **Dynamic DNS (`Services → Dynamic DNS`)**: Pre-installed lightweight DDNS (`luci-app-ddns`, Cloudflare + 90+ providers), disabled by default for zero idle CPU/RAM overhead until configured.
+- **Scheduled Wake on LAN (`Services → Wake on LAN`)**: Cron-backed `etherwake` recurring schedules (`x28-wol-sched`, zero background RAM overhead) with day/time presets (`Every day`, `Workweek (Sat–Wed)`, `Weekdays (Mon–Fri)`, `Weekends (Thu–Fri)`, custom days), instant `Wake Now`, and atomic OTA rollback coverage.
+- **Full Service Suite**: Integrated **Bandwidth Monitor (`nlbw`)**, **Web Terminal (`ttyd`)**, **UPnP**, **Watchcat**, **WireGuard**, and **OpenVPN**.
 
 ### 5G/LTE Cellular, Networking & QoS
 - **Multi-Entry EARFCN/PCI Cell Lock & Band Lock**: Custom `x28_mipc` modem protocol with multi-row EARFCN + PCI locking, LTE/5G band locking, and live PLMN scanning.
 - **Signal & RF Advisor** (`Status → Signal & RF Advisor`): Real-time 5G/LTE RSRP/RSRQ/SINR history charts and band/PCI optimization hints.
 - **SIM Quota & Top Talkers** (`Status → SIM Quota & Traffic`): Monthly cellular data quota tracking with per-device traffic breakdown and Overview dashboard widget.
+- **Carrier Balance Check (SMS & USSD)** (`Status → SIM Quota & Traffic`): Auto-detects 5G/LTE carrier (`Irancell`, `MCI`, `Rightel`, `Shatel`), supports zero-cost Inbox SMS balance parsing, 1-click SMS balance inquiry (`MCI 8080`, custom shortcodes), and live USSD console.
 - **Guest Wi-Fi & Bandwidth Limits**: One-click isolated Guest Wi-Fi (`192.168.79.0/24`, LAN/LuCI/SSH blocked) with offline SVG QR code (`Network → Guest Wi-Fi`), plus per-device Bandwidth Limits & QoS (`Network → Bandwidth Limits & QoS`).
 - **Dual-Mode Diagnostics** (`Network → Diagnostics`): Auto-detecting Ping, Traceroute, and Nslookup over **Direct WAN** (bypassing PassWall 2 by default) or **Via PassWall 2**.
 

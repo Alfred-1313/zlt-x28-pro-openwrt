@@ -1,0 +1,946 @@
+#!/bin/sh
+# X28 Carrier Balance Inquiry (SMS + USSD + Zero-Cost Inbox Scan)
+# Usage:
+#   x28-balance --status
+#   x28-balance --save <method> <sms_to> <sms_text> <ussd_code>
+#   x28-balance --scan-inbox
+#   x28-balance --check-sms [to] [text]
+#   x28-balance --check-ussd [code]
+#   x28-balance --parse-test <text>
+
+CACHE_FILE="/tmp/x28-balance-last.json"
+LOCK_FILE="/tmp/x28-balance.lock"
+
+with_lock() {
+	if command -v flock >/dev/null 2>&1; then
+		(
+			flock -x 9 || exit 1
+			"$@"
+		) 9>"$LOCK_FILE"
+	else
+		local ldir="${LOCK_FILE}.d" i=0 rc=0
+		while ! mkdir "$ldir" 2>/dev/null; do
+			i=$((i + 1))
+			[ "$i" -ge 35 ] && return 1
+			sleep 1
+		done
+		trap "rmdir '$ldir' 2>/dev/null || true" EXIT INT TERM
+		"$@"
+		rc=$?
+		rmdir "$ldir" 2>/dev/null || true
+		trap - EXIT INT TERM
+		return "$rc"
+	fi
+}
+
+json_err() {
+	BAL_ERR="$1" lua - <<'LUA_ERR_EOF'
+local jsonc = require("luci.jsonc")
+print(jsonc.stringify({ ok = false, error = os.getenv("BAL_ERR") or "Error" }))
+LUA_ERR_EOF
+}
+
+validate_single_line() {
+	local val="$1"
+	[ -z "$val" ] && return 0
+	[ "$(printf '%s\n' "$val" | wc -l)" -eq 1 ] || return 1
+	printf '%s' "$val" | grep -q '[[:cntrl:]]' && return 1
+	return 0
+}
+
+validate_method() {
+	case "$1" in
+		sms|ussd) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+validate_sms_to() {
+	local v="$1"
+	[ -z "$v" ] && return 0
+	validate_single_line "$v" || return 1
+	printf '%s\n' "$v" | grep -Eq '^[0-9+*#]{2,20}$'
+}
+
+validate_sms_text() {
+	local v="$1"
+	[ -z "$v" ] && return 0
+	validate_single_line "$v" || return 1
+	[ "${#v}" -le 64 ]
+}
+
+validate_ussd_code() {
+	local v="$1"
+	[ -z "$v" ] && return 0
+	validate_single_line "$v" || return 1
+	printf '%s\n' "$v" | grep -Eq '^[*#0-9]{2,32}$'
+}
+
+run_lua() {
+	local action="$1" arg1="${2:-}" arg2="${3:-}"
+	BAL_ACTION="$action" BAL_ARG1="$arg1" BAL_ARG2="$arg2" BAL_CACHE="$CACHE_FILE" lua - <<'LUA_MAIN_EOF' 2>/dev/null
+local uci = require("luci.model.uci").cursor()
+local jsonc = require("luci.jsonc")
+local ok_nixio, nixio = pcall(require, "nixio")
+
+local action = os.getenv("BAL_ACTION") or "status"
+local arg1 = os.getenv("BAL_ARG1") or ""
+local arg2 = os.getenv("BAL_ARG2") or ""
+local cache_path = os.getenv("BAL_CACHE") or "/tmp/x28-balance-last.json"
+
+local function sq(s)
+	return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
+end
+
+local function load_json(p)
+	local f = io.open(p, "r")
+	if not f then return nil end
+	local raw = f:read("*a") or ""
+	f:close()
+	local d = jsonc.parse(raw)
+	return type(d) == "table" and d or nil
+end
+
+local function save_json(p, tbl)
+	local f = io.open(p .. ".tmp", "w")
+	if not f then return false end
+	f:write(jsonc.stringify(tbl))
+	f:close()
+	os.rename(p .. ".tmp", p)
+	return true
+end
+
+local function now_str()
+	return os.date("%Y-%m-%d %H:%M:%S")
+end
+
+local function map_carrier(mccmnc)
+	local m = {
+		["43235"] = "Irancell",
+		["43211"] = "MCI (Hamrah-e-Aval)",
+		["43220"] = "Rightel",
+		["43208"] = "Shatel Mobile"
+	}
+	return m[mccmnc] or "Unknown"
+end
+
+local function map_rat(r)
+	r = tostring(r or ""):lower()
+	if r == "endc" then return "5G ENDC"
+	elseif r == "nr" then return "5G SA"
+	elseif r == "lte_ca" then return "4G+ LTE-CA"
+	elseif r == "lte" then return "4G LTE"
+	elseif r == "other" then return "Cellular"
+	elseif r ~= "" then return r:upper()
+	end
+	return ""
+end
+
+local function read_modem_info()
+	local mccmnc, rat = "", ""
+	local p = io.popen("timeout 6 /sbin/x28-modem-status 2>/dev/null", "r")
+	if p then
+		for line in p:lines() do
+			local k, v = line:match("^([^\t]+)\t([^\t]*)")
+			if k == "operator" and v and v ~= "" then
+				mccmnc = v:gsub("%s+", "")
+			elseif k == "rat" and v and v ~= "" then
+				rat = v:gsub("%s+", "")
+			end
+		end
+		p:close()
+	end
+	return mccmnc, map_carrier(mccmnc), map_rat(rat)
+end
+
+local function read_config(mccmnc)
+	local method = uci:get("x28_quota", "balance", "method")
+	local sms_to = uci:get("x28_quota", "balance", "sms_to")
+	local sms_text = uci:get("x28_quota", "balance", "sms_text")
+	local ussd_code = uci:get("x28_quota", "balance", "ussd_code")
+
+	if not method or (method ~= "sms" and method ~= "ussd") then
+		if mccmnc == "43211" then
+			method = "sms"
+			sms_to = sms_to or "8080"
+			sms_text = sms_text or "0"
+			ussd_code = ussd_code or "*100*10#"
+		elseif mccmnc == "43235" then
+			method = "ussd"
+			sms_to = sms_to or ""
+			sms_text = sms_text or ""
+			ussd_code = ussd_code or "*555*1*4*1#"
+		elseif mccmnc == "43220" then
+			method = "ussd"
+			sms_to = sms_to or ""
+			sms_text = sms_text or ""
+			ussd_code = ussd_code or "*200*5*2#"
+		else
+			method = "sms"
+			sms_to = sms_to or "8080"
+			sms_text = sms_text or "0"
+			ussd_code = ussd_code or ""
+		end
+	end
+
+	return {
+		method = method,
+		sms_to = sms_to or "",
+		sms_text = sms_text or "",
+		ussd_code = ussd_code or ""
+	}
+end
+
+---------------------------------------------------------------- EN / FA balance parser
+
+local FA_DIGITS = {
+	["\219\176"] = "0", ["\219\177"] = "1", ["\219\178"] = "2", ["\219\179"] = "3", ["\219\180"] = "4",
+	["\219\181"] = "5", ["\219\182"] = "6", ["\219\183"] = "7", ["\219\184"] = "8", ["\219\185"] = "9",
+	["\217\160"] = "0", ["\217\161"] = "1", ["\217\162"] = "2", ["\217\163"] = "3", ["\217\164"] = "4",
+	["\217\165"] = "5", ["\217\166"] = "6", ["\217\167"] = "7", ["\217\168"] = "8", ["\217\169"] = "9"
+}
+
+local function normalize_text(s)
+	s = tostring(s or "")
+	-- Convert Persian (U+06F0..U+06F9) and Arabic-Indic (U+0660..U+0669) digits to ASCII 0-9
+	for k, v in pairs(FA_DIGITS) do
+		s = s:gsub(k, v)
+	end
+	-- Normalize Arabic Yeh / Kaf to Persian Yeh / Kaf
+	s = s:gsub("\217\138", "\219\140")
+	s = s:gsub("\217\131", "\218\169")
+	-- Normalize Arabic decimal separator and comma
+	s = s:gsub("\217\171", ".")
+	s = s:gsub("\216\140", ",")
+	-- Normalize ZWNJ / RLM / LRM for reliable matching
+	s = s:gsub("\226\128\140", " ")
+	s = s:gsub("\226\128\142", "")
+	s = s:gsub("\226\128\143", "")
+	s = s:gsub("\r", "\n")
+	return s
+end
+
+local function parse_number(num_s)
+	num_s = tostring(num_s or ""):gsub("%s+", ""):gsub("[%.%,]+$", "")
+	if num_s == "" then return nil end
+	if num_s:match("^%d+,%d%d%d$") or num_s:match("^%d+,%d%d%d%.%d+$") then
+		num_s = num_s:gsub(",", "")
+	else
+		num_s = num_s:gsub(",", ".")
+	end
+	return tonumber(num_s)
+end
+
+local function has_balance_context(norm_lower, norm_raw)
+	local en_kw = {
+		"remain", "balance", "left", "expire", "valid", "until", "quota", "volume", "credit", "internet", "bundle", "package", "data"
+	}
+	for _, kw in ipairs(en_kw) do
+		if norm_lower:find(kw, 1, true) then return true end
+	end
+	local fa_kw = {
+		"مانده", "باقی", "حجم", "انقضا", "اعتبار", "اینترنت", "بسته", "موجودی", "تا تاریخ", "مهلت"
+	}
+	for _, kw in ipairs(fa_kw) do
+		if norm_raw:find(kw, 1, true) then return true end
+	end
+	return false
+end
+
+local function has_strong_remaining_context(norm_lower, norm_raw)
+	local en_kw = { "remain", "balance", "left", "expire", "valid", "until", "quota" }
+	for _, kw in ipairs(en_kw) do
+		if norm_lower:find(kw, 1, true) then return true end
+	end
+	local fa_kw = { "مانده", "باقی", "انقضا", "تا تاریخ", "موجودی", "اعتبار تا", "حجم باق" }
+	for _, kw in ipairs(fa_kw) do
+		if norm_raw:find(kw, 1, true) then return true end
+	end
+	return false
+end
+
+local function extract_volumes(norm_raw)
+	local norm_lower = norm_raw:lower()
+	local tb_val, gb_val, mb_val, kb_val = nil, nil, nil, nil
+	local found_any = false
+
+	-- English units (TB, GB, GIG, GIGA, MB, MEG, KB)
+	for num_s, unit in norm_lower:gmatch("(%d[%d%.%,]*)%s*([a-z]+)") do
+		local n = parse_number(num_s)
+		if n and n >= 0 then
+			if unit == "tb" and not tb_val then
+				tb_val = n; found_any = true
+			elseif (unit == "gb" or unit == "gig" or unit == "giga") and not gb_val then
+				gb_val = n; found_any = true
+			elseif (unit == "mb" or unit == "meg") and not mb_val then
+				mb_val = n; found_any = true
+			elseif unit == "kb" and not kb_val then
+				kb_val = n; found_any = true
+			end
+		end
+	end
+
+	-- Persian units (ترابایت, گیگابایت, گیگ, مگابایت, مگ, کیلوبایت)
+	if not found_any then
+		local fa_units = {
+			{ pat = "(%d[%d%.%,]*)%s*ترابایت", kind = "tb" },
+			{ pat = "(%d[%d%.%,]*)%s*گیگابایت", kind = "gb" },
+			{ pat = "(%d[%d%.%,]*)%s*گیگ", kind = "gb" },
+			{ pat = "(%d[%d%.%,]*)%s*مگابایت", kind = "mb" },
+			{ pat = "(%d[%d%.%,]*)%s*مگ", kind = "mb" },
+			{ pat = "(%d[%d%.%,]*)%s*کیلوبایت", kind = "kb" }
+		}
+		for _, u in ipairs(fa_units) do
+			local num_s = norm_raw:match(u.pat)
+			if num_s then
+				local n = parse_number(num_s)
+				if n and n >= 0 then
+					if u.kind == "tb" and not tb_val then tb_val = n; found_any = true
+					elseif u.kind == "gb" and not gb_val then gb_val = n; found_any = true
+					elseif u.kind == "mb" and not mb_val then mb_val = n; found_any = true
+					elseif u.kind == "kb" and not kb_val then kb_val = n; found_any = true
+					end
+				end
+			end
+		end
+	end
+
+	if not found_any then return nil end
+	local sum = (tb_val or 0) * 1024 + (gb_val or 0) + ((mb_val or 0) / 1024)
+	if not tb_val and not gb_val and not mb_val and kb_val then
+		sum = kb_val / 1048576
+	end
+	return math.floor(sum * 100 + 0.5) / 100
+end
+
+local function extract_expire(norm_raw)
+	local norm_lower = norm_raw:lower()
+	local en_anchors = {
+		"expire[^%d\n]*", "exp%.?[^%d\n]*", "valid%s+until[^%d\n]*",
+		"valid%s+till[^%d\n]*", "until[^%d\n]*", "till[^%d\n]*"
+	}
+	for _, a in ipairs(en_anchors) do
+		local d = norm_lower:match(a .. "(%d%d%d%d[/%-]%d%d?[/%-]%d%d?%s+%d%d?:%d%d:%d%d)")
+			or norm_lower:match(a .. "(%d%d%d%d[/%-]%d%d?[/%-]%d%d?%s+%d%d?:%d%d)")
+			or norm_lower:match(a .. "(%d%d%d%d[/%-]%d%d?[/%-]%d%d?)")
+			or norm_lower:match(a .. "(%d%d?[/%-]%d%d?[/%-]%d%d%d%d%s+%d%d?:%d%d)")
+			or norm_lower:match(a .. "(%d%d?[/%-]%d%d?[/%-]%d%d%d%d)")
+		if d then return d end
+	end
+
+	local fa_anchors = {
+		"تا%s+تاریخ[^%d\n]*", "تاریخ%s+انقضا[^%d\n]*", "انقضا[^%d\n]*",
+		"اعتبار%s+تا[^%d\n]*", "مهلت[^%d\n]*", "تا[^%d\n]*"
+	}
+	for _, a in ipairs(fa_anchors) do
+		local d = norm_raw:match(a .. "(%d%d%d%d[/%-]%d%d?[/%-]%d%d?%s+%d%d?:%d%d:%d%d)")
+			or norm_raw:match(a .. "(%d%d%d%d[/%-]%d%d?[/%-]%d%d?%s+%d%d?:%d%d)")
+			or norm_raw:match(a .. "(%d%d%d%d[/%-]%d%d?[/%-]%d%d?)")
+			or norm_raw:match(a .. "(%d%d?[/%-]%d%d?[/%-]%d%d%d%d)")
+		if d then return d end
+	end
+
+	local d = norm_raw:match("(%d%d%d%d[/%-]%d%d?[/%-]%d%d?%s+%d%d?:%d%d:%d%d)")
+		or norm_raw:match("(%d%d%d%d[/%-]%d%d?[/%-]%d%d?%s+%d%d?:%d%d)")
+		or norm_raw:match("(%d%d%d%d[/%-]%d%d?[/%-]%d%d?)")
+	return d or ""
+end
+
+local function parse_balance_text(raw, require_strong_ctx)
+	local norm = normalize_text(raw)
+	local norm_lower = norm:lower()
+	local rem_gb = extract_volumes(norm)
+	local exp_date = extract_expire(norm)
+
+	if require_strong_ctx then
+		if rem_gb == nil then return false, nil, "" end
+		if not has_strong_remaining_context(norm_lower, norm) then
+			return false, nil, ""
+		end
+		return true, rem_gb, exp_date
+	else
+		if rem_gb ~= nil then
+			return true, rem_gb, exp_date
+		end
+		if exp_date ~= "" and has_balance_context(norm_lower, norm) then
+			return true, nil, exp_date
+		end
+		return false, nil, ""
+	end
+end
+
+---------------------------------------------------------------- SMS helpers
+
+local function sms_poll()
+	os.execute("timeout 12 /usr/sbin/x28-sms poll >/dev/null 2>&1 || true")
+end
+
+local function sms_list()
+	local p = io.popen("timeout 10 /usr/sbin/x28-sms list 2>/dev/null", "r")
+	if not p then return {} end
+	local raw = p:read("*a") or ""
+	p:close()
+	local list = jsonc.parse(raw)
+	if type(list) ~= "table" then return {} end
+	return list
+end
+
+local function sms_msg_key(m)
+	if type(m.ids) == "table" and #m.ids > 0 then
+		return table.concat(m.ids, ",")
+	end
+	return tostring(m.time or 0) .. "|" .. tostring(m.number or "") .. "|" .. tostring(m.text or ""):sub(1, 40)
+end
+
+local function sms_send(to, text)
+	local cmd = "timeout 15 /usr/sbin/x28-sms send " .. sq(to) .. " " .. sq(text) .. " 2>&1"
+	local p = io.popen(cmd, "r")
+	if not p then return false, "Failed to invoke x28-sms" end
+	local out = p:read("*a") or ""
+	local rc = p:close()
+	local ok_rc = (rc == true or rc == 0)
+	local d = jsonc.parse(out)
+	if type(d) == "table" and d.error then
+		return false, tostring(d.error)
+	end
+	if not ok_rc then
+		local trimmed = out:gsub("^%s+", ""):gsub("%s+$", "")
+		return false, (trimmed ~= "" and trimmed or "Failed to send SMS via modem")
+	end
+	return true, ""
+end
+
+---------------------------------------------------------------- USSD / AT helpers
+
+local function u8(c)
+	if c < 0x80 then return string.char(c)
+	elseif c < 0x800 then return string.char(192 + math.floor(c / 64), 128 + c % 64)
+	elseif c < 0x10000 then return string.char(224 + math.floor(c / 4096), 128 + math.floor(c / 64) % 64, 128 + c % 64)
+	end
+	return string.char(240 + math.floor(c / 262144), 128 + math.floor(c / 4096) % 64, 128 + math.floor(c / 64) % 64, 128 + c % 64)
+end
+
+local GSM7 = {
+	"@", "£", "$", "¥", "è", "é", "ù", "ì", "ò", "Ç", "\n", "Ø", "ø", "\r", "Å", "å",
+	"Δ", "_", "Φ", "Γ", "Λ", "Ω", "Π", "Ψ", "Σ", "Θ", "Ξ", "\27", "Æ", "æ", "ß", "É",
+	" ", "!", "\"", "#", "¤", "%", "&", "'", "(", ")", "*", "+", ",", "-", ".", "/",
+	"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ":", ";", "<", "=", ">", "?", "¡"
+}
+for c = 65, 90 do GSM7[#GSM7 + 1] = string.char(c) end
+for _, c in ipairs({ "Ä", "Ö", "Ñ", "Ü", "§", "¿" }) do GSM7[#GSM7 + 1] = c end
+for c = 97, 122 do GSM7[#GSM7 + 1] = string.char(c) end
+for _, c in ipairs({ "ä", "ö", "ñ", "ü", "à" }) do GSM7[#GSM7 + 1] = c end
+local GSM7_EXT = {
+	[10] = "\f", [20] = "^", [40] = "{", [41] = "}", [47] = "\\",
+	[60] = "[", [61] = "~", [62] = "]", [64] = "|", [101] = "€"
+}
+
+local function decode_ucs2_hex(h)
+	local out = {}
+	for cp_hex in h:gmatch("(%x%x%x%x)") do
+		local c = tonumber(cp_hex, 16)
+		if c and c > 0 then
+			out[#out + 1] = u8(c)
+		end
+	end
+	return table.concat(out)
+end
+
+local function decode_gsm7_hex(h)
+	local bytes = {}
+	for b in h:gmatch("(%x%x)") do
+		bytes[#bytes + 1] = tonumber(b, 16) or 0
+	end
+	local out, esc = {}, false
+	local nbits = #bytes * 8
+	local nchars = math.floor(nbits / 7)
+	for i = 0, nchars - 1 do
+		local bitpos = i * 7
+		local byte_i = math.floor(bitpos / 8) + 1
+		local shift = bitpos % 8
+		local b1 = bytes[byte_i] or 0
+		local b2 = bytes[byte_i + 1] or 0
+		local v = math.floor(b1 / (2 ^ shift))
+		if shift > 1 then
+			v = v + (b2 * (2 ^ (8 - shift)))
+		end
+		v = v % 128
+		if esc then
+			out[#out + 1] = GSM7_EXT[v] or ""
+			esc = false
+		elseif v == 27 then
+			esc = true
+		else
+			out[#out + 1] = GSM7[v + 1] or ""
+		end
+	end
+	return table.concat(out)
+end
+
+local function decode_ussd_payload(str, dcs)
+	dcs = tonumber(dcs) or 15
+	local is_ucs2_dcs = (dcs == 72) or (math.floor(dcs / 4) % 4 == 2)
+	if #str >= 4 and (#str % 4 == 0) and str:match("^%x+$") then
+		if is_ucs2_dcs or str:match("^0[06]%x%x") then
+			local dec = decode_ucs2_hex(str)
+			if dec ~= "" then return dec end
+		end
+	end
+	if #str >= 12 and (#str % 2 == 0) and str:match("^%x+$") and str:match("[A-Fa-f]") then
+		if dcs == 15 or dcs == 0 then
+			local dec = decode_gsm7_hex(str)
+			if dec ~= "" then return dec end
+		end
+	end
+	return str
+end
+
+local function at_open_socket()
+	if not ok_nixio or not nixio or not nixio.socket then return nil end
+	local s = nixio.socket("unix", "stream")
+	if not s then return nil end
+	s:setblocking(false)
+	local ok, errno = s:connect("/dev/adb_atci_socket")
+	if not ok and errno ~= 115 and errno ~= 11 then
+		s:close()
+		return nil
+	end
+	local fds = { { fd = s, events = nixio.poll_flags("out") } }
+	local r = nixio.poll(fds, 1500)
+	if not r or r <= 0 then
+		s:close()
+		return nil
+	end
+	return s
+end
+
+local function at_sock_exchange(s, cmd, wait_ms, wait_cusd)
+	s:send(cmd .. "\r\n")
+	local buf = ""
+	local elapsed = 0
+	local step = 200
+	while elapsed < wait_ms do
+		local fds = { { fd = s, events = nixio.poll_flags("in") } }
+		local r = nixio.poll(fds, step)
+		elapsed = elapsed + step
+		if r and r > 0 then
+			local chunk = s:recv(2048)
+			if chunk and #chunk > 0 then
+				buf = buf .. chunk
+				local clean = buf:gsub("\r", "")
+				if wait_cusd then
+					if clean:match("%+CUSD:[^\n]+\n") or clean:find("ERROR", 1, true) then
+						break
+					end
+				else
+					if clean:find("\nOK", 1, true) or clean:find("ERROR", 1, true) then
+						break
+					end
+				end
+			else
+				break
+			end
+		end
+	end
+	return (buf:gsub("\r", ""))
+end
+
+local function at_mipc(cmd, timeout_s)
+	local p = io.popen("timeout " .. tostring(timeout_s or 6) .. " mipc_wan_cli --at_cmd " .. sq(cmd) .. " 2>/dev/null", "r")
+	if not p then return "" end
+	local o = p:read("*a") or ""
+	p:close()
+	return (o:gsub("\r", ""))
+end
+
+---------------------------------------------------------------- Actions
+
+if action == "parse-test" then
+	local found, rem_gb, exp = parse_balance_text(arg1, false)
+	local found_strict, rem_strict, exp_strict = parse_balance_text(arg1, true)
+	print(jsonc.stringify({
+		ok = true,
+		found = found,
+		found_strict = found_strict,
+		remaining_gb = rem_gb or "",
+		expire_date = exp or "",
+		remaining_gb_strict = rem_strict or "",
+		expire_date_strict = exp_strict or ""
+	}))
+	os.exit(0)
+end
+
+if action == "status" then
+	local mccmnc, carrier, rat = read_modem_info()
+	local cfg = read_config(mccmnc)
+	local last = load_json(cache_path) or {}
+	print(jsonc.stringify({
+		carrier = carrier,
+		mccmnc = mccmnc,
+		rat = rat,
+		method = cfg.method,
+		sms_to = cfg.sms_to,
+		sms_text = cfg.sms_text,
+		ussd_code = cfg.ussd_code,
+		remaining_gb = (last.remaining_gb ~= nil) and last.remaining_gb or "",
+		expire_date = last.expire_date or "",
+		raw_text = last.raw_text or "",
+		checked_at = last.checked_at or "",
+		last_method = last.last_method or "",
+		last_ok = last.last_ok == true,
+		sender = last.sender or "",
+		note = last.note or ""
+	}))
+	os.exit(0)
+end
+
+if action == "scan-inbox" then
+	sms_poll()
+	local list = sms_list()
+	local incoming = {}
+	for _, m in ipairs(list) do
+		if m.dir == "in" and type(m.text) == "string" and m.text ~= "" then
+			incoming[#incoming + 1] = m
+		end
+	end
+	table.sort(incoming, function(a, b) return (tonumber(a.time) or 0) > (tonumber(b.time) or 0) end)
+
+	local found, rem_gb, exp_date, sender, raw_text = false, nil, "", "", ""
+	for _, m in ipairs(incoming) do
+		local ok_p, gb, exp = parse_balance_text(m.text, true)
+		if ok_p then
+			found = true
+			rem_gb = gb
+			exp_date = exp or ""
+			sender = tostring(m.number or "")
+			raw_text = m.text
+			break
+		end
+	end
+
+	local ts = now_str()
+	local prev = load_json(cache_path) or {}
+	if found then
+		save_json(cache_path, {
+			remaining_gb = rem_gb,
+			expire_date = exp_date,
+			raw_text = raw_text,
+			sender = sender,
+			checked_at = ts,
+			last_method = "scan-inbox",
+			last_ok = true,
+			note = ""
+		})
+	else
+		save_json(cache_path, {
+			remaining_gb = prev.remaining_gb,
+			expire_date = prev.expire_date or "",
+			raw_text = prev.raw_text or "",
+			sender = prev.sender or "",
+			checked_at = ts,
+			last_method = "scan-inbox",
+			last_ok = false,
+			note = "No carrier balance SMS found in inbox."
+		})
+	end
+
+	print(jsonc.stringify({
+		ok = true,
+		found = found,
+		remaining_gb = (rem_gb ~= nil) and rem_gb or "",
+		expire_date = exp_date,
+		sender = sender,
+		raw_text = raw_text,
+		checked_at = ts
+	}))
+	os.exit(0)
+end
+
+if action == "check-sms" then
+	local mccmnc = read_modem_info()
+	local cfg = read_config(mccmnc)
+	local to = (arg1 ~= "") and arg1 or cfg.sms_to
+	local text = (arg2 ~= "") and arg2 or cfg.sms_text
+	local ts = now_str()
+
+	if to == "" or not to:match("^[0-9%+%*#]+$") or #to < 2 or #to > 20 then
+		print(jsonc.stringify({
+			ok = false, sent = false, replied = false,
+			remaining_gb = "", expire_date = "", sender = "", raw_text = "",
+			checked_at = ts, error = "Invalid or empty SMS shortcode."
+		}))
+		os.exit(1)
+	end
+	if text == "" or #text > 64 or text:find("[%c]") then
+		print(jsonc.stringify({
+			ok = false, sent = false, replied = false,
+			remaining_gb = "", expire_date = "", sender = "", raw_text = "",
+			checked_at = ts, error = "Invalid or empty SMS inquiry message."
+		}))
+		os.exit(1)
+	end
+
+	local before = sms_list()
+	local seen = {}
+	local max_time = 0
+	for _, m in ipairs(before) do
+		if m.dir == "in" then
+			seen[sms_msg_key(m)] = true
+			local mt = tonumber(m.time) or 0
+			if mt > max_time then max_time = mt end
+		end
+	end
+
+	local ok_send, send_err = sms_send(to, text)
+	if not ok_send then
+		print(jsonc.stringify({
+			ok = false, sent = false, replied = false,
+			remaining_gb = "", expire_date = "", sender = "", raw_text = "",
+			checked_at = now_str(), error = send_err
+		}))
+		os.exit(1)
+	end
+
+	local reply_msg = nil
+	for step = 1, 8 do
+		os.execute("sleep 3")
+		sms_poll()
+		local cur = sms_list()
+		local newer = {}
+		for _, m in ipairs(cur) do
+			if m.dir == "in" and type(m.text) == "string" and m.text ~= "" then
+				local k = sms_msg_key(m)
+				local mt = tonumber(m.time) or 0
+				if not seen[k] or mt > max_time then
+					newer[#newer + 1] = m
+				end
+			end
+		end
+		if #newer > 0 then
+			table.sort(newer, function(a, b) return (tonumber(a.time) or 0) > (tonumber(b.time) or 0) end)
+			for _, m in ipairs(newer) do
+				if m.complete ~= false or step == 8 then
+					local ok_p = parse_balance_text(m.text, false)
+					if ok_p then reply_msg = m; break end
+				end
+			end
+			if not reply_msg then
+				for _, m in ipairs(newer) do
+					if m.complete ~= false or step == 8 then
+						reply_msg = m; break
+					end
+				end
+			end
+			if reply_msg then break end
+		end
+	end
+
+	ts = now_str()
+	if reply_msg then
+		local _, rem_gb, exp_date = parse_balance_text(reply_msg.text, false)
+		local sender = tostring(reply_msg.number or "")
+		save_json(cache_path, {
+			remaining_gb = rem_gb,
+			expire_date = exp_date or "",
+			raw_text = reply_msg.text,
+			sender = sender,
+			checked_at = ts,
+			last_method = "sms",
+			last_ok = true,
+			note = ""
+		})
+		print(jsonc.stringify({
+			ok = true,
+			sent = true,
+			replied = true,
+			remaining_gb = (rem_gb ~= nil) and rem_gb or "",
+			expire_date = exp_date or "",
+			sender = sender,
+			raw_text = reply_msg.text,
+			checked_at = ts,
+			error = ""
+		}))
+		os.exit(0)
+	else
+		local prev = load_json(cache_path) or {}
+		local err_msg = "SMS sent to " .. to .. ", but no carrier reply arrived within 24s. Try Scan Inbox SMS in a moment."
+		save_json(cache_path, {
+			remaining_gb = prev.remaining_gb,
+			expire_date = prev.expire_date or "",
+			raw_text = prev.raw_text or "",
+			sender = prev.sender or "",
+			checked_at = ts,
+			last_method = "sms",
+			last_ok = false,
+			note = err_msg
+		})
+		print(jsonc.stringify({
+			ok = false,
+			sent = true,
+			replied = false,
+			remaining_gb = "",
+			expire_date = "",
+			sender = "",
+			raw_text = "",
+			checked_at = ts,
+			error = err_msg
+		}))
+		os.exit(0)
+	end
+end
+
+if action == "check-ussd" then
+	local mccmnc = read_modem_info()
+	local cfg = read_config(mccmnc)
+	local code = (arg1 ~= "") and arg1 or cfg.ussd_code
+	local ts = now_str()
+
+	if code == "" or not code:match("^[%*#0-9]+$") or #code < 2 or #code > 32 then
+		print(jsonc.stringify({
+			ok = false, sms_only = false,
+			error = "Invalid USSD code (use digits, * and # only)."
+		}))
+		os.exit(1)
+	end
+
+	local creg_resp, cusd_resp = "", ""
+	local sock = at_open_socket()
+	if sock then
+		creg_resp = at_sock_exchange(sock, "AT+CREG?", 2000, false)
+		at_sock_exchange(sock, "AT+CSCS=\"GSM\"", 1500, false)
+		cusd_resp = at_sock_exchange(sock, "AT+CUSD=1,\"" .. code .. "\",15", 8000, true)
+		if cusd_resp:match("%+CUSD:%s*1,") then
+			at_sock_exchange(sock, "AT+CUSD=2", 1000, false)
+		end
+		sock:close()
+	else
+		creg_resp = at_mipc("AT+CREG?", 4)
+		at_mipc("AT+CSCS=\"GSM\"", 4)
+		cusd_resp = at_mipc("AT+CUSD=1,\"" .. code .. "\",15", 8)
+	end
+
+	local sms_only = (creg_resp:match("%+CREG:%s*%d+,%s*6") ~= nil)
+	local u_stat, u_str, u_dcs = cusd_resp:match("%+CUSD:%s*(%d+),%s*\"([^\"]*)\"%s*,?%s*(%d*)")
+	ts = now_str()
+
+	if u_str and u_str ~= "" then
+		local decoded = decode_ussd_payload(u_str, tonumber(u_dcs) or 15)
+		local _, rem_gb, exp_date = parse_balance_text(decoded, false)
+		save_json(cache_path, {
+			remaining_gb = rem_gb,
+			expire_date = exp_date or "",
+			raw_text = decoded,
+			sender = code,
+			checked_at = ts,
+			last_method = "ussd",
+			last_ok = true,
+			note = ""
+		})
+		print(jsonc.stringify({
+			ok = true,
+			sms_only = sms_only,
+			remaining_gb = (rem_gb ~= nil) and rem_gb or "",
+			expire_date = exp_date or "",
+			raw_text = decoded,
+			checked_at = ts,
+			error = ""
+		}))
+		os.exit(0)
+	end
+
+	local prev = load_json(cache_path) or {}
+	local err_msg
+	if sms_only then
+		err_msg = "5G/LTE modem is registered in SMS-only mode (CREG 0,6) without CSFB/IMS USSD. Use SMS Balance Inquiry or Scan Inbox SMS instead."
+	else
+		err_msg = "No USSD reply received from carrier within 8s. Try SMS Balance Inquiry or Scan Inbox SMS."
+	end
+	save_json(cache_path, {
+		remaining_gb = prev.remaining_gb,
+		expire_date = prev.expire_date or "",
+		raw_text = prev.raw_text or "",
+		sender = prev.sender or "",
+		checked_at = ts,
+		last_method = "ussd",
+		last_ok = false,
+		note = err_msg
+	})
+	print(jsonc.stringify({
+		ok = false,
+		sms_only = sms_only,
+		error = err_msg
+	}))
+	os.exit(0)
+end
+LUA_MAIN_EOF
+}
+
+case "${1:-status}" in
+	--status|status)
+		run_lua status
+		;;
+	--save)
+		method="${2:-}"
+		sms_to="${3:-}"
+		sms_text="${4:-}"
+		ussd_code="${5:-}"
+		if ! validate_method "$method"; then
+			json_err "Invalid method (must be sms or ussd)."
+			exit 1
+		fi
+		if ! validate_sms_to "$sms_to"; then
+			json_err "Invalid SMS shortcode (2-20 chars: digits, +, *, #)."
+			exit 1
+		fi
+		if ! validate_sms_text "$sms_text"; then
+			json_err "Invalid SMS text (max 64 chars, no control characters)."
+			exit 1
+		fi
+		if ! validate_ussd_code "$ussd_code"; then
+			json_err "Invalid USSD code (2-32 chars: digits, *, #)."
+			exit 1
+		fi
+		do_save() {
+			[ -f /etc/config/x28_quota ] || touch /etc/config/x28_quota
+			uci -q set x28_quota.balance=balance
+			uci -q set "x28_quota.balance.method=$method"
+			uci -q set "x28_quota.balance.sms_to=$sms_to"
+			uci -q set "x28_quota.balance.sms_text=$sms_text"
+			uci -q set "x28_quota.balance.ussd_code=$ussd_code"
+			uci -q commit x28_quota
+			run_lua status
+		}
+		with_lock do_save
+		;;
+	--scan-inbox)
+		with_lock run_lua scan-inbox
+		;;
+	--check-sms)
+		sms_to="${2:-}"
+		sms_text="${3:-}"
+		if [ -n "$sms_to" ] && ! validate_sms_to "$sms_to"; then
+			json_err "Invalid SMS shortcode (2-20 chars: digits, +, *, #)."
+			exit 1
+		fi
+		if [ -n "$sms_text" ] && ! validate_sms_text "$sms_text"; then
+			json_err "Invalid SMS text (max 64 chars, no control characters)."
+			exit 1
+		fi
+		with_lock run_lua check-sms "$sms_to" "$sms_text"
+		;;
+	--check-ussd)
+		ussd_code="${2:-}"
+		if [ -n "$ussd_code" ] && ! validate_ussd_code "$ussd_code"; then
+			json_err "Invalid USSD code (2-32 chars: digits, *, #)."
+			exit 1
+		fi
+		with_lock run_lua check-ussd "$ussd_code"
+		;;
+	--parse-test)
+		run_lua parse-test "${2:-}"
+		;;
+	*)
+		echo "Usage: $0 [--status | --save <method> <sms_to> <sms_text> <ussd_code> | --scan-inbox | --check-sms [to] [text] | --check-ussd [code]]" >&2
+		exit 1
+		;;
+esac

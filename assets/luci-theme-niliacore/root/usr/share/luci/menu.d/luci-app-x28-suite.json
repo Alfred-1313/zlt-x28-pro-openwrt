@@ -1,5 +1,5 @@
 {
-	"admin/status/x28_quota": {
+	"admin/status/quota": {
 		"title": "SIM Quota & Traffic",
 		"order": 5,
 		"action": {
@@ -10,7 +10,7 @@
 			"acl": [ "luci-app-x28-suite" ]
 		}
 	},
-	"admin/status/x28_rf": {
+	"admin/status/rf": {
 		"title": "Signal & RF Advisor",
 		"order": 6,
 		"action": {
@@ -21,7 +21,7 @@
 			"acl": [ "luci-app-x28-suite" ]
 		}
 	},
-	"admin/services/x28_tgbot": {
+	"admin/services/telegram": {
 		"title": "Telegram & Alerts",
 		"order": 20,
 		"action": {
@@ -32,7 +32,7 @@
 			"acl": [ "luci-app-x28-suite" ]
 		}
 	},
-	"admin/network/x28_guestwifi": {
+	"admin/network/guestwifi": {
 		"title": "Guest Wi-Fi",
 		"order": 20,
 		"action": {
@@ -43,7 +43,7 @@
 			"acl": [ "luci-app-x28-suite" ]
 		}
 	},
-	"admin/system/x28_boot_ota": {
+	"admin/system/boot-ota": {
 		"title": "Boot & OTA",
 		"order": 30,
 		"action": {

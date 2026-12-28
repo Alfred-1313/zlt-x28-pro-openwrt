@@ -115,6 +115,14 @@
 <script>
 // Apply all theme settings from localStorage (same as header.ut)
 (function() {
+     var niliaLang = 'en';
+     try {
+             if (localStorage.getItem('nilia-lang') === 'fa') niliaLang = 'fa';
+     } catch (e) {}
+     document.documentElement.lang = niliaLang;
+     document.documentElement.dir = niliaLang === 'fa' ? 'rtl' : 'ltr';
+     document.documentElement.setAttribute('data-nilia-lang', niliaLang);
+
      function resolveThemeMode(mode) {
              if (mode === 'auto' && window.matchMedia) {
                      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
@@ -270,6 +278,7 @@ html, body.login-page { background-color: #0c0d0f; }
 <link rel="icon" type="image/png" sizes="32x32" href="{{ media }}/img/favicon-32.png" />
 <link rel="shortcut icon" href="{{ media }}/img/favicon.ico" />
 <link rel="stylesheet" media="screen" href="{{ media }}/css/niliacore.css" />
+<script defer src="{{ media }}/js/niliacore-i18n.js"></script>
 <script defer src="{{ media }}/js/niliacore-fx.js"></script>
 </head>
 <body class="login-page lang_{{ dispatcher.lang }}" data-lang="{{ dispatcher.lang }}">
@@ -291,10 +300,12 @@ html, body.login-page { background-color: #0c0d0f; }
 				</div>
 				{% endif %}
 			</div>
-			<button class="login-theme-toggle" type="button" aria-label="Switch theme" data-nilia-tip="Switch theme">
-				<svg class="nilia-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-				<svg class="nilia-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
-			</button>
+			<div class="login-topbar-actions">
+				<button class="login-theme-toggle" type="button" aria-label="Switch theme" data-nilia-tip="Switch theme">
+					<svg class="nilia-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+					<svg class="nilia-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+				</button>
+			</div>
 		</div>
 
 		{% if (fuser): %}

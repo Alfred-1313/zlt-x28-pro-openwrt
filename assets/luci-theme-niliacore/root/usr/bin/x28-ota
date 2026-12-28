@@ -144,6 +144,7 @@ create_rollback_snapshot() {
 	(
 		cd / || exit 1
 		set --
+		seen=" "
 		for p in \
 			www/luci-static/niliacore \
 			www/luci-static/resources/menu-niliacore.js \
@@ -155,9 +156,11 @@ create_rollback_snapshot() {
 			www/luci-static/resources/view/network/wireless.js \
 			www/luci-static/resources/view/status/include/60_wifi.js \
 			www/luci-static/resources/view/status/include/22_x28quota.js \
+			www/luci-static/resources/view/wol.js \
 			usr/share/ucode/luci/template/themes/niliacore \
 			usr/share/ucode/luci/template/commands.ut \
 			usr/bin/x28-* \
+			usr/bin/x28-wol-sched \
 			sbin/x28-* \
 			lib/netifd/proto/x28_mipc.sh \
 			etc/init.d/x28-bwlimit \
@@ -170,7 +173,10 @@ create_rollback_snapshot() {
 			usr/share/rpcd/ucode/luci.proton-* \
 			etc/x28-suite-version
 		do
-			[ -e "$p" ] && set -- "$@" "$p"
+			[ -e "$p" ] || continue
+			case "$seen" in *" $p "*) continue ;; esac
+			seen="${seen}${p} "
+			set -- "$@" "$p"
 		done
 		[ "$#" -gt 0 ] && tar -czf "${ROLLBACK_TGZ}.tmp" "$@" 2>/dev/null
 	) || true

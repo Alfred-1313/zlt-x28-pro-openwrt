@@ -1,0 +1,394 @@
+#!/bin/sh
+# X28 Scheduled Wake on LAN (cron-backed etherwake, zero background RAM overhead)
+# Usage:
+#   x28-wol-sched --list
+#   x28-wol-sched --add <name> <mac> <iface> <broadcast:0|1> <hour:00-23> <minute:00-59> <days>
+#   x28-wol-sched --toggle <id>
+#   x28-wol-sched --delete <id>
+#   x28-wol-sched --wake-now <mac> <iface> <broadcast:0|1>
+#   x28-wol-sched --sync
+
+STORE_FILE="/etc/x28-wol-schedules"
+CRON_FILE="/etc/crontabs/root"
+LOCK_FILE="/var/lock/x28-wol-sched.lock"
+ETHERWAKE_BIN="/usr/bin/etherwake"
+
+mkdir -p /var/lock /etc/crontabs 2>/dev/null || true
+
+with_lock() {
+	if command -v flock >/dev/null 2>&1; then
+		(
+			flock -x 9 || exit 1
+			"$@"
+		) 9>"$LOCK_FILE"
+	else
+		local ldir="${LOCK_FILE}.d" i=0 rc=0
+		while ! mkdir "$ldir" 2>/dev/null; do
+			i=$((i + 1))
+			[ "$i" -ge 30 ] && return 1
+			sleep 1
+		done
+		trap "rmdir '$ldir' 2>/dev/null || true" EXIT INT TERM
+		"$@"
+		rc=$?
+		rmdir "$ldir" 2>/dev/null || true
+		trap - EXIT INT TERM
+		return "$rc"
+	fi
+}
+
+json_escape() {
+	printf '%s' "$1" | awk '
+BEGIN { RS = "\0"; ORS = "" }
+{
+	s = $0
+	gsub(/\\/, "\\\\", s)
+	gsub(/"/, "\\\"", s)
+	gsub(/\t/, "\\t", s)
+	gsub(/\r/, "\\r", s)
+	gsub(/\n/, "\\n", s)
+	gsub(/[[:cntrl:]]/, "", s)
+	printf "%s", s
+}'
+}
+
+json_err() {
+	printf '{"ok":false,"error":"%s"}\n' "$(json_escape "$1")"
+}
+
+validate_single_line() {
+	local v="$1"
+	[ -n "$v" ] || return 1
+	[ "$(printf '%s\n' "$v" | wc -l)" -eq 1 ] || return 1
+	printf '%s' "$v" | grep -q '[[:cntrl:]]' && return 1
+	return 0
+}
+
+validate_id() {
+	validate_single_line "$1" || return 1
+	printf '%s\n' "$1" | grep -Eq '^[a-zA-Z0-9_-]{1,32}$'
+}
+
+validate_mac() {
+	validate_single_line "$1" || return 1
+	printf '%s\n' "$1" | grep -Eq '^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$'
+}
+
+validate_iface() {
+	validate_single_line "$1" || return 1
+	printf '%s\n' "$1" | grep -Eq '^[a-zA-Z0-9._-]{1,32}$'
+}
+
+validate_broadcast() {
+	case "$1" in
+		0|1) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+normalize_two_digit() {
+	local v="$1" max="$2" n
+	validate_single_line "$v" || return 1
+	printf '%s\n' "$v" | grep -Eq '^[0-9]{1,2}$' || return 1
+	n=$(printf '%s' "$v" | sed 's/^0*\([0-9]\)/\1/')
+	[ "$n" -ge 0 ] && [ "$n" -le "$max" ] || return 1
+	printf '%02d' "$n"
+}
+
+strip_leading_zero() {
+	printf '%s' "$1" | sed 's/^0*\([0-9]\)/\1/'
+}
+
+validate_days() {
+	validate_single_line "$1" || return 1
+	printf '%s\n' "$1" | grep -Eq '^(\*|[0-6](,[0-6])*|[0-6]-[0-6])$'
+}
+
+sanitize_name() {
+	local raw="$1" fallback="$2" clean
+	clean=$(printf '%s' "$raw" | tr -d '\r\n\t|"'"'"'\\' | tr -d '\000-\037\177' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | cut -c1-48)
+	if [ -n "$clean" ]; then
+		printf '%s' "$clean"
+	else
+		printf '%s' "$fallback"
+	fi
+}
+
+gen_id() {
+	local ts rnd
+	ts=$(date +%s 2>/dev/null || echo 0)
+	if [ -r /dev/urandom ]; then
+		rnd=$(dd if=/dev/urandom bs=2 count=1 2>/dev/null | hexdump -e '2/1 "%02x"' 2>/dev/null)
+	fi
+	[ -n "$rnd" ] || rnd="$$"
+	printf 'wol_%s_%s' "$ts" "$rnd"
+}
+
+sync_cron_locked() {
+	local tmp_cron="${CRON_FILE}.woltmp.$$"
+	mkdir -p /etc/crontabs 2>/dev/null || true
+
+	if [ -f "$CRON_FILE" ]; then
+		grep -Ev '#[[:space:]]*x28-wol-sched:[a-zA-Z0-9_-]+[[:space:]]*$' "$CRON_FILE" > "$tmp_cron" || true
+	else
+		: > "$tmp_cron"
+	fi
+
+	if [ -f "$STORE_FILE" ]; then
+		while IFS='|' read -r s_id s_en s_name s_mac s_iface s_bcast s_hour s_min s_days; do
+			[ -n "$s_id" ] || continue
+			[ "$s_en" = "1" ] || continue
+			validate_id "$s_id" || continue
+			validate_mac "$s_mac" || continue
+			validate_iface "$s_iface" || continue
+			validate_broadcast "$s_bcast" || continue
+			s_hour=$(normalize_two_digit "$s_hour" 23) || continue
+			s_min=$(normalize_two_digit "$s_min" 59) || continue
+			validate_days "$s_days" || continue
+			local c_min c_hour bflag=""
+			c_min=$(strip_leading_zero "$s_min")
+			c_hour=$(strip_leading_zero "$s_hour")
+			[ "$s_bcast" = "1" ] && bflag=" -b"
+			printf '%s %s * * %s %s -D -i %s%s %s >/dev/null 2>&1 # x28-wol-sched:%s\n' \
+				"$c_min" "$c_hour" "$s_days" "$ETHERWAKE_BIN" "$s_iface" "$bflag" "$s_mac" "$s_id" >> "$tmp_cron"
+		done < "$STORE_FILE"
+	fi
+
+	mv -f "$tmp_cron" "$CRON_FILE"
+	chmod 644 "$CRON_FILE" 2>/dev/null || true
+	/etc/init.d/cron reload >/dev/null 2>&1 || true
+}
+
+cmd_list() {
+	if [ ! -f "$STORE_FILE" ] || [ ! -s "$STORE_FILE" ]; then
+		printf '{"ok":true,"schedules":[]}\n'
+		return 0
+	fi
+	awk -F'|' '
+function jesc(s) {
+	gsub(/\\/, "\\\\", s)
+	gsub(/"/, "\\\"", s)
+	gsub(/\t/, "\\t", s)
+	gsub(/\r/, "\\r", s)
+	gsub(/\n/, "\\n", s)
+	gsub(/[[:cntrl:]]/, "", s)
+	return s
+}
+BEGIN {
+	printf "{\"ok\":true,\"schedules\":["
+	first = 1
+}
+NF >= 9 && $1 ~ /^[a-zA-Z0-9_-]+$/ {
+	if (!first) printf ","
+	first = 0
+	en = ($2 == "1") ? "true" : "false"
+	bc = ($6 == "1") ? "true" : "false"
+	printf "{\"id\":\"%s\",\"enabled\":%s,\"name\":\"%s\",\"mac\":\"%s\",\"iface\":\"%s\",\"broadcast\":%s,\"hour\":\"%s\",\"minute\":\"%s\",\"days\":\"%s\"}", \
+		jesc($1), en, jesc($3), jesc($4), jesc($5), bc, jesc($7), jesc($8), jesc($9)
+}
+END {
+	printf "]}\n"
+}' "$STORE_FILE"
+}
+
+cmd_add_locked() {
+	local raw_name="$1" raw_mac="$2" iface="$3" bcast="$4" raw_hour="$5" raw_min="$6" days="$7"
+	local mac hour minute name id tmp_store
+
+	if ! validate_mac "$raw_mac"; then
+		json_err "Invalid MAC address (expected AA:BB:CC:DD:EE:FF)."
+		return 1
+	fi
+	mac=$(printf '%s' "$raw_mac" | tr 'a-f' 'A-F')
+
+	if ! validate_iface "$iface"; then
+		json_err "Invalid network interface name."
+		return 1
+	fi
+	if ! validate_broadcast "$bcast"; then
+		json_err "Invalid broadcast flag (expected 0 or 1)."
+		return 1
+	fi
+	hour=$(normalize_two_digit "$raw_hour" 23) || {
+		json_err "Invalid hour (expected 00-23)."
+		return 1
+	}
+	minute=$(normalize_two_digit "$raw_min" 59) || {
+		json_err "Invalid minute (expected 00-59)."
+		return 1
+	}
+	if ! validate_days "$days"; then
+		json_err "Invalid days specification."
+		return 1
+	fi
+
+	name=$(sanitize_name "$raw_name" "$mac")
+	id=$(gen_id)
+	tmp_store="${STORE_FILE}.tmp.$$"
+
+	if [ -f "$STORE_FILE" ]; then
+		cat "$STORE_FILE" > "$tmp_store"
+	else
+		: > "$tmp_store"
+	fi
+	printf '%s|1|%s|%s|%s|%s|%s|%s|%s\n' \
+		"$id" "$name" "$mac" "$iface" "$bcast" "$hour" "$minute" "$days" >> "$tmp_store"
+	mv -f "$tmp_store" "$STORE_FILE"
+	chmod 644 "$STORE_FILE" 2>/dev/null || true
+
+	sync_cron_locked
+	printf '{"ok":true,"id":"%s"}\n' "$(json_escape "$id")"
+}
+
+cmd_toggle_locked() {
+	local target_id="$1" tmp_store found=0 new_en=0
+	if ! validate_id "$target_id"; then
+		json_err "Invalid schedule ID."
+		return 1
+	fi
+	if [ ! -f "$STORE_FILE" ]; then
+		json_err "Schedule not found."
+		return 1
+	fi
+
+	tmp_store="${STORE_FILE}.tmp.$$"
+	: > "$tmp_store"
+	while IFS='|' read -r s_id s_en s_name s_mac s_iface s_bcast s_hour s_min s_days; do
+		[ -n "$s_id" ] || continue
+		if [ "$s_id" = "$target_id" ]; then
+			found=1
+			if [ "$s_en" = "1" ]; then
+				s_en="0"
+				new_en=0
+			else
+				s_en="1"
+				new_en=1
+			fi
+		fi
+		printf '%s|%s|%s|%s|%s|%s|%s|%s|%s\n' \
+			"$s_id" "$s_en" "$s_name" "$s_mac" "$s_iface" "$s_bcast" "$s_hour" "$s_min" "$s_days" >> "$tmp_store"
+	done < "$STORE_FILE"
+
+	if [ "$found" -ne 1 ]; then
+		rm -f "$tmp_store"
+		json_err "Schedule not found."
+		return 1
+	fi
+
+	mv -f "$tmp_store" "$STORE_FILE"
+	chmod 644 "$STORE_FILE" 2>/dev/null || true
+	sync_cron_locked
+	if [ "$new_en" -eq 1 ]; then
+		printf '{"ok":true,"enabled":true}\n'
+	else
+		printf '{"ok":true,"enabled":false}\n'
+	fi
+}
+
+cmd_delete_locked() {
+	local target_id="$1" tmp_store found=0
+	if ! validate_id "$target_id"; then
+		json_err "Invalid schedule ID."
+		return 1
+	fi
+	if [ ! -f "$STORE_FILE" ]; then
+		json_err "Schedule not found."
+		return 1
+	fi
+
+	tmp_store="${STORE_FILE}.tmp.$$"
+	: > "$tmp_store"
+	while IFS='|' read -r s_id s_en s_name s_mac s_iface s_bcast s_hour s_min s_days; do
+		[ -n "$s_id" ] || continue
+		if [ "$s_id" = "$target_id" ]; then
+			found=1
+			continue
+		fi
+		printf '%s|%s|%s|%s|%s|%s|%s|%s|%s\n' \
+			"$s_id" "$s_en" "$s_name" "$s_mac" "$s_iface" "$s_bcast" "$s_hour" "$s_min" "$s_days" >> "$tmp_store"
+	done < "$STORE_FILE"
+
+	if [ "$found" -ne 1 ]; then
+		rm -f "$tmp_store"
+		json_err "Schedule not found."
+		return 1
+	fi
+
+	mv -f "$tmp_store" "$STORE_FILE"
+	chmod 644 "$STORE_FILE" 2>/dev/null || true
+	sync_cron_locked
+	printf '{"ok":true}\n'
+}
+
+cmd_wake_now() {
+	local raw_mac="$1" iface="$2" bcast="${3:-0}" mac out rc
+	if ! validate_mac "$raw_mac"; then
+		json_err "Invalid MAC address (expected AA:BB:CC:DD:EE:FF)."
+		return 1
+	fi
+	mac=$(printf '%s' "$raw_mac" | tr 'a-f' 'A-F')
+	if ! validate_iface "$iface"; then
+		json_err "Invalid network interface name."
+		return 1
+	fi
+	if ! validate_broadcast "$bcast"; then
+		json_err "Invalid broadcast flag (expected 0 or 1)."
+		return 1
+	fi
+	if [ ! -x "$ETHERWAKE_BIN" ]; then
+		json_err "etherwake binary not found at $ETHERWAKE_BIN."
+		return 1
+	fi
+
+	if [ "$bcast" = "1" ]; then
+		out=$("$ETHERWAKE_BIN" -D -i "$iface" -b "$mac" 2>&1)
+		rc=$?
+	else
+		out=$("$ETHERWAKE_BIN" -D -i "$iface" "$mac" 2>&1)
+		rc=$?
+	fi
+
+	if [ "$rc" -eq 0 ]; then
+		printf '{"ok":true,"output":"%s"}\n' "$(json_escape "$out")"
+		return 0
+	else
+		printf '{"ok":false,"error":"%s","output":"%s"}\n' \
+			"$(json_escape "${out:-etherwake exited with code $rc}")" \
+			"$(json_escape "$out")"
+		return 1
+	fi
+}
+
+cmd_sync_locked() {
+	sync_cron_locked
+	printf '{"ok":true}\n'
+}
+
+case "${1:-}" in
+	--list)
+		with_lock cmd_list
+		;;
+	--add)
+		if [ "$#" -lt 8 ]; then
+			json_err "Usage: --add <name> <mac> <iface> <broadcast:0|1> <hour:00-23> <minute:00-59> <days>"
+			exit 1
+		fi
+		with_lock cmd_add_locked "$2" "$3" "$4" "$5" "$6" "$7" "$8"
+		;;
+	--toggle)
+		with_lock cmd_toggle_locked "${2:-}"
+		;;
+	--delete)
+		with_lock cmd_delete_locked "${2:-}"
+		;;
+	--wake-now)
+		cmd_wake_now "${2:-}" "${3:-}" "${4:-0}"
+		;;
+	--sync)
+		with_lock cmd_sync_locked
+		;;
+	*)
+		echo "Usage: $0 [--list | --add <name> <mac> <iface> <bcast> <hour> <min> <days> | --toggle <id> | --delete <id> | --wake-now <mac> <iface> <bcast> | --sync]" >&2
+		exit 1
+		;;
+esac

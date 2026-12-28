@@ -6,8 +6,8 @@ Automates full setup of any freshly flashed ZLT X28 PRO running OpenWrt 23.05.5:
   - Interactive (or CLI) setup of root password, dedicated RSA SSH key, hostname,
     cellular APN, and Wi-Fi 6 SSIDs + strong random passwords (saved to credentials/)
   - 192 MiB LZ4 ZRAM swap + kernel TCP/UDP/conntrack/memory sysctl hardening
-  - All 33 verified zero-kmod-conflict packages (Watchcat, AdBlock-Fast + GNU helpers,
-    Statistics/collectd, ttyd, UPnP, WoL, iperf3, tc-tiny, irqbalance, nlbwmon, htop, jq, mtr, etc.)
+  - All 37 verified zero-kmod-conflict packages (Watchcat, AdBlock-Fast + GNU helpers,
+    Dynamic DNS + Cloudflare, Statistics/collectd, ttyd, UPnP, WoL, iperf3, tc-tiny, irqbalance, nlbwmon, htop, jq, mtr, etc.)
   - Chocolate4U Iran GeoIP/GeoSite rules + PassWall 2 Iran Direct (incl. Shecan)
     + Zero-RAM Xray AdsBlock shunt rule (NO personal proxy subscription bundled)
   - All guards & healthchecks: dynamic PassWall 2 direct-fallback watchdog,
@@ -64,6 +64,7 @@ PROVISION_PACKAGES = [
     "iperf3", "tc-tiny", "luci-app-wol", "luci-app-upnp", "miniupnpd-iptables",
     "rpcd-mod-rrdns", "jq", "mtr-nojson", "tcpdump-mini", "bind-dig",
     "ethtool", "nano", "openssl-util", "luci-app-commands",
+    "luci-app-ddns", "ddns-scripts", "ddns-scripts-services", "ddns-scripts-cloudflare",
 ]
 
 
@@ -201,7 +202,7 @@ def _normalize_tarinfo(ti: tarfile.TarInfo) -> tarfile.TarInfo:
     ti.gname = "root"
     if ti.isdir():
         ti.mode = 0o755
-    elif ti.name in {"etc/init.d/x28-bwlimit", "etc/hotplug.d/iface/96-x28-guestwifi", "usr/libexec/x28-procstat", "usr/bin/x28-adblock-update", "usr/bin/x28-pw2-adblock-sync", "usr/bin/x28-pw2-daily-update", "usr/bin/x28-pw2-bench", "usr/bin/x28-pw2-balancer-sync", "usr/bin/x28-backup-rotate", "usr/bin/x28-diag", "usr/bin/x28-quota", "usr/bin/x28-rflog", "usr/bin/x28-tgbot", "usr/bin/x28-guestwifi", "usr/bin/x28-bootguard", "usr/bin/x28-ota", "lib/netifd/proto/x28_mipc.sh", "sbin/x28-plmn-scan", "sbin/x28-modem-status"}:
+    elif ti.name in {"etc/init.d/x28-bwlimit", "etc/hotplug.d/iface/96-x28-guestwifi", "usr/libexec/x28-procstat", "usr/bin/x28-adblock-update", "usr/bin/x28-pw2-adblock-sync", "usr/bin/x28-pw2-daily-update", "usr/bin/x28-pw2-bench", "usr/bin/x28-pw2-balancer-sync", "usr/bin/x28-backup-rotate", "usr/bin/x28-balance", "usr/bin/x28-diag", "usr/bin/x28-quota", "usr/bin/x28-rflog", "usr/bin/x28-tgbot", "usr/bin/x28-guestwifi", "usr/bin/x28-bootguard", "usr/bin/x28-ota", "usr/bin/x28-wol-sched", "lib/netifd/proto/x28_mipc.sh", "sbin/x28-plmn-scan", "sbin/x28-modem-status"}:
         ti.mode = 0o755
     elif ti.name in {"etc/config/niliacore", "etc/config/x28_tgbot"}:
         ti.mode = 0o600
@@ -261,8 +262,6 @@ def pack_assets(theme_preset: str = "cyan") -> Path:
         extra_views = {
             "15_temperature.js": "www/luci-static/resources/view/status/include/15_temperature.js",
             "20_memory.js": "www/luci-static/resources/view/status/include/20_memory.js",
-            "telephony-contacts.js": "www/luci-static/resources/view/x28-telephony/contacts.js",
-            "telephony-api.js": "www/luci-static/resources/view/x28-telephony/api.js",
             "x28-adblock-update": "usr/bin/x28-adblock-update",
             "x28-pw2-adblock-sync": "usr/bin/x28-pw2-adblock-sync",
             "x28-pw2-daily-update": "usr/bin/x28-pw2-daily-update",
@@ -784,6 +783,11 @@ uci commit dhcp
 
 /etc/init.d/irqbalance enable && /etc/init.d/irqbalance restart >/dev/null 2>&1
 /etc/init.d/nlbwmon enable && /etc/init.d/nlbwmon restart >/dev/null 2>&1
+# Keep Dynamic DNS disabled by default (zero idle CPU/RAM until a user configures a DDNS entry)
+if [ -x /etc/init.d/ddns ]; then
+  /etc/init.d/ddns disable >/dev/null 2>&1 || true
+  /etc/init.d/ddns stop >/dev/null 2>&1 || true
+fi
 
 {geo_block}
 
@@ -904,8 +908,8 @@ add_adb_list 'HaGeZi - Native Tracker (Apple)' 'https://raw.githubusercontent.co
 
 echo "[6/9] Deploying custom guards, Bandwidth Limits & QoS UI, Watchcat, Statistics, ttyd & UPnP..."
 tar -xzf /tmp/x28-core-bundle.tar.gz -C /
-sed -i 's/\\r$//' /usr/libexec/x28-procstat /etc/init.d/x28-bwlimit /etc/hotplug.d/iface/96-x28-guestwifi /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /usr/bin/x28-bootguard /usr/bin/x28-diag /usr/bin/x28-guestwifi /usr/bin/x28-ota /usr/bin/x28-pw2-balancer-sync /usr/bin/x28-pw2-bench /usr/bin/x28-quota /usr/bin/x28-rflog /usr/bin/x28-tgbot /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan /sbin/x28-modem-status 2>/dev/null || true
-chmod 755 /etc/init.d/x28-bwlimit /usr/libexec/x28-procstat /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /usr/bin/x28-bootguard /usr/bin/x28-diag /usr/bin/x28-guestwifi /usr/bin/x28-ota /usr/bin/x28-pw2-balancer-sync /usr/bin/x28-pw2-bench /usr/bin/x28-quota /usr/bin/x28-rflog /usr/bin/x28-tgbot /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan
+sed -i 's/\\r$//' /usr/libexec/x28-procstat /etc/init.d/x28-bwlimit /etc/hotplug.d/iface/96-x28-guestwifi /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /usr/bin/x28-balance /usr/bin/x28-bootguard /usr/bin/x28-diag /usr/bin/x28-guestwifi /usr/bin/x28-ota /usr/bin/x28-pw2-balancer-sync /usr/bin/x28-pw2-bench /usr/bin/x28-quota /usr/bin/x28-rflog /usr/bin/x28-tgbot /usr/bin/x28-wol-sched /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan /sbin/x28-modem-status 2>/dev/null || true
+chmod 755 /etc/init.d/x28-bwlimit /usr/libexec/x28-procstat /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /usr/bin/x28-balance /usr/bin/x28-bootguard /usr/bin/x28-diag /usr/bin/x28-guestwifi /usr/bin/x28-ota /usr/bin/x28-pw2-balancer-sync /usr/bin/x28-pw2-bench /usr/bin/x28-quota /usr/bin/x28-rflog /usr/bin/x28-tgbot /usr/bin/x28-wol-sched /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan
 [ -f /sbin/x28-modem-status ] && chmod 755 /sbin/x28-modem-status || true
 [ -f /etc/hotplug.d/iface/96-x28-guestwifi ] && chmod 755 /etc/hotplug.d/iface/96-x28-guestwifi || true
 
@@ -1376,8 +1380,8 @@ uci commit luci
 if opkg list-installed | grep -q '^luci-theme-proton2025 '; then
   opkg remove luci-theme-proton2025 >/dev/null 2>&1 || true
   tar -xzf /tmp/x28-core-bundle.tar.gz -C / 2>/dev/null || true
-  sed -i 's/\\r$//' /usr/libexec/x28-procstat /etc/init.d/x28-bwlimit /etc/hotplug.d/iface/96-x28-guestwifi /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /usr/bin/x28-bootguard /usr/bin/x28-diag /usr/bin/x28-guestwifi /usr/bin/x28-ota /usr/bin/x28-pw2-balancer-sync /usr/bin/x28-pw2-bench /usr/bin/x28-quota /usr/bin/x28-rflog /usr/bin/x28-tgbot /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan /sbin/x28-modem-status 2>/dev/null || true
-  chmod 755 /etc/init.d/x28-bwlimit /etc/hotplug.d/iface/96-x28-guestwifi /usr/libexec/x28-procstat /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /usr/bin/x28-bootguard /usr/bin/x28-diag /usr/bin/x28-guestwifi /usr/bin/x28-ota /usr/bin/x28-pw2-balancer-sync /usr/bin/x28-pw2-bench /usr/bin/x28-quota /usr/bin/x28-rflog /usr/bin/x28-tgbot /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan /sbin/x28-modem-status 2>/dev/null || true
+  sed -i 's/\\r$//' /usr/libexec/x28-procstat /etc/init.d/x28-bwlimit /etc/hotplug.d/iface/96-x28-guestwifi /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /usr/bin/x28-balance /usr/bin/x28-bootguard /usr/bin/x28-diag /usr/bin/x28-guestwifi /usr/bin/x28-ota /usr/bin/x28-pw2-balancer-sync /usr/bin/x28-pw2-bench /usr/bin/x28-quota /usr/bin/x28-rflog /usr/bin/x28-tgbot /usr/bin/x28-wol-sched /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan /sbin/x28-modem-status 2>/dev/null || true
+  chmod 755 /etc/init.d/x28-bwlimit /etc/hotplug.d/iface/96-x28-guestwifi /usr/libexec/x28-procstat /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /usr/bin/x28-balance /usr/bin/x28-bootguard /usr/bin/x28-diag /usr/bin/x28-guestwifi /usr/bin/x28-ota /usr/bin/x28-pw2-balancer-sync /usr/bin/x28-pw2-bench /usr/bin/x28-quota /usr/bin/x28-rflog /usr/bin/x28-tgbot /usr/bin/x28-wol-sched /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan /sbin/x28-modem-status 2>/dev/null || true
 fi
 rm -rf /www/luci-static/proton2025 /usr/share/ucode/luci/template/themes/proton2025 /etc/config/proton2025 /usr/libexec/proton2025-locale
 rm -f /tmp/x28-core-bundle.tar.gz
@@ -1478,14 +1482,17 @@ for p in \
   /etc/x28-quota.json \
   /etc/x28-rf-advisor.json \
   /etc/x28-known-clients \
+  /etc/x28-wol-schedules \
   /usr/bin/x28-pw2-bench \
   /usr/bin/x28-pw2-balancer-sync \
+  /usr/bin/x28-balance \
   /usr/bin/x28-quota \
   /usr/bin/x28-rflog \
   /usr/bin/x28-tgbot \
   /usr/bin/x28-guestwifi \
   /usr/bin/x28-bootguard \
   /usr/bin/x28-ota \
+  /usr/bin/x28-wol-sched \
   /usr/share/luci/menu.d/luci-app-x28-pw2bench.json \
   /usr/share/luci/menu.d/luci-app-x28-suite.json \
   /usr/share/rpcd/acl.d/luci-app-x28-pw2bench.json \

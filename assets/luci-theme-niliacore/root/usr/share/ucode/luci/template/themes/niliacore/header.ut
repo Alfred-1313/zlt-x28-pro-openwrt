@@ -47,6 +47,14 @@
 <meta charset="utf-8" />
 <script>
 (function() {
+	var niliaLang = 'en';
+	try {
+		if (localStorage.getItem('nilia-lang') === 'fa') niliaLang = 'fa';
+	} catch (e) {}
+	document.documentElement.lang = niliaLang;
+	document.documentElement.dir = niliaLang === 'fa' ? 'rtl' : 'ltr';
+	document.documentElement.setAttribute('data-nilia-lang', niliaLang);
+
 	function resolveThemeMode(mode) {
 		if (mode === 'auto' && window.matchMedia) {
 			return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
@@ -273,11 +281,20 @@ body {
 	pointer-events: none;
 }
 
+html[dir="rtl"] .alert-message.proton-alert-floating[data-proton-managed="true"] {
+	right: auto;
+	left: 24px;
+}
+
 @media (max-width: 800px) {
 	.alert-message.proton-alert-floating[data-proton-managed="true"] {
 		top: 72px;
 		right: 12px;
 		width: calc(100vw - 24px);
+	}
+	html[dir="rtl"] .alert-message.proton-alert-floating[data-proton-managed="true"] {
+		right: auto;
+		left: 12px;
 	}
 }
 </style>
@@ -634,6 +651,7 @@ body {
 <link rel="icon" type="image/png" sizes="32x32" href="{{ media }}/img/favicon-32.png" />
 <link rel="shortcut icon" href="{{ media }}/img/favicon.ico" />
 <link rel="stylesheet" media="screen" href="{{ media }}/css/niliacore.css" />
+<script defer src="{{ media }}/js/niliacore-i18n.js"></script>
 <script defer src="{{ media }}/js/niliacore-fx.js"></script>
 </head>
 {% let __page = length(ctx.path) ? join('-', ctx.path) : join('-', ctx.request_path); %}

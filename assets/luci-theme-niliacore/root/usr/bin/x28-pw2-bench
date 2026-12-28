@@ -551,10 +551,73 @@ print(jsonc.stringify(d))
 ' 2>/dev/null
 }
 
+SHUNT_ID="iran_shunt"
+RESTART_PID_FILE="${BENCH_DIR}/pw2-restart.pid"
+
+cleanup_legacy_balancer() {
+	if [ -n "$(uci -q get passwall2.auto_best_proxy)" ]; then
+		if [ "$(uci -q get "passwall2.${SHUNT_ID}.default_node")" = "auto_best_proxy" ]; then
+			uci -q set "passwall2.${SHUNT_ID}.default_node=_direct"
+		fi
+		uci -q delete passwall2.auto_best_proxy
+	fi
+}
+
+detach_pw2_restart() {
+	mkdir -p "$BENCH_DIR"
+	chmod 700 "$BENCH_DIR"
+	rm -f "$RESTART_PID_FILE"
+	local restart_cmd='exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; rm -f /tmp/x28-pw2-watchdog.fallback; /etc/init.d/passwall2 restart >/dev/null 2>&1; sleep 2; /usr/bin/x28-shecan-rescue >/dev/null 2>&1 || true; /usr/bin/x28-pw2-adblock-sync >/dev/null 2>&1 || true; rm -f /tmp/x28-pw2-bench/pw2-restart.pid'
+	if [ -x /sbin/start-stop-daemon ]; then
+		/sbin/start-stop-daemon -S -b -m -p "$RESTART_PID_FILE" -x /bin/sh -- -c "$restart_cmd" \
+			</dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-
+	else
+		/bin/sh -c "$restart_cmd" \
+			</dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
+	fi
+}
+
+print_apply_json() {
+	lua -e '
+local uci = require("luci.model.uci").cursor()
+local jsonc = require("luci.jsonc")
+local def = uci:get("passwall2", "iran_shunt", "default_node") or "_direct"
+local def_rem = (def == "_direct") and "Direct (No Proxy)" or (uci:get("passwall2", def, "remarks") or def)
+local fnodes = uci:get_list("x28_pw2bench", "main", "failover_node") or {}
+local flist = {}
+for _, id in ipairs(fnodes) do
+	local r = uci:get("passwall2", id, "remarks")
+	if r then flist[#flist + 1] = { id = id, remarks = r } end
+end
+print(jsonc.stringify({
+	ok = true,
+	restarting = true,
+	active_default = def,
+	active_remarks = def_rem,
+	failover_nodes = flist
+}))
+' 2>/dev/null
+}
+
+cmd_apply_single() {
+	local target="$1"
+	[ -n "$target" ] || { echo '{"ok":false,"error":"Missing node id."}' >&2; exit 1; }
+	if [ "$target" != "_direct" ] && [ -z "$(uci -q get "passwall2.${target}")" ]; then
+		echo '{"ok":false,"error":"Selected proxy node not found in PassWall 2."}' >&2
+		exit 1
+	fi
+	cleanup_legacy_balancer
+	uci -q set "passwall2.${SHUNT_ID}.default_node=${target}"
+	uci -q commit passwall2
+	logger -t x28-pw2-balancer "Pinned sticky primary ${SHUNT_ID}.default_node -> ${target}"
+	detach_pw2_restart
+	print_apply_json
+}
+
 cmd_apply_top() {
 	local top_n="${1:-3}"
 	[ -s "$STATUS_JSON" ] || { echo '{"ok":false,"error":"Run a stability test first."}' >&2; exit 1; }
-	local top_ids
+	local top_ids valid_nodes="" primary="" id
 	top_ids="$(TOP_N="$top_n" lua -e '
 local jsonc = require("luci.jsonc")
 local n = tonumber(os.getenv("TOP_N")) or 3
@@ -569,8 +632,28 @@ for _, r in ipairs(d.results or {}) do
 end
 print(table.concat(picks, " "))
 ' 2>/dev/null)"
-	[ -n "$top_ids" ] || { echo '{"ok":false,"error":"No working servers found in the last test."}' >&2; exit 1; }
-	/usr/bin/x28-pw2-balancer-sync --nodes $top_ids --apply
+	for id in $top_ids; do
+		if [ -n "$(uci -q get "passwall2.${id}")" ]; then
+			valid_nodes="${valid_nodes} ${id}"
+			[ -z "$primary" ] && primary="$id"
+		fi
+	done
+	valid_nodes="$(echo "$valid_nodes" | awk '{$1=$1;print}')"
+	[ -n "$primary" ] || { echo '{"ok":false,"error":"No working servers found in the last test."}' >&2; exit 1; }
+
+	uci -q set x28_pw2bench.main=settings
+	uci -q delete x28_pw2bench.main.failover_node
+	for id in $valid_nodes; do
+		uci -q add_list "x28_pw2bench.main.failover_node=${id}"
+	done
+	uci -q commit x28_pw2bench
+
+	cleanup_legacy_balancer
+	uci -q set "passwall2.${SHUNT_ID}.default_node=${primary}"
+	uci -q commit passwall2
+	logger -t x28-pw2-balancer "Pinned sticky primary=${primary} with failover backups: ${valid_nodes}"
+	detach_pw2_restart
+	print_apply_json
 }
 
 cmd_set_auto() {
@@ -676,10 +759,10 @@ case "${1:-}" in
 	--status)
 		cmd_status
 		;;
-	--apply-single)
-		/usr/bin/x28-pw2-balancer-sync --apply-single "$2"
+	--apply-single|--apply-node)
+		cmd_apply_single "$2"
 		;;
-	--apply-top)
+	--apply-top|--apply-balancer)
 		cmd_apply_top "$2"
 		;;
 	--set-auto)

@@ -1,5 +1,5 @@
 {
-	"admin/network/x28_bwlimit": {
+	"admin/network/bwlimit": {
 		"title": "Bandwidth Limits & QoS",
 		"order": 40,
 		"action": {

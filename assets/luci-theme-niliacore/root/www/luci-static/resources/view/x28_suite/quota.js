@@ -19,16 +19,54 @@ function fmtRate(bps) {
 	return bps + ' bps';
 }
 
+var BALANCE_PRESETS = {
+	mci: { method: 'sms', sms_to: '8080', sms_text: '0', ussd_code: '*100*10#' },
+	irancell: { method: 'ussd', sms_to: '', sms_text: '', ussd_code: '*555*1*4*1#' },
+	rightel: { method: 'ussd', sms_to: '', sms_text: '', ussd_code: '*200*5*2#' }
+};
+
+function detectPresetKey(b) {
+	if (!b) return 'custom';
+	if (b.method === 'sms' && b.sms_to === '8080' && b.sms_text === '0') return 'mci';
+	if (b.method === 'ussd' && b.ussd_code === '*555*1*4*1#') return 'irancell';
+	if (b.method === 'ussd' && b.ussd_code === '*200*5*2#') return 'rightel';
+	return 'custom';
+}
+
 return view.extend({
 	_pollTimer: null,
 	_busy: false,
+	_balBusy: false,
 
 	load: function() {
-		return this._fetch();
+		return Promise.all([
+			this._fetch(),
+			this._fetchBalance()
+		]).then(function(res) {
+			return { q: res[0] || {}, b: res[1] || {} };
+		});
+	},
+
+	_toast: function(title, message, kind, timeoutMs) {
+		var alert = E('div', {
+			class: 'alert-message ' + (kind || 'info'),
+			'data-proton-managed': 'true',
+			'data-proton-timeout': String(timeoutMs || 5000)
+		}, [
+			E('h4', {}, title),
+			E('p', {}, message)
+		]);
+		document.body.appendChild(alert);
 	},
 
 	_fetch: function() {
 		return fs.exec('/usr/bin/x28-quota', ['--status']).then(function(r) {
+			try { return JSON.parse((r && r.stdout) || '{}'); } catch (e) { return {}; }
+		}).catch(function() { return {}; });
+	},
+
+	_fetchBalance: function() {
+		return fs.exec('/usr/bin/x28-balance', ['--status']).then(function(r) {
 			try { return JSON.parse((r && r.stdout) || '{}'); } catch (e) { return {}; }
 		}).catch(function() { return {}; });
 	},
@@ -87,6 +125,236 @@ return view.extend({
 		}
 	},
 
+	_updateBalanceModeVisibility: function() {
+		var mode = this._balMethodSel ? this._balMethodSel.value : 'sms';
+		var isSms = (mode !== 'ussd');
+		if (this._balSmsToWrap) this._balSmsToWrap.style.display = isSms ? '' : 'none';
+		if (this._balSmsTextWrap) this._balSmsTextWrap.style.display = isSms ? '' : 'none';
+		if (this._balUssdWrap) this._balUssdWrap.style.display = isSms ? 'none' : '';
+	},
+
+	_syncBalance: function(b, syncInputs) {
+		b = b || {};
+		this._lastBal = b;
+
+		if (this._balCarrierBadge) {
+			var parts = [];
+			if (b.carrier) parts.push(b.carrier);
+			if (b.mccmnc) parts.push(b.mccmnc);
+			if (b.rat) parts.push(b.rat);
+			this._balCarrierBadge.textContent = parts.length ? parts.join(' · ') : _('Modem Detecting…');
+			this._balCarrierBadge.className = 'nilia-pw2b-badge nilia-pw2b-' + (b.mccmnc ? 'accent' : 'neutral');
+		}
+
+		if (this._balMeta) {
+			this._balMeta.textContent = b.checked_at
+				? _('Last checked: %s').format(b.checked_at)
+				: _('Check live carrier balance via SMS, USSD, or zero-cost inbox scan.');
+		}
+
+		if (this._balRemVal) {
+			if (b.remaining_gb !== undefined && b.remaining_gb !== null && b.remaining_gb !== '') {
+				this._balRemVal.textContent = Number(b.remaining_gb).toFixed(2) + ' GB';
+			} else {
+				this._balRemVal.textContent = '—';
+			}
+		}
+
+		if (this._balExpVal) {
+			this._balExpVal.textContent = b.expire_date ? String(b.expire_date) : '—';
+		}
+
+		if (this._balMethodVal) {
+			var lm = b.last_method || b.method || '';
+			var lmLabel = lm === 'ussd' ? _('USSD Code')
+				: (lm === 'scan-inbox' ? _('Scan Inbox SMS')
+				: (lm === 'sms' ? _('SMS Inquiry') : '—'));
+			this._balMethodVal.textContent = lmLabel;
+		}
+
+		if (this._balStateBadge) {
+			if (b.checked_at) {
+				if (b.last_ok) {
+					this._balStateBadge.textContent = _('Verified');
+					this._balStateBadge.className = 'nilia-pw2b-badge nilia-pw2b-ok';
+				} else {
+					this._balStateBadge.textContent = _('Attention Needed');
+					this._balStateBadge.className = 'nilia-pw2b-badge nilia-pw2b-warn';
+				}
+			} else {
+				this._balStateBadge.textContent = _('Not Checked');
+				this._balStateBadge.className = 'nilia-pw2b-badge nilia-pw2b-neutral';
+			}
+		}
+
+		if (syncInputs) {
+			if (this._balMethodSel) this._balMethodSel.value = (b.method === 'ussd') ? 'ussd' : 'sms';
+			if (this._balSmsToIn) this._balSmsToIn.value = b.sms_to || '';
+			if (this._balSmsTextIn) this._balSmsTextIn.value = b.sms_text || '';
+			if (this._balUssdIn) this._balUssdIn.value = b.ussd_code || '';
+			if (this._balPresetSel) this._balPresetSel.value = detectPresetKey(b);
+			this._updateBalanceModeVisibility();
+		}
+
+		if (this._balReplyBox) {
+			var raw = (b.raw_text || '').trim();
+			var note = (b.note || '').trim();
+			if (!raw && !note) {
+				this._balReplyBox.style.display = 'none';
+				dom.content(this._balReplyBox, []);
+			} else {
+				this._balReplyBox.style.display = '';
+				var bodyNodes = [];
+				if (note) {
+					bodyNodes.push(E('p', { class: 'nilia-ota-notes-p' }, E('strong', {}, note)));
+				}
+				if (raw) {
+					bodyNodes.push(E('p', {
+						class: 'nilia-ota-notes-p',
+						dir: 'auto',
+						style: 'white-space:pre-wrap'
+					}, raw));
+				}
+				var headMeta = [];
+				if (b.sender) headMeta.push(b.sender);
+				if (b.checked_at) headMeta.push(b.checked_at);
+				dom.content(this._balReplyBox, [
+					E('div', { class: 'nilia-ota-notes-head' }, [
+						E('span', { class: 'nilia-ota-notes-title' }, _('Carrier Reply')),
+						E('span', { class: 'nilia-pw2b-stat-sub' }, headMeta.join(' · '))
+					]),
+					E('div', { class: 'nilia-ota-notes-body' }, bodyNodes)
+				]);
+			}
+		}
+	},
+
+	_setBalanceBusy: function(busy, activeLabel) {
+		this._balBusy = busy;
+		if (this._balCheckBtn) {
+			this._balCheckBtn.disabled = busy;
+			this._balCheckBtn.textContent = (busy && activeLabel === 'check')
+				? _('Checking Carrier…')
+				: _('Check Carrier Balance');
+		}
+		if (this._balScanBtn) {
+			this._balScanBtn.disabled = busy;
+			this._balScanBtn.textContent = (busy && activeLabel === 'scan')
+				? _('Scanning Inbox…')
+				: _('Scan Inbox SMS (Free)');
+		}
+		if (this._balSaveBtn) {
+			this._balSaveBtn.disabled = busy;
+		}
+	},
+
+	_handlePresetChange: function() {
+		var key = this._balPresetSel ? this._balPresetSel.value : 'custom';
+		var p = BALANCE_PRESETS[key];
+		if (p) {
+			if (this._balMethodSel) this._balMethodSel.value = p.method;
+			if (this._balSmsToIn) this._balSmsToIn.value = p.sms_to;
+			if (this._balSmsTextIn) this._balSmsTextIn.value = p.sms_text;
+			if (this._balUssdIn) this._balUssdIn.value = p.ussd_code;
+			this._updateBalanceModeVisibility();
+		}
+	},
+
+	_handleBalanceSave: function() {
+		if (this._balBusy) return;
+		this._setBalanceBusy(true, 'save');
+		var args = [
+			'--save',
+			String((this._balMethodSel && this._balMethodSel.value) || 'sms'),
+			String((this._balSmsToIn && this._balSmsToIn.value) || '').trim(),
+			String((this._balSmsTextIn && this._balSmsTextIn.value) || '').trim(),
+			String((this._balUssdIn && this._balUssdIn.value) || '').trim()
+		];
+		fs.exec('/usr/bin/x28-balance', args).then(L.bind(function(r) {
+			this._setBalanceBusy(false);
+			var d = {};
+			try { d = JSON.parse((r && r.stdout) || '{}'); } catch (e) {}
+			if (r.code !== 0 || d.ok === false) {
+				this._toast(_('Save Preset Failed'), String(d.error || r.stderr || _('Invalid carrier balance settings.')), 'danger', 5000);
+				return;
+			}
+			this._syncBalance(d, true);
+			this._toast(_('Preset Saved'), _('Carrier balance inquiry preset saved.'), 'info', 5000);
+		}, this)).catch(L.bind(function(err) {
+			this._setBalanceBusy(false);
+			this._toast(_('Save Preset Failed'), String(err.message || err), 'danger', 5000);
+		}, this));
+	},
+
+	_handleBalanceScan: function() {
+		if (this._balBusy) return;
+		this._setBalanceBusy(true, 'scan');
+		fs.exec('/usr/bin/x28-balance', ['--scan-inbox']).then(L.bind(function(r) {
+			var res = {};
+			try { res = JSON.parse((r && r.stdout) || '{}'); } catch (e) {}
+			return this._fetchBalance().then(L.bind(function(st) {
+				this._setBalanceBusy(false);
+				this._syncBalance(st, false);
+				if (res.found) {
+					var summary = (res.remaining_gb != null)
+						? _('Found %s GB remaining in carrier SMS.').format(Number(res.remaining_gb).toFixed(2))
+						: _('Found carrier balance SMS in inbox.');
+					this._toast(_('Inbox Balance Found'), summary, 'info', 5000);
+				} else {
+					this._toast(_('Inbox Scan Complete'), _('No carrier balance SMS found in inbox yet.'), 'warning', 5000);
+				}
+			}, this));
+		}, this)).catch(L.bind(function(err) {
+			this._setBalanceBusy(false);
+			this._toast(_('Inbox Scan Failed'), String(err.message || err), 'danger', 5000);
+		}, this));
+	},
+
+	_handleBalanceCheck: function() {
+		if (this._balBusy) return;
+		var mode = (this._balMethodSel && this._balMethodSel.value) || 'sms';
+		var args;
+		if (mode === 'ussd') {
+			var code = String((this._balUssdIn && this._balUssdIn.value) || '').trim();
+			if (!code) {
+				this._toast(_('USSD Code Required'), _('Enter a valid USSD code such as *555*1*4*1#.'), 'warning', 5000);
+				return;
+			}
+			args = ['--check-ussd', code];
+		} else {
+			var to = String((this._balSmsToIn && this._balSmsToIn.value) || '').trim();
+			var txt = String((this._balSmsTextIn && this._balSmsTextIn.value) || '').trim();
+			if (!to || !txt) {
+				this._toast(_('SMS Details Required'), _('Enter both the carrier Shortcode and Message Text.'), 'warning', 5000);
+				return;
+			}
+			args = ['--check-sms', to, txt];
+		}
+
+		this._setBalanceBusy(true, 'check');
+		fs.exec('/usr/bin/x28-balance', args).then(L.bind(function(r) {
+			var res = {};
+			try { res = JSON.parse((r && r.stdout) || '{}'); } catch (e) {}
+			return this._fetchBalance().then(L.bind(function(st) {
+				this._setBalanceBusy(false);
+				this._syncBalance(st, false);
+				if (res.ok) {
+					var msg = (res.remaining_gb != null)
+						? _('Remaining carrier volume: %s GB').format(Number(res.remaining_gb).toFixed(2))
+						: _('Carrier reply received.');
+					this._toast(_('Carrier Balance Updated'), msg, 'info', 5000);
+				} else if (res.sms_only) {
+					this._toast(_('USSD Unavailable (SMS-Only)'), String(res.error || _('Modem is registered in SMS-only mode.')), 'warning', 5000);
+				} else {
+					this._toast(_('Carrier Balance Check'), String(res.error || r.stderr || _('No balance reply received.')), 'warning', 5000);
+				}
+			}, this));
+		}, this)).catch(L.bind(function(err) {
+			this._setBalanceBusy(false);
+			this._toast(_('Carrier Check Failed'), String(err.message || err), 'danger', 5000);
+		}, this));
+	},
+
 	_handleSave: function() {
 		if (this._busy) return;
 		this._busy = true;
@@ -102,10 +370,10 @@ return view.extend({
 		fs.exec('/usr/bin/x28-quota', args).then(L.bind(function(r) {
 			this._busy = false;
 			try { this._sync(JSON.parse(r.stdout || '{}')); } catch (e) {}
-			ui.addNotification(null, E('p', _('SIM monthly quota settings saved.')), 'info');
+			this._toast(_('Quota Settings Saved'), _('SIM monthly quota settings saved.'), 'info', 5000);
 		}, this)).catch(L.bind(function(err) {
 			this._busy = false;
-			ui.addNotification(null, E('p', _('Save failed: %s').format(err.message || err)), 'danger');
+			this._toast(_('Save Failed'), _('Save failed: %s').format(err.message || err), 'danger', 5000);
 		}, this));
 	},
 
@@ -115,15 +383,17 @@ return view.extend({
 		fs.exec('/usr/bin/x28-quota', ['--reset']).then(L.bind(function(r) {
 			this._busy = false;
 			try { this._sync(JSON.parse(r.stdout || '{}')); } catch (e) {}
-			ui.addNotification(null, E('p', _('Current billing-cycle counters reset to 0 GB.')), 'info');
+			this._toast(_('Cycle Reset'), _('Current billing-cycle counters reset to 0 GB.'), 'info', 5000);
 		}, this)).catch(L.bind(function(err) {
 			this._busy = false;
-			ui.addNotification(null, E('p', _('Reset failed: %s').format(err.message || err)), 'danger');
+			this._toast(_('Reset Failed'), _('Reset failed: %s').format(err.message || err), 'danger', 5000);
 		}, this));
 	},
 
-	render: function(q) {
-		q = q || {};
+	render: function(data) {
+		var q = (data && data.q) || {};
+		var b = (data && data.b) || {};
+
 		this._usedVal = E('strong', { class: 'nilia-suite-hero-val' }, '—');
 		this._pctBadge = E('span', { class: 'nilia-pw2b-badge nilia-pw2b-ok' }, '0%');
 		this._fillEl = E('div', { class: 'nilia-qov-fill is-ok' });
@@ -139,6 +409,89 @@ return view.extend({
 		this._dayIn = E('input', { id: 'x28q_day', type: 'number', min: '1', max: '28', class: 'cbi-input-text nilia-suite-num', value: String(q.reset_day || 1) });
 		this._warnIn = E('input', { id: 'x28q_warn', type: 'number', min: '10', max: '99', class: 'cbi-input-text nilia-suite-num', value: String(q.warn_pct || 80) });
 		this._critIn = E('input', { id: 'x28q_crit', type: 'number', min: '20', max: '100', class: 'cbi-input-text nilia-suite-num', value: String(q.crit_pct || 95) });
+
+		// Carrier Balance Check (SMS & USSD) controls
+		this._balCarrierBadge = E('span', { class: 'nilia-pw2b-badge nilia-pw2b-neutral' }, '—');
+		this._balMeta = E('span', { class: 'nilia-pw2b-stat-sub' }, '');
+		this._balRemVal = E('strong', { class: 'nilia-suite-hero-val' }, '—');
+		this._balExpVal = E('strong', {}, '—');
+		this._balMethodVal = E('strong', {}, '—');
+		this._balStateBadge = E('span', { class: 'nilia-pw2b-badge nilia-pw2b-neutral' }, _('Not Checked'));
+		this._balReplyBox = E('div', { class: 'nilia-ota-notes', style: 'display:none' }, []);
+
+		this._balPresetSel = E('select', {
+			id: 'x28b_preset',
+			class: 'cbi-input-select nilia-pw2b-sel',
+			change: L.bind(this._handlePresetChange, this)
+		}, [
+			E('option', { value: 'mci' }, _('MCI / Hamrah-e-Aval (SMS 0 -> 8080)')),
+			E('option', { value: 'irancell' }, _('Irancell (USSD *555*1*4*1#)')),
+			E('option', { value: 'rightel' }, _('Rightel (USSD *200*5*2#)')),
+			E('option', { value: 'custom' }, _('Custom SMS / USSD'))
+		]);
+
+		this._balMethodSel = E('select', {
+			id: 'x28b_method',
+			class: 'cbi-input-select nilia-pw2b-sel',
+			change: L.bind(function() {
+				if (this._balPresetSel) this._balPresetSel.value = 'custom';
+				this._updateBalanceModeVisibility();
+			}, this)
+		}, [
+			E('option', { value: 'sms' }, _('SMS Inquiry')),
+			E('option', { value: 'ussd' }, _('USSD Code'))
+		]);
+
+		this._balSmsToIn = E('input', {
+			id: 'x28b_to',
+			type: 'text',
+			dir: 'ltr',
+			maxlength: '20',
+			placeholder: '8080',
+			class: 'cbi-input-text nilia-suite-num',
+			input: L.bind(function() { if (this._balPresetSel) this._balPresetSel.value = 'custom'; }, this)
+		});
+
+		this._balSmsTextIn = E('input', {
+			id: 'x28b_text',
+			type: 'text',
+			maxlength: '64',
+			placeholder: '0',
+			class: 'cbi-input-text nilia-suite-num',
+			input: L.bind(function() { if (this._balPresetSel) this._balPresetSel.value = 'custom'; }, this)
+		});
+
+		this._balUssdIn = E('input', {
+			id: 'x28b_ussd',
+			type: 'text',
+			dir: 'ltr',
+			maxlength: '32',
+			placeholder: '*555*1*4*1#',
+			class: 'cbi-input-text nilia-pw2b-sel',
+			input: L.bind(function() { if (this._balPresetSel) this._balPresetSel.value = 'custom'; }, this)
+		});
+
+		this._balSmsToWrap = E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Shortcode')), this._balSmsToIn]);
+		this._balSmsTextWrap = E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Message Text')), this._balSmsTextIn]);
+		this._balUssdWrap = E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('USSD Code')), this._balUssdIn]);
+
+		this._balCheckBtn = E('button', {
+			type: 'button',
+			class: 'btn cbi-button cbi-button-positive important nilia-pw2b-btn',
+			click: L.bind(this._handleBalanceCheck, this)
+		}, _('Check Carrier Balance'));
+
+		this._balScanBtn = E('button', {
+			type: 'button',
+			class: 'btn cbi-button cbi-button-action nilia-pw2b-btn',
+			click: L.bind(this._handleBalanceScan, this)
+		}, _('Scan Inbox SMS (Free)'));
+
+		this._balSaveBtn = E('button', {
+			type: 'button',
+			class: 'btn cbi-button cbi-button-neutral nilia-pw2b-btn',
+			click: L.bind(this._handleBalanceSave, this)
+		}, _('Save Preset'));
 
 		this._tbody = E('tbody', {});
 		var table = E('table', { class: 'table nilia-pw2b-table' }, [
@@ -182,10 +535,40 @@ return view.extend({
 					])
 				])
 			]),
+			E('h3', { class: 'nilia-suite-subhead' }, _('Carrier Balance Check (SMS & USSD)')),
+			E('div', { class: 'cbi-section nilia-pw2b-card' }, [
+				E('div', { class: 'nilia-pw2b-topbar' }, [
+					E('div', { class: 'nilia-pw2b-stat' }, [
+						E('span', { class: 'nilia-pw2b-stat-lbl' }, _('Detected Carrier & Network')),
+						E('div', { class: 'nilia-qov-nums' }, [this._balCarrierBadge]),
+						this._balMeta
+					]),
+					E('div', { class: 'nilia-pw2b-controls' }, [
+						this._balCheckBtn,
+						this._balScanBtn,
+						this._balSaveBtn
+					])
+				]),
+				E('div', { class: 'nilia-suite-kpis' }, [
+					E('div', { class: 'nilia-suite-kpi' }, [E('span', { class: 'nilia-pw2b-stat-lbl' }, _('Remaining Carrier Volume')), this._balRemVal]),
+					E('div', { class: 'nilia-suite-kpi' }, [E('span', { class: 'nilia-pw2b-stat-lbl' }, _('Expiry')), this._balExpVal]),
+					E('div', { class: 'nilia-suite-kpi' }, [E('span', { class: 'nilia-pw2b-stat-lbl' }, _('Inquiry Mode')), this._balMethodVal]),
+					E('div', { class: 'nilia-suite-kpi' }, [E('span', { class: 'nilia-pw2b-stat-lbl' }, _('Status')), E('div', {}, [this._balStateBadge])])
+				]),
+				E('div', { class: 'nilia-suite-formrow' }, [
+					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Carrier Preset')), this._balPresetSel]),
+					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Mode')), this._balMethodSel]),
+					this._balSmsToWrap,
+					this._balSmsTextWrap,
+					this._balUssdWrap
+				]),
+				this._balReplyBox
+			]),
 			E('div', { class: 'cbi-section nilia-pw2b-table-wrap' }, [table])
 		]);
 
 		this._sync(q);
+		this._syncBalance(b, true);
 		var self = this;
 		this._pollTimer = window.setInterval(function() {
 			if (!document.body.contains(self._tbody)) {

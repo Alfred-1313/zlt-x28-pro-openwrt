@@ -8,9 +8,59 @@
 return view.extend({
 	_state: null,
 	_pollTimer: null,
+	_refreshTimer: null,
 	_pollBusy: false,
 	_busyAction: false,
 	_userPickedGroup: false,
+
+	_toast: function(title, message, kind, timeoutMs) {
+		var alert = E('div', {
+			class: 'alert-message ' + (kind || 'info'),
+			'data-proton-managed': 'true',
+			'data-proton-timeout': String(timeoutMs || 5000)
+		}, [
+			E('h4', {}, title),
+			E('p', {}, message)
+		]);
+		document.body.appendChild(alert);
+	},
+
+	_parseJson: function(raw) {
+		if (!raw) return null;
+		try {
+			return JSON.parse(raw);
+		} catch (e) {
+			return null;
+		}
+	},
+
+	_extractError: function(res, parsed, fallback) {
+		if (parsed && parsed.error)
+			return String(parsed.error);
+		var rawErr = (res && res.stderr) ? String(res.stderr).trim() : '';
+		if (rawErr) {
+			var errObj = this._parseJson(rawErr);
+			if (errObj && errObj.error)
+				return String(errObj.error);
+			return rawErr;
+		}
+		return fallback;
+	},
+
+	_scheduleRefresh: function(delayMs) {
+		if (this._refreshTimer) {
+			window.clearTimeout(this._refreshTimer);
+			this._refreshTimer = null;
+		}
+		var self = this;
+		this._refreshTimer = window.setTimeout(function() {
+			self._refreshTimer = null;
+			if (!document.body.contains(self._tbody) || self._busyAction) return;
+			self._fetchStatus().then(function(data) {
+				if (document.body.contains(self._tbody)) self._syncView(data);
+			}).catch(function() {});
+		}, delayMs || 2000);
+	},
 
 	_startLivePoll: function() {
 		if (this._pollTimer) return;
@@ -298,14 +348,24 @@ return view.extend({
 			? fs.exec('/usr/bin/x28-pw2-bench', ['--stop'])
 			: fs.exec('/usr/bin/x28-pw2-bench', ['--start', String(dur), mode, grp]);
 
-		prom.then(L.bind(function() {
+		prom.then(L.bind(function(res) {
+			if (res && res.code !== 0)
+				throw new Error(this._extractError(res, this._parseJson(res.stdout), _('Action failed')));
+			this._toast(
+				_('Proxy Stability'),
+				running
+					? _('Stability benchmark stopped.')
+					: _('Stability benchmark started.'),
+				'info',
+				5000
+			);
 			return new Promise(function(resolve) { window.setTimeout(resolve, running ? 400 : 1200); });
 		}, this)).then(L.bind(this._fetchStatus, this)).then(L.bind(function(data) {
 			this._busyAction = false;
 			this._syncView(data);
 		}, this)).catch(L.bind(function(err) {
 			this._busyAction = false;
-			ui.addNotification(null, E('p', _('Proxy stability action failed: %s').format(err.message || err)), 'danger');
+			this._toast(_('Proxy Stability'), _('Proxy stability action failed: %s').format(err.message || err), 'danger', 5000);
 			this._fetchStatus().then(L.bind(this._syncView, this));
 		}, this));
 	},
@@ -316,15 +376,23 @@ return view.extend({
 		this._syncView(this._state);
 
 		fs.exec('/usr/bin/x28-pw2-bench', ['--apply-single', node.id]).then(L.bind(function(res) {
-			if (res.code !== 0) throw new Error(res.stderr || 'Switch failed');
-			ui.addNotification(null, E('p', _('Switched Iran Shunt default proxy to %s and reloaded PassWall 2.').format(node.remarks || node.id)), 'info');
+			var parsed = this._parseJson(res && res.stdout);
+			if (!res || res.code !== 0 || (parsed && parsed.ok === false))
+				throw new Error(this._extractError(res, parsed, _('Switch failed')));
+			this._toast(
+				_('Proxy Pinned'),
+				_('Proxy Pinned — PassWall 2 is applying the new route in the background.'),
+				'info',
+				5000
+			);
 			return this._fetchStatus();
 		}, this)).then(L.bind(function(data) {
 			this._busyAction = false;
 			this._syncView(data);
+			this._scheduleRefresh(2000);
 		}, this)).catch(L.bind(function(err) {
 			this._busyAction = false;
-			ui.addNotification(null, E('p', _('Failed to switch proxy: %s').format(err.message || err)), 'danger');
+			this._toast(_('Proxy Stability'), _('Failed to switch proxy: %s').format(err.message || err), 'danger', 5000);
 			this._syncView(this._state);
 		}, this));
 	},
@@ -336,15 +404,23 @@ return view.extend({
 		this._syncView(this._state);
 
 		fs.exec('/usr/bin/x28-pw2-bench', ['--apply-top', topN]).then(L.bind(function(res) {
-			if (res.code !== 0) throw new Error(res.stderr || 'Failover update failed');
-			ui.addNotification(null, E('p', _('Pinned #1 lowest-loss server as Sticky Primary (with %d standby failover backups — zero country-hopping).').format(Math.max(0, Number(topN) - 1))), 'info');
+			var parsed = this._parseJson(res && res.stdout);
+			if (!res || res.code !== 0 || (parsed && parsed.ok === false))
+				throw new Error(this._extractError(res, parsed, _('Failover update failed')));
+			this._toast(
+				_('Proxy Pinned'),
+				_('Proxy Pinned — PassWall 2 is applying the new route in the background.'),
+				'info',
+				5000
+			);
 			return this._fetchStatus();
 		}, this)).then(L.bind(function(data) {
 			this._busyAction = false;
 			this._syncView(data);
+			this._scheduleRefresh(2000);
 		}, this)).catch(L.bind(function(err) {
 			this._busyAction = false;
-			ui.addNotification(null, E('p', _('Failed to activate Auto Best Proxy: %s').format(err.message || err)), 'danger');
+			this._toast(_('Proxy Stability'), _('Failed to activate Auto Best Proxy: %s').format(err.message || err), 'danger', 5000);
 			this._syncView(this._state);
 		}, this));
 	},
@@ -360,21 +436,27 @@ return view.extend({
 		this._syncView(this._state);
 
 		fs.exec('/usr/bin/x28-pw2-bench', ['--set-auto', en, dur, mode, topN, grp]).then(L.bind(function(res) {
-			if (res.code !== 0) throw new Error(res.stderr || 'Save failed');
+			if (!res || res.code !== 0)
+				throw new Error(this._extractError(res, this._parseJson(res && res.stdout), _('Save failed')));
 			if (silent !== true) {
 				var grpLabel = (grp === '__all__') ? _('All Subscriptions') : (grp === '__manual__' ? _('Manual') : grp);
-				ui.addNotification(null, E('p', en === '1'
-					? _('Daily auto-benchmark enabled (%s · Top %s · %ss %s after 5:00 AM subscription update).').format(grpLabel, topN, dur, mode)
-					: _('Daily auto-benchmark disabled (manual mode).')
-				), 'info');
+				this._toast(
+					_('Auto-Benchmark Schedule'),
+					en === '1'
+						? _('Daily auto-benchmark enabled (%s · Top %s · %ss %s after 5:00 AM subscription update).').format(grpLabel, topN, dur, mode)
+						: _('Daily auto-benchmark disabled (manual mode).'),
+					'info',
+					5000
+				);
 			}
-			try { return JSON.parse(res.stdout || '{}'); } catch (e) { return this._fetchStatus(); }
+			var parsed = this._parseJson(res.stdout);
+			return parsed || this._fetchStatus();
 		}, this)).then(L.bind(function(data) {
 			this._busyAction = false;
 			this._syncView(data);
 		}, this)).catch(L.bind(function(err) {
 			this._busyAction = false;
-			ui.addNotification(null, E('p', _('Failed to save schedule: %s').format(err.message || err)), 'danger');
+			this._toast(_('Auto-Benchmark Schedule'), _('Failed to save schedule: %s').format(err.message || err), 'danger', 5000);
 			this._syncView(this._state);
 		}, this));
 	},

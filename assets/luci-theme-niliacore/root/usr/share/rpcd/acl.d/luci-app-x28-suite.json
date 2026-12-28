@@ -4,11 +4,13 @@
 		"read": {
 			"file": {
 				"/usr/bin/x28-quota": [ "exec" ],
+				"/usr/bin/x28-balance": [ "exec" ],
 				"/usr/bin/x28-rflog": [ "exec" ],
 				"/usr/bin/x28-tgbot": [ "exec" ],
 				"/usr/bin/x28-guestwifi": [ "exec" ],
 				"/usr/bin/x28-bootguard": [ "exec" ],
-				"/usr/bin/x28-ota": [ "exec" ]
+				"/usr/bin/x28-ota": [ "exec" ],
+				"/usr/bin/x28-wol-sched": [ "exec" ]
 			},
 			"ubus": {
 				"file": [ "exec" ]
