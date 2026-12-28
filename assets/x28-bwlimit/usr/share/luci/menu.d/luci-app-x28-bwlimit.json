@@ -1,7 +1,7 @@
 {
 	"admin/network/x28_bwlimit": {
 		"title": "Bandwidth Limits & QoS",
-		"order": 65,
+		"order": 40,
 		"action": {
 			"type": "view",
 			"path": "x28_bwlimit/main"

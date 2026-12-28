@@ -1,7 +1,7 @@
 {
 	"admin/status/x28_quota": {
 		"title": "SIM Quota & Traffic",
-		"order": 35,
+		"order": 5,
 		"action": {
 			"type": "view",
 			"path": "x28_suite/quota"
@@ -12,7 +12,7 @@
 	},
 	"admin/status/x28_rf": {
 		"title": "Signal & RF Advisor",
-		"order": 36,
+		"order": 6,
 		"action": {
 			"type": "view",
 			"path": "x28_suite/rf_advisor"
@@ -23,7 +23,7 @@
 	},
 	"admin/services/x28_tgbot": {
 		"title": "Telegram & Alerts",
-		"order": 63,
+		"order": 20,
 		"action": {
 			"type": "view",
 			"path": "x28_suite/telegram"
@@ -34,7 +34,7 @@
 	},
 	"admin/network/x28_guestwifi": {
 		"title": "Guest Wi-Fi",
-		"order": 25,
+		"order": 20,
 		"action": {
 			"type": "view",
 			"path": "x28_suite/guest_wifi"
@@ -45,7 +45,7 @@
 	},
 	"admin/system/x28_boot_ota": {
 		"title": "Boot & OTA",
-		"order": 65,
+		"order": 30,
 		"action": {
 			"type": "view",
 			"path": "x28_suite/boot_ota"
