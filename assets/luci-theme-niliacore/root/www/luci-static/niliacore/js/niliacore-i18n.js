@@ -2391,7 +2391,139 @@
 		'Magic packet sent': 'بسته بیدارباش (Magic Packet) ارسال شد',
 		'Invalid MAC address (expected AA:BB:CC:DD:EE:FF)': 'نشانی MAC نامعتبر است (قالب صحیح: AA:BB:CC:DD:EE:FF)',
 		'Please select at least one day': 'لطفاً حداقل یک روز را انتخاب کنید',
-		'Delete this wake schedule?': 'آیا این زمان‌بندی بیدارباش حذف شود؟'
+		'Delete this wake schedule?': 'آیا این زمان‌بندی بیدارباش حذف شود؟',
+
+		/* Watchcat (full & HTML-split text fragments) */
+		'Here you can set up several checks and actions to take in the event that a host becomes unreachable. Click the': 'در این بخش می‌توانید چند بررسی و اقدام خودکار برای زمانی که یک میزبان از دسترس خارج می‌شود تعریف کنید. برای افزودن بیش از یک قانون، روی دکمه',
+		'button at the bottom to set up more than one action.': 'در پایین صفحه کلیک کنید.',
+		'Ping Reboot: Reboot this device if a ping to a specified host fails for a specified duration of time.': 'راه‌اندازی مجدد با پینگ (Ping Reboot): اگر پینگ میزبان مشخص‌شده برای مدت معین ناموفق باشد، دستگاه راه‌اندازی مجدد می‌شود.',
+		'Periodic Reboot: Reboot this device after a specified interval of time.': 'راه‌اندازی مجدد دوره‌ای (Periodic Reboot): دستگاه پس از گذشت بازه زمانی معین به صورت خودکار راه‌اندازی مجدد می‌شود.',
+		'Restart Interface: Restart a network interface if a ping to a specified host fails for a specified duration of time.': 'راه‌اندازی مجدد رابط (Restart Interface): اگر پینگ میزبان مشخص‌شده برای مدت معین ناموفق باشد، رابط شبکه ریستارت می‌شود.',
+		'Run Script: Run a script if a ping to a specified host fails for a specified duration of time.': 'اجرای اسکریپت (Run Script): اگر پینگ میزبان مشخص‌شده برای مدت معین ناموفق باشد، اسکریپت تعیین‌شده اجرا می‌شود.',
+		'Script to run when the host has not responded for the specified duration of time. The script is passed the interface name as $1': 'اسکریپتی که در صورت پاسخ ندادن میزبان در مدت تعیین‌شده اجرا می‌شود. نام رابط شبکه به عنوان آرگومان $1 به اسکریپت ارسال می‌گردد.',
+		'IP address or hostname to ping.': 'نشانی IP یا نام میزبان برای ارسال پینگ.',
+		'In Periodic Reboot mode, it defines how often to reboot.': 'در حالت راه‌اندازی مجدد دوره‌ای، فاصله زمانی بین هر راه‌اندازی مجدد را تعیین می‌کند.',
+		'In Ping Reboot mode, it defines the longest period of time without a reply from the Host To Check before a reboot is engaged.': 'در حالت راه‌اندازی مجدد با پینگ، حداکثر زمان بدون پاسخ از میزبان پیش از راه‌اندازی مجدد دستگاه را تعیین می‌کند.',
+		'In Network Restart or Run Script mode, it defines the longest period of time without a reply from the Host to Check before the interface is restarted or the script is run.': 'در حالت ریستارت رابط یا اجرای اسکریپت، حداکثر زمان بدون پاسخ از میزبان پیش از ریستارت رابط یا اجرای اسکریپت را تعیین می‌کند.',
+		'How often to ping the host specified above.': 'فاصله زمانی بین هر بار ارسال پینگ به میزبان بالا.',
+		'The default unit is seconds, without a suffix, but you can use the suffix': 'واحد پیش‌فرض بدون پسوند بر حسب ثانیه است، اما می‌توانید از پسوندهای',
+		'for minutes,': 'برای دقیقه،',
+		'for hours or': 'برای ساعت و',
+		'for days.': 'برای روز استفاده کنید.',
+		'Examples:': 'مثال‌ها:',
+		'10 seconds would be:': '۱۰ ثانیه به صورت:',
+		'5 minutes would be:': '۵ دقیقه به صورت:',
+		'1 hour would be:': '۱ ساعت به صورت:',
+		'1 week would be:': '۱ هفته به صورت:',
+		'Applies to Ping Reboot and Periodic Reboot modes': 'قابل اعمال در حالت‌های راه‌اندازی مجدد با پینگ و راه‌اندازی مجدد دوره‌ای',
+		'When rebooting the router, the service will trigger a soft reboot. Entering a non-zero value here will trigger a delayed hard reboot if the soft reboot were to fail. Enter the number of seconds to wait for the soft reboot to fail or use 0 to disable the forced reboot delay.': 'هنگام راه‌اندازی مجدد روتر، ابتدا ریستارت نرم انجام می‌شود. وارد کردن مقدار غیرصفر در اینجا باعث می‌شود در صورت ناموفق بودن ریستارت نرم، پس از این تاخیر ریستارت سخت انجام شود. برای غیرفعال‌سازی عدد ۰ وارد کنید.',
+		'Interface to monitor and/or restart.': 'رابط شبکه جهت پایش یا راه‌اندازی مجدد.',
+		'Applies to Ping Reboot, Restart Interface, and Run Script modes': 'قابل اعمال در حالت‌های راه‌اندازی مجدد با پینگ، ریستارت رابط و اجرای اسکریپت',
+		'Specify the interface to monitor and react if a ping over it fails.': 'رابطی که باید پایش شود و در صورت خطای پینگ روی آن واکنش نشان داده شود را انتخاب کنید.',
+		'Interface to monitor and/or restart. <i>Applies to Ping Reboot, Restart Interface, and Run Script modes</i> <br /> Specify the interface to monitor and react if a ping over it fails.': 'رابط شبکه جهت پایش یا راه‌اندازی مجدد. <i>قابل اعمال در حالت‌های پینگ، ریستارت رابط و اجرای اسکریپت</i> <br /> رابطی که در صورت خطای پینگ واکنش نشان داده می‌شود را انتخاب کنید.',
+		'If using ModemManager, then before restarting the interface, set the modem to be allowed to use any band.': 'در صورت استفاده از ModemManager، پیش از ریستارت رابط، اجازه استفاده از تمام باندها را به مودم می‌دهد.',
+
+		/* AdBlock-Fast (status, overview, errors, warnings & HTML-split fragments) */
+		'AdBlock-Fast - Status': 'مسدودساز تبلیغات — وضعیت',
+		'Service Status': 'وضعیت سرویس',
+		'Service Control': 'کنترل سرویس',
+		'Service Warnings': 'هشدارهای سرویس',
+		'Service Errors': 'خطاهای سرویس',
+		'Redownload': 'دانلود مجدد',
+		'Pause': 'توقف موقت',
+		'README': 'راهنما (README)',
+		'more information': 'اطلاعات بیشتر',
+		'System LED Configuration': 'تنظیمات چراغ‌های LED سیستم',
+		'DNS resolution option, see the': 'گزینه روش مسدودسازی DNS؛',
+		'URL to the external dnsmasq config file, see the': 'نشانی فایل پیکربندی خارجی dnsmasq؛',
+		'for details.': 'را برای جزئیات ببینید.',
+		'Please note that': 'توجه داشته باشید که',
+		'is not supported on this system.': 'روی این سیستم پشتیبانی نمی‌شود.',
+		'You can limit the AdBlocking to the specific dnsmasq instance(s) (': 'می‌توانید مسدودسازی تبلیغات را به نمونه‌های خاصی از dnsmasq محدود کنید (',
+		'You can limit the AdBlocking to the specific SmartDNS instance(s) (': 'می‌توانید مسدودسازی تبلیغات را به نمونه‌های خاصی از SmartDNS محدود کنید (',
+		'Pick the LED not already used in': 'چراغ LED انتخاب کنید که قبلاً استفاده نشده باشد در',
+		'DNS resolution option, see the %sREADME%s for details.': 'گزینه روش مسدودسازی DNS؛ برای جزئیات بیشتر %sراهنما (README)%s را ببینید.',
+		'Please note that %s is not supported on this system.': 'توجه داشته باشید که %s روی این سیستم پشتیبانی نمی‌شود.',
+		'dnsmasq additional hosts': 'فایل میزبان‌های اضافی dnsmasq',
+		'dnsmasq config': 'فایل پیکربندی dnsmasq',
+		'dnsmasq ipset': 'مجموعه ipset در dnsmasq',
+		'dnsmasq nft set': 'مجموعه nft set در dnsmasq',
+		'dnsmasq servers file': 'فایل سرورهای dnsmasq',
+		'smartdns domain set': 'مجموعه دامنه‌های SmartDNS',
+		'smartdns ipset': 'مجموعه ipset در SmartDNS',
+		'smartdns nft set': 'مجموعه nft set در SmartDNS',
+		'unbound adblock list': 'فهرست مسدودسازی Unbound',
+		'URL to the external dnsmasq config file, see the %sREADME%s for details.': 'نشانی فایل پیکربندی خارجی dnsmasq؛ برای جزئیات %sراهنما (README)%s را ببینید.',
+		'You can limit the AdBlocking to the specific dnsmasq instance(s) (%smore information%s).': 'می‌توانید مسدودسازی تبلیغات را به نمونه‌های مشخصی از dnsmasq محدود کنید (%sاطلاعات بیشتر%s).',
+		'You can limit the AdBlocking to the specific SmartDNS instance(s) (%smore information%s).': 'می‌توانید مسدودسازی تبلیغات را به نمونه‌های مشخصی از SmartDNS محدود کنید (%sاطلاعات بیشتر%s).',
+		'Pick the LED not already used in %sSystem LED Configuration%s.': 'چراغ LED انتخاب کنید که قبلاً در %sتنظیمات چراغ‌های LED سیستم%s استفاده نشده باشد.',
+		'If curl is installed and detected, it would not download files bigger than this.': 'در صورت نصب بودن curl، فایل‌های بزرگ‌تر از این مقدار دانلود نخواهند شد.',
+		'If curl is installed and detected, it would retry download this many times on timeout/fail.': 'در صورت نصب بودن curl، هنگام خطا یا وقفه به این تعداد بار دانلود را تکرار می‌کند.',
+		'Launch all lists downloads and processing simultaneously, reducing service start time.': 'دانلود و پردازش هم‌زمان تمام فهرست‌ها برای کاهش زمان راه‌اندازی سرویس.',
+		'Attempt to create a compressed cache of block-list in the persistent memory.': 'تلاش برای ساخت کش فشرده از فهرست مسدودسازی در حافظه دائمی.',
+		'Directory for compressed cache file of block-list in the persistent memory.': 'پوشه ذخیره فایل کش فشرده فهرست مسدودسازی در حافظه دائمی.',
+		'Enables debug output to /tmp/adblock-fast.log.': 'فعال‌سازی خروجی اشکال‌زدایی در فایل /tmp/adblock-fast.log.',
+		'Size: %s': 'حجم: %s',
+		'Service action failed: %s': 'عملیات سرویس ناموفق بود: %s',
+		'%s is not installed or not found': '%s نصب نشده یا یافت نشد',
+		'Failed to start': 'راه‌اندازی ناموفق بود',
+		'Version %s': 'نسخه %s',
+		'Blocking %s domains (with %s).': 'مسدودسازی %s دامنه (با %s).',
+		'Compressed cache file created.': 'فایل کش فشرده ایجاد شده است.',
+		'Force DNS ports:': 'پورت‌های DNS اجباری:',
+		'Cache file found.': 'فایل کش یافت شد.',
+		'Compressed cache file found.': 'فایل کش فشرده یافت شد.',
+		'Not installed or not found': 'نصب نشده یا یافت نشد',
+		'Use of external dnsmasq config file detected, please set \'%s\' option to \'%s\'': 'استفاده از فایل پیکربندی خارجی dnsmasq شناسایی شد؛ لطفاً گزینه «%s» را روی «%s» تنظیم کنید',
+		'Missing recommended package: \'%s\'': 'بسته پیشنهادی نصب نیست: «%s»',
+		'The WebUI application (luci-app-adblock-fast) is outdated, please update it': 'رابط کاربری وب (luci-app-adblock-fast) قدیمی است؛ لطفاً آن را بروزرسانی کنید',
+		'The principal package (adblock-fast) is outdated, please update it': 'بسته اصلی (adblock-fast) قدیمی است؛ لطفاً آن را بروزرسانی کنید',
+		'Invalid compressed cache directory \'%s\'': 'پوشه کش فشرده نامعتبر است: «%s»',
+		'Can\'t detect free RAM': 'تشخیص میزان رم آزاد ممکن نشد',
+		'Unknown warning': 'هشدار ناشناخته',
+		'Config (%s) validation failure!': 'خطا در اعتبارسنجی پیکربندی (%s)!',
+		'%s is currently disabled': '%s در حال حاضر غیرفعال است',
+		'The dnsmasq ipset support is enabled, but dnsmasq is either not installed or installed dnsmasq does not support ipset': 'پشتیبانی ipset در dnsmasq فعال است اما dnsmasq نصب نیست یا از ipset پشتیبانی نمی‌کند',
+		'The dnsmasq ipset support is enabled, but ipset is either not installed or installed ipset does not support \'%s\' type': 'پشتیبانی ipset فعال است اما ipset نصب نیست یا از نوع «%s» پشتیبانی نمی‌کند',
+		'The dnsmasq nft set support is enabled, but dnsmasq is either not installed or installed dnsmasq does not support nft set': 'پشتیبانی nft set در dnsmasq فعال است اما dnsmasq نصب نیست یا از nft set پشتیبانی نمی‌کند',
+		'The dnsmasq nft sets support is enabled, but nft is not installed': 'پشتیبانی nft set در dnsmasq فعال است اما nft نصب نیست',
+		'The %s failed to discover WAN gateway': 'سرویس %s در شناسایی دروازه WAN ناموفق بود',
+		'Failed to create directory for %s file': 'ایجاد پوشه برای فایل %s ناموفق بود',
+		'Failed to create \'%s\' file': 'ایجاد فایل «%s» ناموفق بود',
+		'Failed to restart/reload DNS resolver': 'بارگذاری مجدد سرویس DNS ناموفق بود',
+		'Failed to access shared memory': 'دسترسی به حافظه اشتراکی ناموفق بود',
+		'Failed to sort data file': 'مرتب‌سازی فایل داده ناموفق بود',
+		'Failed to optimize data file': 'بهینه‌سازی فایل داده ناموفق بود',
+		'Failed to process allow-list': 'پردازش فهرست مجاز ناموفق بود',
+		'Failed to format data file': 'قالب‌بندی فایل داده ناموفق بود',
+		'Failed to move temporary data file to \'%s\'': 'انتقال فایل موقت به «%s» ناموفق بود',
+		'Failed to create compressed cache': 'ایجاد کش فشرده ناموفق بود',
+		'Failed to remove temporary files': 'حذف فایل‌های موقت ناموفق بود',
+		'Failed to unpack compressed cache': 'استخراج کش فشرده ناموفق بود',
+		'Failed to move \'%s\' to \'%s\'': 'انتقال «%s» به «%s» ناموفق بود',
+		'Failed to create block-list or restart DNS resolver': 'ساخت فهرست مسدودسازی یا ریستارت DNS ناموفق بود',
+		'Failed to stop %s': 'توقف %s ناموفق بود',
+		'Failed to reload/restart DNS resolver': 'بارگذاری مجدد سرویس DNS ناموفق بود',
+		'Failed to download Config Update file': 'دانلود فایل بروزرسانی پیکربندی ناموفق بود',
+		'Failed to download %s': 'دانلود %s ناموفق بود',
+		'Failed to parse Config Update file': 'تجزیه فایل بروزرسانی پیکربندی ناموفق بود',
+		'Failed to parse %s': 'تجزیه %s ناموفق بود',
+		'No HTTPS/SSL support on device': 'پشتیبانی HTTPS/SSL روی دستگاه وجود ندارد',
+		'Failed to create output/cache/gzip file directory': 'ایجاد پوشه خروجی یا کش ناموفق بود',
+		'Failed to detect format %s': 'تشخیص قالب %s ناموفق بود',
+		'No blocked list URLs nor blocked-domains enabled': 'هیچ نشانی فهرست مسدودسازی یا دامنه مسدودی فعال نشده است',
+		'Free ram (%s) is not enough to process all enabled block-lists': 'حافظه رم آزاد (%s) برای پردازش تمام فهرست‌های فعال کافی نیست',
+		'failed to create backup file %s': 'ایجاد فایل پشتیبان %s ناموفق بود',
+		'failed to delete data file %s': 'حذف فایل داده %s ناموفق بود',
+		'failed to restore backup file %s': 'بازیابی فایل پشتیبان %s ناموفق بود',
+		'failed to create final block-list %s': 'ایجاد فهرست نهایی مسدودسازی %s ناموفق بود',
+		'Errors encountered, please check the %sREADME%s': 'خطاهایی رخ داده است؛ لطفاً %sراهنما (README)%s را بررسی کنید',
+		'Starting %s service': 'در حال راه‌اندازی سرویس %s',
+		'Force redownloading %s block lists': 'در حال دانلود مجدد فهرست‌های %s',
+		'Pausing %s': 'در حال توقف موقت %s',
+		'Stopping %s service': 'در حال توقف سرویس %s',
+		'Enabling %s service': 'در حال فعال‌سازی سرویس %s',
+		'Disabling %s service': 'در حال غیرفعال‌سازی سرویس %s'
 	};
 
 	var FA_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
@@ -2762,7 +2894,29 @@
 		{ re: /^Socks Config \[(\d+)\s*Port\]$/, fn: function (_, p) { return 'تنظیمات Socks [پورت ' + toFaDigits(p) + ']'; } },
 		{ re: /^HTTP Listen Port 0 is not use$/, fn: function () { return 'پورت شنود HTTP (۰ = غیرفعال)'; } },
 		{ re: /^Haproxy Port Bind Local$/, fn: function () { return 'محدودیت محلی پورت HAProxy'; } },
-		{ re: /^yes \((\d+)\)$/, fn: function (_, pid) { return 'بله (' + toFaDigits(pid) + ')'; } }
+		{ re: /^yes \((\d+)\)$/, fn: function (_, pid) { return 'بله (' + toFaDigits(pid) + ')'; } },
+
+		/* AdBlock-Fast formatted status lines */
+		{
+			re: /^Version\s+([^\s]+)\s*[-—]\s*(Active|Stopped|Paused|Starting|Failed|Error|فعال|متوقف|متوقف‌شده)\.?$/i,
+			fn: function (_, ver, st) {
+				var map = { active: 'فعال', stopped: 'متوقف', paused: 'متوقف موقت', starting: 'در حال شروع', failed: 'ناموفق', error: 'خطا' };
+				var stFa = map[st.toLowerCase()] || st;
+				return 'نسخه ' + ver + ' — ' + stFa + '.';
+			}
+		},
+		{
+			re: /^Version\s+([^\s]+)\.?$/i,
+			fn: function (_, ver) { return 'نسخه ' + ver; }
+		},
+		{
+			re: /^Blocking\s+([\d,]+)\s+domains\s*\(with\s+([^)]+)\)\.?$/i,
+			fn: function (_, count, dns) { return 'مسدودسازی ' + toFaDigits(count) + ' دامنه (با ' + dns + ').'; }
+		},
+		{
+			re: /^Force DNS ports:\s*(.+?)\.?$/i,
+			fn: function (_, ports) { return 'پورت‌های DNS اجباری: ' + toFaDigits(ports) + '.'; }
+		}
 	];
 
 	/* Strictly skip technical / identifier strings (IPs, MACs, URLs, RF dBm/MHz, versions, bare numbers) */
@@ -2832,6 +2986,7 @@
 	}
 
 	var ISO_DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}(?:[T\s]+\d{2}:\d{2}(?::\d{2})?)?(?:\s*(?:UTC|GMT))?$/;
+	var LTR_INPUT_VAL_RE = /^(?:\/[\w./~:@+-]*|https?:\/\/\S+|(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?|(?:[0-9a-f]{2}:){5}[0-9a-f]{2})$/i;
 	var FA_LETTER_RE = /[\u0600-\u06FF]/;
 
 	function patchReadonlyDateInput(el) {
@@ -2903,6 +3058,12 @@
 					if (btnVal) {
 						var btnNext = translateRaw(btnVal);
 						if (btnNext !== btnVal) el.value = btnNext;
+					}
+				} else if (currentLang === 'fa' && (!itype || itype === 'text' || itype === 'url' || itype === 'search') && !el.hasAttribute('dir')) {
+					var rawInVal = (el.value || el.getAttribute('value') || '').trim();
+					if (rawInVal && LTR_INPUT_VAL_RE.test(rawInVal)) {
+						el.setAttribute('dir', 'ltr');
+						el.style.textAlign = 'right';
 					}
 				}
 			}

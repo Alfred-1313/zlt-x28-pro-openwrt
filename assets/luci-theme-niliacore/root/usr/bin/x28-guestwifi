@@ -131,6 +131,15 @@ cmd_apply() {
 	uci -q set firewall.rule_guest_dns.proto='tcp udp'
 	uci -q set firewall.rule_guest_dns.dest_port='53'
 	uci -q set firewall.rule_guest_dns.target='ACCEPT'
+
+	# Allow PassWall 2 TPROXY-diverted internet traffic into INPUT while still
+	# rejecting all direct connections to the router's own IPs (! --dst-type LOCAL).
+	uci -q set firewall.rule_guest_tproxy=rule
+	uci -q set firewall.rule_guest_tproxy.name='Allow-Guest-TPROXY'
+	uci -q set firewall.rule_guest_tproxy.src='guest'
+	uci -q set firewall.rule_guest_tproxy.proto='tcp udp'
+	uci -q set firewall.rule_guest_tproxy.extra='-m mark --mark 0x50535732 -m addrtype ! --dst-type LOCAL'
+	uci -q set firewall.rule_guest_tproxy.target='ACCEPT'
 	uci -q commit firewall
 
 	# 4. Secondary Wi-Fi AP interfaces (client-isolated)

@@ -22,7 +22,7 @@ load_cfg() {
 	ALERT_TEMP=$(uci -q get x28_tgbot.main.alert_temp || echo 1)
 	ALERT_CLIENT=$(uci -q get x28_tgbot.main.alert_new_client || echo 1)
 	TEMP_TH=$(uci -q get x28_tgbot.main.temp_threshold || echo 82)
-	HOST=$(uci -q get system.@system[0].hostname || hostname)
+	HOST=$(uci -q get system.@system[0].hostname 2>/dev/null || cat /proc/sys/kernel/hostname 2>/dev/null || echo "X28")
 }
 
 get_wan_dev() {
@@ -49,7 +49,7 @@ tg_send() {
 build_status_text() {
 	local up mem wdev wan_ip pw2_st temp_c
 	up=$(uptime | sed 's/.*up *//; s/, *load.*//')
-	mem=$(free -m | awk '/Mem:/{printf "%d/%d MB free", $7, $2}')
+	mem=$(free | awk '/Mem:/{printf "%d/%d MB free", int($7/1024), int($2/1024)}')
 	wdev=$(get_wan_dev)
 	wan_ip=$([ -n "$wdev" ] && ip -4 addr show dev "$wdev" 2>/dev/null | awk '/inet /{print $2; exit}')
 	pw2_st="Stopped"
@@ -114,10 +114,16 @@ local out = { "Latest SIM SMS:" }
 local n = math.min(5, #list)
 for i = 1, n do
 	local m = list[i]
-	local from = m.from or m.sender or m.number or "?"
-	local ts = m.date or m.time or ""
-	local body = tostring(m.text or m.body or m.message or ""):sub(1, 220)
-	out[#out + 1] = string.format("[%s] %s\n%s", ts, from, body)
+	local from = m.number or m.from or m.sender or "?"
+	local ts = ""
+	if type(m.time) == "number" and m.time > 0 then
+		ts = os.date("%Y-%m-%d %H:%M", m.time)
+	else
+		ts = tostring(m.date or m.time or "")
+	end
+	local tag = (m.dir == "out") and "OUT" or "IN"
+	local body = tostring(m.text or m.body or m.message or ""):sub(1, 240)
+	out[#out + 1] = string.format("[%s %s] %s\n%s", tag, ts, from, body)
 end
 print(table.concat(out, "\n\n"))
 ' 2>/dev/null
@@ -228,12 +234,15 @@ if f then
 end
 local w = io.open(sf .. ".tmp", "w")
 for _, m in ipairs(list) do
-	local id = tostring(m.id or ((m.date or "") .. ":" .. (m.from or "")))
-	if w then w:write(id, "\n") end
-	if not first_run and not seen[id] then
-		local from = tostring(m.from or m.sender or "?")
-		local body = tostring(m.text or m.body or ""):gsub("[\r\n]+", " "):sub(1, 300)
-		print(from .. "\t" .. body)
+	if m.dir ~= "out" then
+		local id = (type(m.ids) == "table" and #m.ids > 0) and table.concat(m.ids, ",")
+			or tostring(m.id or ((m.time or m.date or "") .. ":" .. (m.number or m.from or "")))
+		if w then w:write(id, "\n") end
+		if not first_run and not seen[id] then
+			local from = tostring(m.number or m.from or m.sender or "?")
+			local body = tostring(m.text or m.body or ""):gsub("[\r\n]+", " "):sub(1, 300)
+			print(from .. "\t" .. body)
+		end
 	end
 end
 if w then w:close(); os.rename(sf .. ".tmp", sf) end
