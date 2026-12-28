@@ -4103,7 +4103,64 @@
 		'Load balancing node list,': 'فهرست سرورهای توزیع بار،',
 		'Protocol parameter. Enable length block encryption.': 'پارامتر پروتکل. فعال‌سازی رمزنگاری بلوک طول.',
 		'Protocol parameter. Will waste traffic randomly if enabled.': 'پارامتر پروتکل. در صورت فعال بودن به‌طور تصادفی ترافیک اضافه مصرف می‌کند.',
-		'Recommended value: Sec-WebSocket-Protocol': 'مقدار پیشنهادی: Sec-WebSocket-Protocol'
+		'Recommended value: Sec-WebSocket-Protocol': 'مقدار پیشنهادی: Sec-WebSocket-Protocol',
+		/* Live Chrome 52-page crawl sweep */
+		'Clear IPSET': 'پاک کردن IPSET',
+		'Down': 'پایین',
+		'Up': 'بالا',
+		'Perform the matching direct domain name rules into IP to IPSet/NFTSet, and then connect directly (not entering the core). Maybe conflict with some special circumstances.': 'قوانین دامنه‌های مستقیم منطبق‌شده را به IP در IPSet/NFTSet تبدیل کرده و مستقیماً متصل می‌شود (بدون ورود به هسته). ممکن است در برخی شرایط خاص تداخل ایجاد کند.',
+		'Note: Increases resource usage. Maybe conflict with some special circumstances.': 'توجه: مصرف منابع سیستم را افزایش می‌دهد. ممکن است در برخی شرایط خاص تداخل ایجاد کند.',
+		'Discard upstream responses containing': 'رد پاسخ‌های بالادستی حاوی نشانی‌های',
+		'addresses.': 'را نادیده بگیر.',
+		'Discard also upstream responses containing': 'پاسخ‌های بالادستی حاوی نشانی‌های زیر را نیز رد کن:',
+		', Link-Local and private IPv4-Mapped': '، لینک-محلی (Link-Local) و IPv4 نگاشت‌شده خصوصی',
+		'Exempt': 'معاف کردن',
+		'from rebinding checks, e.g. for': 'از بررسی‌های Rebinding، برای مثال جهت سرویس‌های',
+		'services.': '.',
+		'List of domains to allow': 'فهرست دامنه‌های مجاز برای دریافت پاسخ‌های',
+		'responses for.': '.',
+		'Reject reverse lookups to': 'رد جستجوی معکوس DNS برای بازه‌های IP',
+		'IP ranges (': '(',
+		') not in': ') که در فهرست نیستند:',
+		'Limit response records (from': 'محدودسازی رکوردهای پاسخ (از',
+		') to those that fall within the subnet of the querying interface.': ') به مواردی که در زیرشبکه رابط درخواست‌کننده قرار دارند.',
+		'IPs to override with': 'نشانی‌های IP برای جایگزینی با',
+		'Transform replies which contain the specified addresses or subnets into': 'تبدیل پاسخ‌های حاوی نشانی‌ها یا زیرشبکه‌های مشخص‌شده به پاسخ‌های',
+		'responses.': '.',
+		'matches any domain (and returns': 'با هر دامنه‌ای مطابقت دارد (و بازمی‌گرداند:',
+		'addresses (': 'نشانی‌های (',
+		') for': ') برای',
+		'and its subdomains.': 'و زیردامنه‌های آن.',
+		'Names not in': 'نام‌هایی که در',
+		'are answered': 'نیستند، پاسخ داده می‌شوند با',
+		'The network ports on this device can be combined to several': 'پورت‌های شبکه این دستگاه می‌توانند در چند',
+		's in which computers can communicate directly with each other.': 'ترکیب شوند تا رایانه‌ها مستقیماً با یکدیگر ارتباط برقرار کنند.',
+		's are often used to separate different network segments. Often there is by default one Uplink port for a connection to the next greater network like the internet and other ports for a local network.': 'معمولاً برای جداسازی بخش‌های مختلف شبکه استفاده می‌شوند. به طور پیش‌فرض یک پورت Uplink برای اتصال به شبکه بالادستی (مانند اینترنت) و سایر پورت‌ها برای شبکه محلی در نظر گرفته می‌شوند.',
+		'Template based configuration': 'پیکربندی بر اساس قالب',
+		'Select template ...': 'انتخاب قالب…',
+		'Client configuration for an ethernet bridge VPN': 'پیکربندی کلاینت برای VPN پل اترنت (Bridge)',
+		'Client configuration for a routed multi-client VPN': 'پیکربندی کلاینت برای VPN مسیریابی‌شده چندکلاینته',
+		'Simple client configuration for a routed point-to-point VPN': 'پیکربندی ساده کلاینت برای VPN نقطه‌به‌نقطه',
+		'Server configuration for an ethernet bridge VPN': 'پیکربندی سرور برای VPN پل اترنت (Bridge)',
+		'Server configuration for a routed multi-client VPN': 'پیکربندی سرور برای VPN مسیریابی‌شده چندکلاینته',
+		'Simple server configuration for a routed point-to-point VPN': 'پیکربندی ساده سرور برای VPN نقطه‌به‌نقطه',
+		'OVPN configuration file upload': 'بارگذاری فایل پیکربندی OVPN',
+		'System Load': 'بار سیستم',
+		'CPU monitoring is enabled': 'پایش پردازنده فعال است',
+		'Load monitoring enabled': 'پایش بار سیستم فعال است',
+		'Memory monitoring enabled': 'پایش حافظه رم فعال است',
+		'Monitoring all interfaces': 'پایش همه رابط‌ها',
+		"BusyBox's nslookup and hostip do not support to specify to use TCP instead of default UDP when requesting DNS server!": 'ابزارهای nslookup و hostip در BusyBox از ارسال درخواست DNS از طریق TCP (به‌جای UDP پیش‌فرض) پشتیبانی نمی‌کنند!',
+		'NO_LIST': 'بدون فهرست',
+		'Allow high ports': 'اجازه به پورت‌های بالا',
+		'Default deny': 'رد پیش‌فرض',
+		'allow': 'مجاز',
+		'deny': 'مسدود',
+		'Applies to Ping Reboot and Restart Interface modes': 'قابل اعمال در حالت‌های راه‌اندازی مجدد با پینگ و ریستارت رابط',
+		'If using ModemManager, you can have Watchcat restart your ModemManger interface by specifying its name.': 'در صورت استفاده از ModemManager، می‌توانید با وارد کردن نام رابط آن، ریستارت خودکار آن را به نگهبان اتصال بسپارید.',
+		'Custom input rule chain': 'زنجیره سفارشی قوانین ورودی',
+		'Custom forwarding rule chain': 'زنجیره سفارشی قوانین هدایت',
+		'Custom output rule chain': 'زنجیره سفارشی قوانین خروجی',
 	};
 
 	var FA_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
@@ -4188,6 +4245,26 @@
 
 	/* Dynamic parameterized patterns (Jalali dates, Persian units, thermal/memory bars, uptime) */
 	var FA_PATTERNS = [
+		{
+			re: /^Switch "([^"]+)" \(([^)]+)\)$/,
+			fn: function (_, name, model) { return 'سوئیچ «' + name + '» (' + model + ')'; }
+		},
+		{
+			re: /^VLANs on "([^"]+)" \(([^)]+)\)$/,
+			fn: function (_, name, model) { return 'VLANهای روی «' + name + '» (' + model + ')'; }
+		},
+		{
+			re: /^Monitoring (\d+) interfaces$/,
+			fn: function (_, n) { return 'پایش ' + toFaDigits(n) + ' رابط'; }
+		},
+		{
+			re: /^Monitoring (\d+) hosts$/,
+			fn: function (_, n) { return 'پایش ' + toFaDigits(n) + ' میزبان'; }
+		},
+		{
+			re: /^Writing \*\.rrd files to (.+)$/,
+			fn: function (_, dir) { return 'ذخیره فایل‌های *.rrd در ' + dir; }
+		},
 		{
 			re: /^(\d+)\s+neighboring access points detected$/i,
 			fn: function (_, n) { return 'تعداد ' + toFaDigits(n) + ' اکسس‌پوینت همسایه شناسایی شد'; }
@@ -4565,6 +4642,26 @@
 					hit = FA_PATTERNS[i].fn.apply(null, m);
 					break;
 				}
+			}
+		}
+		if (!hit && /[.!?]\s+/.test(trimmed)) {
+			var parts = trimmed.replace(/\s+/g, ' ').match(/[^.!?]+[.!?]+|[^.!?]+$/g);
+			if (parts && parts.length > 1) {
+				var outParts = [];
+				var matchedCount = 0;
+				for (var pi = 0; pi < parts.length; pi++) {
+					var seg = parts[pi].trim();
+					var segHit = FA_DICT[seg];
+					if (!segHit) {
+						for (var pj = 0; pj < FA_PATTERNS.length; pj++) {
+							var pm = seg.match(FA_PATTERNS[pj].re);
+							if (pm) { segHit = FA_PATTERNS[pj].fn.apply(null, pm); break; }
+						}
+					}
+					if (segHit) { matchedCount++; outParts.push(segHit); }
+					else { outParts.push(seg); }
+				}
+				if (matchedCount > 0) hit = outParts.join(' ');
 			}
 		}
 		if (!hit) {
