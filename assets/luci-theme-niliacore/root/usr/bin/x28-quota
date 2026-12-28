@@ -79,8 +79,8 @@ local enabled = (uci:get("x28_quota", "main", "enabled") or "0") == "1"
 if action == "sample" and not enabled then
 	os.exit(0)
 end
-local cap_gb = tonumber(uci:get("x28_quota", "main", "cap_gb") or "100") or 100
-if cap_gb < 1 then cap_gb = 1 end
+local cap_gb = tonumber(uci:get("x28_quota", "main", "cap_gb") or "0") or 0
+if cap_gb < 0 then cap_gb = 0 end
 local reset_day = tonumber(uci:get("x28_quota", "main", "reset_day") or "1") or 1
 if reset_day < 1 then reset_day = 1 elseif reset_day > 28 then reset_day = 28 end
 local warn_pct = tonumber(uci:get("x28_quota", "main", "warn_pct") or "80") or 80
@@ -237,11 +237,13 @@ local cap_bytes = cap_gb * 1073741824
 local used_gb = math.floor((total_bytes / 1073741824) * 100 + 0.5) / 100
 local rx_gb = math.floor(((st.rx_total or 0) / 1073741824) * 100 + 0.5) / 100
 local tx_gb = math.floor(((st.tx_total or 0) / 1073741824) * 100 + 0.5) / 100
-local pct = math.floor(((total_bytes * 1000) / cap_bytes) + 0.5) / 10
+local pct = (cap_bytes > 0) and (math.floor(((total_bytes * 1000) / cap_bytes) + 0.5) / 10) or 0
 local daily_avg_gb = math.floor(((used_gb / days_elapsed) * 100) + 0.5) / 100
-local proj_days = (daily_avg_gb > 0.01) and math.floor(math.max(0, cap_gb - used_gb) / daily_avg_gb) or 999
+local proj_days = (cap_gb > 0 and daily_avg_gb > 0.01) and math.floor(math.max(0, cap_gb - used_gb) / daily_avg_gb) or 999
 local level = "ok"
-if pct >= crit_pct then level = "crit" elseif pct >= warn_pct then level = "warn" end
+if cap_gb > 0 then
+	if pct >= crit_pct then level = "crit" elseif pct >= warn_pct then level = "warn" end
+end
 
 print(jsonc.stringify({
 	enabled = enabled,
@@ -283,14 +285,13 @@ case "${1:-status}" in
 		with_lock run_lua_quota reset
 		;;
 	--save)
-		en="${2:-1}"; cap="${3:-100}"; rday="${4:-1}"; wp="${5:-80}"; cp="${6:-95}"; ov="${7:-1}"
-		case "$en" in 0|1) ;; *) en=1 ;; esac
-		case "$ov" in 0|1) ;; *) ov=1 ;; esac
-		echo "$cap" | grep -Eq '^[0-9]+$' || cap=100
+		en="${2:-0}"; cap="${3:-0}"; rday="${4:-1}"; wp="${5:-80}"; cp="${6:-95}"; ov="${7:-0}"
+		case "$en" in 0|1) ;; *) en=0 ;; esac
+		case "$ov" in 0|1) ;; *) ov=0 ;; esac
+		echo "$cap" | grep -Eq '^[0-9]+$' || cap=0
 		echo "$rday" | grep -Eq '^[0-9]+$' || rday=1
 		echo "$wp" | grep -Eq '^[0-9]+$' || wp=80
 		echo "$cp" | grep -Eq '^[0-9]+$' || cp=95
-		[ "$cap" -lt 1 ] && cap=1
 		[ "$rday" -lt 1 ] && rday=1
 		[ "$rday" -gt 28 ] && rday=28
 		uci -q set x28_quota.main=settings

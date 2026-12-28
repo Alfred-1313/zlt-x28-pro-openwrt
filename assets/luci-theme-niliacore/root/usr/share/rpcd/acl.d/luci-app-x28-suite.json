@@ -10,7 +10,8 @@
 				"/usr/bin/x28-guestwifi": [ "exec" ],
 				"/usr/bin/x28-bootguard": [ "exec" ],
 				"/usr/bin/x28-ota": [ "exec" ],
-				"/usr/bin/x28-wol-sched": [ "exec" ]
+				"/usr/bin/x28-wol-sched": [ "exec" ],
+				"/usr/bin/x28-safemode": [ "exec" ]
 			},
 			"ubus": {
 				"file": [ "exec" ]

@@ -23,11 +23,12 @@ All notable changes to **NiliaCore X28 Pro Suite** for **ZLT X28** & **ZLT X28 P
 ### 5G/LTE Cellular, Networking & QoS
 - **Multi-Entry EARFCN/PCI Cell Lock & Band Lock**: Custom `x28_mipc` modem protocol with multi-row EARFCN + PCI locking, LTE/5G band locking, and live PLMN scanning.
 - **Signal & RF Advisor** (`Status → Signal & RF Advisor`): Real-time 5G/LTE RSRP/RSRQ/SINR history charts and band/PCI optimization hints.
-- **SIM Quota & Top Talkers** (`Status → SIM Quota & Traffic`): Monthly cellular data quota tracking with per-device traffic breakdown and Overview dashboard widget.
-- **Carrier Balance Check (SMS & USSD)** (`Status → SIM Quota & Traffic`): Auto-detects 5G/LTE carrier (`Irancell`, `MCI`, `Rightel`, `Shatel`), supports zero-cost Inbox SMS balance parsing, 1-click SMS balance inquiry (`MCI 8080`, custom shortcodes), and live USSD console.
+- **SIM Quota & Top Talkers** (`Status → SIM Quota & Traffic`): Monthly cellular data quota tracking (disabled by default, `0 = Unlimited` cap) with per-device traffic breakdown and optional Overview dashboard widget.
+- **Carrier Balance Check (SMS & USSD)** (`Status → SIM Quota & Traffic`): Auto-detects 5G/LTE carrier (`Irancell`, `MCI`, `Rightel`, `Shatel`, `Zitel`, `MobinNet`, `HiWEB`), supports zero-cost Inbox SMS balance parsing, 1-click SMS balance inquiry (`MCI 8080`, custom shortcodes), and live USSD console.
 - **Guest Wi-Fi & Bandwidth Limits**: One-click isolated Guest Wi-Fi (`192.168.79.0/24`, LAN/LuCI/SSH blocked) with offline SVG QR code (`Network → Guest Wi-Fi`), plus per-device Bandwidth Limits & QoS (`Network → Bandwidth Limits & QoS`).
 - **Dual-Mode Diagnostics** (`Network → Diagnostics`): Auto-detecting Ping, Traceroute, and Nslookup over **Direct WAN** (bypassing PassWall 2 by default) or **Via PassWall 2**.
 
-### Resilience, Boot Guard & OTA
+### Resilience, Safe Mode, Boot Guard & OTA
+- **MikroTik-Style Dead-Man's-Switch Safe Mode (`x28-safemode`) & Lockout Shield**: Topbar 1-click **Safe Mode** (`حالت امن`) snapshots `/etc/config/*` + `/etc/rc.d` and starts a zero-idle-RAM heartbeat countdown (`180s`); if a bad Firewall, Interface, Route, Wireless, or Startup change locks you out of the panel, the router automatically restores your last working configuration and brings LuCI/Wi-Fi/SSH back online. Includes a **Critical Service Lockout Shield** on `System → Startup` (`uhttpd`, `rpcd`, `ubusd`, `network`, `dnsmasq`, `firewall`, `dropbear`, `x28-bootok`) and inline Safe Mode quick-arm prompts on high-risk pages.
 - **Dual-Slot A/B Boot Guard** (`System → Boot & OTA`): Read-only MT6890 Slot A/B boot integrity monitor (`x28-bootok`) with 1-click PC-side browser **`Download misc Backup`** (zero router flash wear) and rotating system backups.
 - **1-Click GitHub OTA & Rollback**: SHA-256 verified suite updates directly from GitHub Releases with a formatted OTA changelog renderer, automatic rollback snapshots, and strict preservation of `/etc/config/*` user credentials.

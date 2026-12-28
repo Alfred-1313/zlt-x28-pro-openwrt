@@ -653,6 +653,7 @@ html[dir="rtl"] .alert-message.proton-alert-floating[data-proton-managed="true"]
 <link rel="stylesheet" media="screen" href="{{ media }}/css/niliacore.css" />
 <script defer src="{{ media }}/js/niliacore-i18n.js"></script>
 <script defer src="{{ media }}/js/niliacore-fx.js"></script>
+<script defer src="{{ media }}/js/niliacore-safemode.js"></script>
 </head>
 {% let __page = length(ctx.path) ? join('-', ctx.path) : join('-', ctx.request_path); %}
 <body class="lang_{{ dispatcher.lang }}" data-page="{{ entityencode(__page, true) }}"{% if (__packLocale): %} data-proton-locale="{{ __packLocale }}"{% endif %}{% if (__missingLocale): %} data-proton-missing-locale="{{ __missingLocale }}"{% if (stat('/www/luci-static/niliacore/i18n/theme.preview')): %} data-proton-preview="1"{% endif %}{% endif %}>

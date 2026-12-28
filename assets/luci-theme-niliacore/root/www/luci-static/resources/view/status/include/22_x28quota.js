@@ -21,15 +21,19 @@ return baseclass.extend({
 
 	render: function(q) {
 		if (!q || !q.enabled || !q.show_overview) return null;
-		var pct = Math.min(100, Math.max(0, Number(q.used_pct || 0)));
-		var tone = (q.level === 'crit') ? 'bad' : ((q.level === 'warn') ? 'warn' : 'ok');
+		var capGb = Number(q.cap_gb || 0);
+		var isUnlim = !(capGb > 0);
+		var pct = isUnlim ? 0 : Math.min(100, Math.max(0, Number(q.used_pct || 0)));
+		var tone = isUnlim ? 'ok' : ((q.level === 'crit') ? 'bad' : ((q.level === 'warn') ? 'warn' : 'ok'));
 		var talkers = Array.isArray(q.talkers) ? q.talkers.slice(0, 3) : [];
 
 		var rows = [
 			E('div', { class: 'nilia-qov-head' }, [
 				E('div', { class: 'nilia-qov-nums' }, [
-					E('strong', { class: 'nilia-qov-big' }, '%s / %d GB'.format(Number(q.used_gb || 0).toFixed(2), q.cap_gb || 100)),
-					E('span', { class: 'nilia-pw2b-badge nilia-pw2b-' + tone }, pct.toFixed(1) + '%')
+					E('strong', { class: 'nilia-qov-big' }, isUnlim
+						? '%s GB'.format(Number(q.used_gb || 0).toFixed(2))
+						: '%s / %d GB'.format(Number(q.used_gb || 0).toFixed(2), capGb)),
+					E('span', { class: 'nilia-pw2b-badge nilia-pw2b-' + (isUnlim ? 'neutral' : tone) }, isUnlim ? _('Unlimited') : (pct.toFixed(1) + '%'))
 				]),
 				E('div', { class: 'nilia-qov-meta' },
 					_('DL %s GB · UL %s GB · Resets %s (%d d left)').format(

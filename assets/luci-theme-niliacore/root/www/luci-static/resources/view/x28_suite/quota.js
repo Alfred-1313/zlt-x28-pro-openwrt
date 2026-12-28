@@ -73,13 +73,17 @@ return view.extend({
 
 	_sync: function(q) {
 		if (!q) return;
-		var pct = Math.min(100, Math.max(0, Number(q.used_pct || 0)));
-		var tone = (q.level === 'crit') ? 'bad' : ((q.level === 'warn') ? 'warn' : 'ok');
+		var capGb = Number(q.cap_gb || 0);
+		var isUnlim = !(capGb > 0);
+		var pct = isUnlim ? 0 : Math.min(100, Math.max(0, Number(q.used_pct || 0)));
+		var tone = isUnlim ? 'ok' : ((q.level === 'crit') ? 'bad' : ((q.level === 'warn') ? 'warn' : 'ok'));
 
-		if (this._usedVal) this._usedVal.textContent = '%s / %d GB'.format(Number(q.used_gb || 0).toFixed(2), q.cap_gb || 100);
+		if (this._usedVal) this._usedVal.textContent = isUnlim
+			? '%s GB'.format(Number(q.used_gb || 0).toFixed(2))
+			: '%s / %d GB'.format(Number(q.used_gb || 0).toFixed(2), capGb);
 		if (this._pctBadge) {
-			this._pctBadge.textContent = pct.toFixed(1) + '%';
-			this._pctBadge.className = 'nilia-pw2b-badge nilia-pw2b-' + tone;
+			this._pctBadge.textContent = isUnlim ? _('Unlimited') : (pct.toFixed(1) + '%');
+			this._pctBadge.className = 'nilia-pw2b-badge nilia-pw2b-' + (isUnlim ? 'neutral' : tone);
 		}
 		if (this._fillEl) {
 			this._fillEl.className = 'nilia-qov-fill is-' + tone;
@@ -361,7 +365,7 @@ return view.extend({
 		var args = [
 			'--save',
 			this._enChk.checked ? '1' : '0',
-			String(this._capIn.value || '100'),
+			String(this._capIn.value === '' ? '0' : this._capIn.value),
 			String(this._dayIn.value || '1'),
 			String(this._warnIn.value || '80'),
 			String(this._critIn.value || '95'),
@@ -403,9 +407,9 @@ return view.extend({
 		this._resetVal = E('strong', {}, '—');
 		this._rateVal = E('span', { class: 'nilia-pw2b-stat-sub' }, '');
 
-		this._enChk = E('input', { id: 'x28q_en', type: 'checkbox', checked: (q.enabled !== false) ? 'checked' : null });
-		this._ovChk = E('input', { id: 'x28q_ov', type: 'checkbox', checked: (q.show_overview !== false) ? 'checked' : null });
-		this._capIn = E('input', { id: 'x28q_cap', type: 'number', min: '1', max: '10000', class: 'cbi-input-text nilia-suite-num', value: String(q.cap_gb || 100) });
+		this._enChk = E('input', { id: 'x28q_en', type: 'checkbox', checked: (q.enabled === true) ? 'checked' : null });
+		this._ovChk = E('input', { id: 'x28q_ov', type: 'checkbox', checked: (q.show_overview === true) ? 'checked' : null });
+		this._capIn = E('input', { id: 'x28q_cap', type: 'number', min: '0', max: '100000', placeholder: '0', class: 'cbi-input-text nilia-suite-num', value: String(q.cap_gb != null ? q.cap_gb : 0) });
 		this._dayIn = E('input', { id: 'x28q_day', type: 'number', min: '1', max: '28', class: 'cbi-input-text nilia-suite-num', value: String(q.reset_day || 1) });
 		this._warnIn = E('input', { id: 'x28q_warn', type: 'number', min: '10', max: '99', class: 'cbi-input-text nilia-suite-num', value: String(q.warn_pct || 80) });
 		this._critIn = E('input', { id: 'x28q_crit', type: 'number', min: '20', max: '100', class: 'cbi-input-text nilia-suite-num', value: String(q.crit_pct || 95) });
@@ -523,7 +527,7 @@ return view.extend({
 					E('div', { class: 'nilia-suite-kpi' }, [E('span', { class: 'nilia-pw2b-stat-lbl' }, _('Next Cycle Reset')), this._resetVal])
 				]),
 				E('div', { class: 'nilia-suite-formrow' }, [
-					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Package Cap (GB)')), this._capIn]),
+					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Package Cap (GB, 0 = Unlimited)')), this._capIn]),
 					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Reset Day (1–28)')), this._dayIn]),
 					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Warn %')), this._warnIn]),
 					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Critical %')), this._critIn]),

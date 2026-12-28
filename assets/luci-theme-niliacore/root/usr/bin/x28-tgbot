@@ -263,9 +263,9 @@ if w then w:close(); os.rename(sf .. ".tmp", sf) end
 			qused=$(printf '%s' "$qjson" | jsonfilter -e '@.used_gb' 2>/dev/null)
 			qpct="${qpct:-0}"
 			qlvl="${qlvl:-ok}"
-			qcap="${qcap:-100}"
+			qcap="${qcap:-0}"
 			qused="${qused:-0}"
-			if [ "$qlvl" = "warn" ] || [ "$qlvl" = "crit" ]; then
+			if [ "${qcap:-0}" -gt 0 ] 2>/dev/null && { [ "$qlvl" = "warn" ] || [ "$qlvl" = "crit" ]; }; then
 				local qflag="${STATE_DIR}/quota_${qcyc}_${qlvl}"
 				if [ ! -f "$qflag" ]; then
 					touch "$qflag"

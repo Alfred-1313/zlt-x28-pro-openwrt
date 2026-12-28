@@ -45,6 +45,7 @@ EXEC_PATHS = {
     "usr/bin/x28-bootguard",
     "usr/bin/x28-ota",
     "usr/bin/x28-wol-sched",
+    "usr/bin/x28-safemode",
     "lib/netifd/proto/x28_mipc.sh",
     "sbin/x28-plmn-scan",
     "sbin/x28-modem-status",
