@@ -661,6 +661,27 @@
 		'Modem unlocked and returned to automatic cell selection.': 'قفل دکل برداشته شد و مودم به انتخاب خودکار بازگشت.',
 		'Unlock Failed': 'خطا در آزادسازی قفل',
 		'RF Advisor': 'مشاور آنتن',
+		'System Load Average': 'میانگین بار سیستم',
+		'Shows the average number of processes waiting for CPU execution. Three values represent the last 1, 5, and 15 minutes.': 'میانگین تعداد پردازش‌های در صف انتظار CPU را نشان می‌دهد. سه مقدار مربوط به ۱، ۵ و ۱۵ دقیقه گذشته هستند.',
+		'Low load': 'بار کم',
+		'Medium load': 'بار متوسط',
+		'High load': 'بار زیاد',
+		'cores': 'هسته',
+		'Low load (< 0.7 × cores)': 'بار کم (کمتر از ۰٫۷ × هسته‌ها)',
+		'Medium load (0.7-1.2 × cores)': 'بار متوسط (۰٫۷ تا ۱٫۲ × هسته‌ها)',
+		'High load (> 1.2 × cores)': 'بار زیاد (بیشتر از ۱٫۲ × هسته‌ها)',
+		'Open package repository': 'باز کردن مخزن بسته‌ها',
+		'Refresh data': 'بروزرسانی داده‌ها',
+		'Upload packages': 'بارگذاری بسته‌ها',
+		'A package upload is already in progress': 'بارگذاری بسته دیگری در حال انجام است',
+		'Allow unsigned or untrusted APK packages for this installation only': 'اجازه نصب بسته‌های APK امضانشده یا نامعتبر فقط برای همین بار',
+		'Invalid package upload response': 'پاسخ نامعتبر از بارگذاری بسته',
+		'Only .%s files can be installed here': 'فقط فایل‌های .%s در اینجا قابل نصب هستند',
+		'Only enable this for packages you trust. They can run commands as root.': 'این گزینه را فقط برای بسته‌های مطمئن فعال کنید؛ آن‌ها می‌توانند با دسترسی root اجرا شوند.',
+		'Package format does not match the device': 'قالب بسته با این دستگاه سازگار نیست',
+		'Select one or more package files. They are installed together in one step, so packages that depend on each other can be uploaded at once.': 'یک یا چند فایل بسته انتخاب کنید. همه با هم در یک مرحله نصب می‌شوند تا بسته‌های وابسته به یکدیگر هم‌زمان نصب شوند.',
+		'Too many files (at most %d)': 'تعداد فایل‌ها بیش از حد مجاز است (حداکثر %d)',
+		'Uploading %d of %d: %s': 'در حال بارگذاری %d از %d: %s',
 		'EARFCN / PCI': 'کانال EARFCN / PCI',
 		'EARFCN : PCI': 'کانال EARFCN : PCI',
 		'RSRP': 'قدرت سیگنال (RSRP)',
@@ -4780,6 +4801,18 @@
 		{
 			re: /^SMS sent to ([^,]+), but no carrier reply arrived within 24s\. Try Scan Inbox SMS in a moment\.$/,
 			fn: function (_, dest) { return 'پیامک به ' + dest + ' ارسال شد، اما ظرف ۲۴ ثانیه پاسخی از اپراتور نرسید. لحظاتی دیگر اسکن پیامک‌های دریافتی را بزنید.'; }
+		},
+		{
+			re: /^Only \.([a-z0-9]+) files can be installed here$/i,
+			fn: function (_, ext) { return 'فقط فایل‌های .' + ext + ' در اینجا قابل نصب هستند'; }
+		},
+		{
+			re: /^Too many files \(at most (\d+)\)$/,
+			fn: function (_, n) { return 'تعداد فایل‌ها بیش از حد مجاز است (حداکثر ' + toFaDigits(n) + ')'; }
+		},
+		{
+			re: /^Uploading (\d+) of (\d+): (.+)$/,
+			fn: function (_, a, b, name) { return 'در حال بارگذاری ' + toFaDigits(a) + ' از ' + toFaDigits(b) + ': ' + name; }
 		}
 	];
 
