@@ -807,6 +807,9 @@ uci set passwall2.@global[0].log_node='0'
 uci set passwall2.@global[0].loglevel='error'
 uci set passwall2.@global[0].dns_redirect='1'
 uci set passwall2.@global_xray[0].sniffing_override_dest='1'
+if [ -f /usr/share/passwall2/domains_excluded ] && ! grep -qx 'check.shecan.ir' /usr/share/passwall2/domains_excluded; then
+  echo 'check.shecan.ir' >> /usr/share/passwall2/domains_excluded
+fi
 
 # Remove upstream CN/RU shunt rules and unused sample nodes so only IR rules exist by default
 for _s in DirectFront ProxyFront DirectGame ProxyGame CN Russia_Block Russia examplenode rulenode; do
@@ -945,8 +948,8 @@ fi
 # Shecan / Iranian Smart-DNS bypass + anti-poisoning SNI rescue
 cat << 'SREOF' > /usr/bin/x28-shecan-rescue
 #!/bin/sh
-# 1. Bypass PassWall 2 PSW2_DNS & AdBlock-Fast force_dns hijacking for Iranian Smart-DNS
-#    servers (Shecan Free/Pro, 403.online, Radar Game, Electro, Begzar).
+# 1. Bypass PassWall 2 PSW2_DNS, AdBlock-Fast force_dns, and VPN Kill Switch (x28_killswitch)
+#    for Iranian Smart-DNS servers (Shecan Free/Pro, 403.online, Radar Game, Electro, Begzar).
 SMART_DNS_IPS="
 178.22.122.100/32
 178.22.122.101/32
@@ -961,6 +964,33 @@ SMART_DNS_IPS="
 185.55.226.26/32
 185.55.225.25/32
 "
+SHECAN_CHECK_IPS="
+2.29.183.213
+94.130.50.12
+94.130.70.160
+195.201.206.196
+135.181.185.141
+94.130.33.41
+50.7.177.62
+63.141.252.202
+50.7.4.243
+157.90.178.134
+142.54.178.211
+138.201.54.122
+"
+if command -v nslookup >/dev/null 2>&1; then
+  for srv in 178.22.122.100 178.22.122.101; do
+    dyn_ips="$(timeout 2 nslookup check.shecan.ir "$srv" 2>/dev/null | awk '/^Address/ && $2 !~ /:/ && $2 != "'"$srv"'" {{gsub(/#.*/, "", $2); print $2}}')"
+    for dip in $dyn_ips; do
+      case "$dip" in
+        188.245.62.250|127.*|10.10.34.*) continue ;;
+        [0-9]*.[0-9]*.[0-9]*.[0-9]*)
+          case " $SHECAN_CHECK_IPS " in *" $dip "*) ;; *) SHECAN_CHECK_IPS="$SHECAN_CHECK_IPS $dip" ;; esac
+          ;;
+      esac
+    done
+  done
+fi
 if command -v iptables >/dev/null 2>&1; then
   iptables -t nat -N X28_SMARTDNS_BYPASS 2>/dev/null || iptables -t nat -F X28_SMARTDNS_BYPASS
   for ip in $SMART_DNS_IPS; do
@@ -978,16 +1008,25 @@ if command -v iptables >/dev/null 2>&1; then
       iptables -t filter -A X28_SMARTDNS_FWD -d "$ip" -p tcp --dport 853 -j ACCEPT
       iptables -t filter -A X28_SMARTDNS_FWD -d "$ip" -p udp --dport 853 -j ACCEPT
     done
+    for cip in $SHECAN_CHECK_IPS; do
+      iptables -t filter -A X28_SMARTDNS_FWD -d "${{cip}}/32" -p tcp --dport 443 -j ACCEPT
+    done
     while iptables -t filter -D forwarding_rule -j X28_SMARTDNS_FWD 2>/dev/null; do :; done
     iptables -t filter -I forwarding_rule 1 -j X28_SMARTDNS_FWD
   fi
 
-  # 2. Route Iran DNS-poisoning sinkhole IPs (10.10.34.34-37) into PassWall 2 PSW2 chain
+  # 2. Bypass Xray TPROXY/SNI override for check.shecan.ir proxy IPs & keep 10.10.34.34-37 SNI rescue
   if iptables -t mangle -L PSW2 >/dev/null 2>&1; then
     for cidr in 10.10.34.34/31 10.10.34.36/31; do
       iptables -t mangle -C PREROUTING -d "$cidr" -j PSW2 2>/dev/null || \
         iptables -t mangle -I PREROUTING 1 -d "$cidr" -j PSW2
     done
+    iptables -t mangle -N X28_SHECAN_DIRECT 2>/dev/null || iptables -t mangle -F X28_SHECAN_DIRECT
+    for cip in $SHECAN_CHECK_IPS; do
+      iptables -t mangle -A X28_SHECAN_DIRECT -d "${{cip}}/32" -p tcp --dport 443 -j ACCEPT
+    done
+    while iptables -t mangle -D PREROUTING -j X28_SHECAN_DIRECT 2>/dev/null; do :; done
+    iptables -t mangle -I PREROUTING 1 -j X28_SHECAN_DIRECT
   fi
 fi
 SREOF

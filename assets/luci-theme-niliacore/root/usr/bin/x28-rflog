@@ -1,11 +1,77 @@
 #!/bin/sh
 # X28 5G/LTE Signal History Logger & Band/PCI Advisor
-# Usage: x28-rflog [--sample | --status | --snapshot | --clear]
+# Usage: x28-rflog [--sample | --status | --snapshot | --clear | --lock <earfcn> [pci] | --unlock]
 
 HIST_TSV="/tmp/x28-rf-history.tsv"
 ADVISOR_JSON="/etc/x28-rf-advisor.json"
 LOCK_FILE="/tmp/x28-rflog.lock"
 MAX_ROWS=288
+
+detect_mipc_iface() {
+	local ifc
+	ifc="$(uci show network 2>/dev/null | sed -n "s/^network\.\([^.=]*\)\.proto='x28_mipc'$/\1/p" | head -n 1)"
+	printf '%s' "${ifc:-wan}"
+}
+
+is_valid_uint() {
+	local v="$1" max="$2"
+	case "$v" in
+		''|*[!0-9]*|0[0-9]*) return 1 ;;
+	esac
+	[ "$v" -ge 0 ] && [ "$v" -le "$max" ]
+}
+
+read_hw_lock() {
+	mipc_wan_cli --at_cmd 'at+emmchlck?' 2>/dev/null | sed -n \
+		's/^+EMMCHLCK: *0.*/off/p; s/^+EMMCHLCK: *1,7,0,\([0-9]*\),\([0-9][0-9]*\).*/\1:\2/p; s/^+EMMCHLCK: *1,7,0,\([0-9]*\),,.*/\1/p' | head -n 1
+}
+
+apply_cell_lock() {
+	local earfcn="$1" pci="${2:-}" iface entry cmd i=0 cur
+	if ! is_valid_uint "$earfcn" 46589; then
+		printf '{"ok":false,"error":"Invalid EARFCN (0-46589)."}\n'
+		return 1
+	fi
+	if [ -n "$pci" ]; then
+		if ! is_valid_uint "$pci" 511; then
+			printf '{"ok":false,"error":"Invalid PCI (0-511)."}\n'
+			return 1
+		fi
+		entry="${earfcn}:${pci}"
+		cmd="at+emmchlck=1,7,0,${earfcn},${pci}"
+	else
+		entry="${earfcn}"
+		cmd="at+emmchlck=1,7,0,${earfcn}"
+	fi
+	iface="$(detect_mipc_iface)"
+	uci -q set "network.${iface}.celllock=${entry}"
+	uci -q commit network
+	mipc_wan_cli --at_cmd "$cmd" >/dev/null 2>&1 || true
+	while [ "$i" -lt 8 ]; do
+		cur="$(read_hw_lock)"
+		[ "$cur" = "$entry" ] && break
+		sleep 1
+		i=$((i + 1))
+	done
+	sleep 2
+	run_rf_lua status
+}
+
+apply_cell_unlock() {
+	local iface i=0 cur
+	iface="$(detect_mipc_iface)"
+	uci -q delete "network.${iface}.celllock" || true
+	uci -q commit network
+	mipc_wan_cli --at_cmd 'at+emmchlck=0' >/dev/null 2>&1 || true
+	while [ "$i" -lt 8 ]; do
+		cur="$(read_hw_lock)"
+		[ "$cur" = "off" ] && break
+		sleep 1
+		i=$((i + 1))
+	done
+	sleep 2
+	run_rf_lua status
+}
 
 with_lock() {
 	if command -v flock >/dev/null 2>&1; then
@@ -212,8 +278,17 @@ for _, c in pairs(adv.cells) do
 end
 table.sort(advisor, function(a, b) return a.score > b.score end)
 
+local uci_lock = ""
+uci:foreach("network", "interface", function(s)
+	if s.proto == "x28_mipc" and s.celllock and s.celllock ~= "" then
+		uci_lock = tostring(s.celllock)
+	end
+end)
+
 print(jsonc.stringify({
+	ok = true,
 	enabled = enabled,
+	uci_lock = uci_lock,
 	current = cur,
 	history = history,
 	advisor = advisor,
@@ -249,8 +324,14 @@ case "${1:-status}" in
 		dl=$(curl -4 --interface "$wdev" -sS --connect-timeout 4 --max-time 7 -o /dev/null -w "%{speed_download}" "https://speed.cloudflare.com/__down?bytes=1000000" 2>/dev/null | awk '{printf "%.2f", ($1 + 0) * 8 / 1000000}')
 		with_lock run_rf_lua snapshot "${pms:-0}" "${dl:-0}"
 		;;
+	--lock)
+		with_lock apply_cell_lock "${2:-}" "${3:-}"
+		;;
+	--unlock)
+		with_lock apply_cell_unlock
+		;;
 	*)
-		echo "Usage: $0 [--sample | --status | --snapshot | --clear]" >&2
+		echo "Usage: $0 [--sample | --status | --snapshot | --clear | --lock <earfcn> [pci] | --unlock]" >&2
 		exit 1
 		;;
 esac

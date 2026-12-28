@@ -5329,6 +5329,42 @@ textarea::placeholder {
     width: 100%;
     height: auto;
     display: block;
+    direction: ltr;
+    unicode-bidi: isolate;
+}
+.nilia-rf-cell-acts {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.nilia-rf-act-btn {
+    height: 28px !important;
+    min-height: 28px !important;
+    padding: 0 12px !important;
+    font-size: 12px !important;
+    line-height: 1 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+}
+.nilia-celllock-ov {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.nilia-celllock-ov-info {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.nilia-celllock-ov-meta {
+    font-size: 13px;
+    color: var(--nilia-fg-secondary);
+    direction: ltr;
+    unicode-bidi: isolate;
 }
 .nilia-rf-grid {
     stroke: var(--nilia-border-subtle);
@@ -6294,4 +6330,21 @@ html[dir="rtl"] .nilia-theme-btn.nilia-login-theme-btn {
 html[dir="rtl"] body[data-page*="passwall2"] textarea {
     text-align: left !important;
     font-family: var(--nilia-font-mono);
+}
+html[dir="rtl"] pre,
+html[dir="rtl"] .cbi-value-field pre,
+html[dir="rtl"] textarea[readonly],
+html[dir="rtl"] textarea#log_textarea,
+html[dir="rtl"] body[data-page*="log"] textarea {
+    direction: ltr !important;
+    text-align: left !important;
+}
+.cbi-value-field pre {
+    font-family: var(--nilia-font-mono);
+    font-size: 12.5px;
+    line-height: 1.55;
+    padding: 12px 16px;
+    margin: 0;
+    max-height: 320px;
+    overflow: auto;
 }

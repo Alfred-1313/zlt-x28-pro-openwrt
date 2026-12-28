@@ -13,11 +13,12 @@ function rsrpTone(v) {
 
 function buildSvgChart(points) {
 	var ns = 'http://www.w3.org/2000/svg';
-	var W = 760, H = 190, padL = 44, padR = 16, padT = 16, padB = 28;
+	var W = 760, H = 190, padL = 48, padR = 28, padT = 16, padB = 28;
 	var innerW = W - padL - padR, innerH = H - padT - padB;
 	var svg = document.createElementNS(ns, 'svg');
 	svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
 	svg.setAttribute('class', 'nilia-rf-svg');
+	svg.setAttribute('direction', 'ltr');
 	svg.setAttribute('role', 'img');
 	svg.setAttribute('aria-label', _('24-hour RSRP signal strength chart'));
 
@@ -100,6 +101,41 @@ function buildSvgChart(points) {
 return view.extend({
 	_busy: false,
 
+	_toast: function(title, msg, type, ms) {
+		var n = ui.addNotification(title || null, E('p', msg), type || 'info');
+		if (n && ms !== 0) {
+			window.setTimeout(function() {
+				if (n && n.parentNode) n.parentNode.removeChild(n);
+			}, ms || 4500);
+		}
+		return n;
+	},
+
+	_isLockedTarget: function(lockStr, earfcn, pci) {
+		if (!lockStr || lockStr === 'off' || !earfcn) return false;
+		var target = pci ? (String(earfcn) + ':' + String(pci)) : String(earfcn);
+		return String(lockStr).trim() === target;
+	},
+
+	_buildLockBtn: function(lockStr, earfcn, pci) {
+		if (!earfcn || earfcn === '?' || earfcn === '—') return '—';
+		if (this._isLockedTarget(lockStr, earfcn, pci)) {
+			return E('div', { class: 'nilia-rf-cell-acts' }, [
+				E('span', { class: 'nilia-pw2b-badge nilia-pw2b-accent' }, _('Locked')),
+				E('button', {
+					type: 'button',
+					class: 'btn cbi-button cbi-button-neutral nilia-rf-act-btn',
+					click: L.bind(this._handleUnlock, this)
+				}, _('Unlock'))
+			]);
+		}
+		return E('button', {
+			type: 'button',
+			class: 'btn cbi-button cbi-button-action nilia-rf-act-btn',
+			click: L.bind(this._handleLock, this, String(earfcn), pci ? String(pci) : '')
+		}, _('Lock Cell'));
+	},
+
 	load: function() {
 		return this._fetch();
 	},
@@ -116,6 +152,7 @@ return view.extend({
 		var hist = Array.isArray(d.history) ? d.history : [];
 		var adv = Array.isArray(d.advisor) ? d.advisor : [];
 		var nbs = Array.isArray(cur.neighbors) ? cur.neighbors : [];
+		var activeLock = (cur.lock && cur.lock !== 'off') ? cur.lock : (d.uci_lock || 'off');
 
 		if (this._kRat) this._kRat.textContent = (cur.rat || '—').toUpperCase();
 		if (this._kBand) this._kBand.textContent = cur.band ? ('Band ' + cur.band) : '—';
@@ -125,15 +162,29 @@ return view.extend({
 			this._kRsrp.className = 'nilia-pw2b-badge nilia-pw2b-' + rsrpTone(cur.rsrp);
 		}
 		if (this._kRsrq) this._kRsrq.textContent = (cur.rsrq != null) ? (cur.rsrq + ' dB') : '—';
-		if (this._kLock) this._kLock.textContent = cur.lock || 'off';
+		if (this._kLock) {
+			if (activeLock && activeLock !== 'off') {
+				dom.content(this._kLock, E('div', { class: 'nilia-rf-cell-acts' }, [
+					E('span', { class: 'nilia-pw2b-badge nilia-pw2b-accent nilia-cl-mono' }, activeLock),
+					E('button', {
+						type: 'button',
+						class: 'btn cbi-button cbi-button-neutral nilia-rf-act-btn',
+						click: L.bind(this._handleUnlock, this)
+					}, _('Unlock'))
+				]));
+			} else {
+				dom.content(this._kLock, E('strong', {}, _('Off')));
+			}
+		}
 		if (this._enChk) this._enChk.checked = !!d.enabled;
 		if (this._chartBox) dom.content(this._chartBox, buildSvgChart(hist));
 
+		var self = this;
 		if (this._advBody) {
 			var rows = [];
 			if (!adv.length) {
 				rows.push(E('tr', { class: 'tr placeholder' }, [
-					E('td', { class: 'td', colspan: '8' }, _('No Band/PCI history recorded yet. Click Capture Snapshot above.'))
+					E('td', { class: 'td', colspan: '9' }, _('No Band/PCI history recorded yet. Click Capture Snapshot above.'))
 				]));
 			} else {
 				adv.forEach(function(c, idx) {
@@ -148,7 +199,8 @@ return view.extend({
 						E('td', { class: 'td nilia-pw2b-num' }, c.avg_rsrq + ' dB'),
 						E('td', { class: 'td nilia-pw2b-num' }, c.ping_ms > 0 ? (c.ping_ms + ' ms') : '—'),
 						E('td', { class: 'td nilia-pw2b-num' }, c.dl_mbps > 0 ? (c.dl_mbps.toFixed(2) + ' Mbps') : '—'),
-						E('td', { class: 'td nilia-pw2b-num' }, String(c.samples || 0))
+						E('td', { class: 'td nilia-pw2b-num' }, String(c.samples || 0)),
+						E('td', { class: 'td' }, self._buildLockBtn(activeLock, c.earfcn, c.pci))
 					]));
 				});
 			}
@@ -159,7 +211,7 @@ return view.extend({
 			var nrows = [];
 			if (!nbs.length) {
 				nrows.push(E('tr', { class: 'tr placeholder' }, [
-					E('td', { class: 'td', colspan: '4' }, _('No neighbor cells reported right now.'))
+					E('td', { class: 'td', colspan: '5' }, _('No neighbor cells reported right now.'))
 				]));
 			} else {
 				nbs.forEach(function(n) {
@@ -167,12 +219,54 @@ return view.extend({
 						E('td', { class: 'td' }, 'Band ' + (n.band || '?')),
 						E('td', { class: 'td nilia-pw2b-num' }, (n.earfcn || '—') + ' : ' + (n.pci || '—')),
 						E('td', { class: 'td' }, E('span', { class: 'nilia-pw2b-badge nilia-pw2b-' + rsrpTone(n.rsrp) }, (n.rsrp != null ? n.rsrp + ' dBm' : '—'))),
-						E('td', { class: 'td nilia-pw2b-num' }, n.rsrq != null ? (n.rsrq + ' dB') : '—')
+						E('td', { class: 'td nilia-pw2b-num' }, n.rsrq != null ? (n.rsrq + ' dB') : '—'),
+						E('td', { class: 'td' }, self._buildLockBtn(activeLock, n.earfcn, n.pci))
 					]));
 				});
 			}
 			dom.content(this._nbBody, nrows);
 		}
+	},
+
+	_handleLock: function(earfcn, pci, ev) {
+		if (this._busy) return;
+		var btn = ev && ev.currentTarget ? ev.currentTarget : null;
+		var target = pci ? (earfcn + ':' + pci) : earfcn;
+		this._busy = true;
+		if (btn) { btn.disabled = true; btn.textContent = _('Locking…'); }
+		var args = pci ? ['--lock', earfcn, pci] : ['--lock', earfcn];
+		fs.exec('/usr/bin/x28-rflog', args).then(L.bind(function(r) {
+			this._busy = false;
+			var parsed = {};
+			try { parsed = JSON.parse((r && r.stdout) || '{}'); } catch (e) {}
+			if (parsed && parsed.ok === false) {
+				if (btn) { btn.disabled = false; btn.textContent = _('Lock Cell'); }
+				this._toast(_('Cell Lock Failed'), String(parsed.error || _('Could not apply cell lock.')), 'danger', 5500);
+				return;
+			}
+			this._sync(parsed);
+			this._toast(_('Cell Lock Applied'), _('Modem locked to %s and saved to Carrier settings.').format(target), 'info', 4500);
+		}, this)).catch(L.bind(function(err) {
+			this._busy = false;
+			if (btn) { btn.disabled = false; btn.textContent = _('Lock Cell'); }
+			this._toast(_('Cell Lock Failed'), String(err.message || err), 'danger', 5500);
+		}, this));
+	},
+
+	_handleUnlock: function(ev) {
+		if (this._busy) return;
+		var btn = ev && ev.currentTarget ? ev.currentTarget : null;
+		this._busy = true;
+		if (btn) { btn.disabled = true; btn.textContent = _('Unlocking…'); }
+		fs.exec('/usr/bin/x28-rflog', ['--unlock']).then(L.bind(function(r) {
+			this._busy = false;
+			try { this._sync(JSON.parse((r && r.stdout) || '{}')); } catch (e) {}
+			this._toast(_('Cell Lock Removed'), _('Modem unlocked and returned to automatic cell selection.'), 'info', 4500);
+		}, this)).catch(L.bind(function(err) {
+			this._busy = false;
+			if (btn) { btn.disabled = false; btn.textContent = _('Unlock'); }
+			this._toast(_('Unlock Failed'), String(err.message || err), 'danger', 5500);
+		}, this));
 	},
 
 	_handleSnapshot: function() {
@@ -185,12 +279,12 @@ return view.extend({
 			this._snapBtn.disabled = false;
 			this._snapBtn.textContent = _('Capture RF & Speed Snapshot');
 			try { this._sync(JSON.parse(r.stdout || '{}')); } catch (e) {}
-			ui.addNotification(null, E('p', _('Captured live RF + direct WAN speed snapshot for current Band/PCI.')), 'info');
+			this._toast(null, _('Captured live RF + direct WAN speed snapshot for current Band/PCI.'), 'info', 4500);
 		}, this)).catch(L.bind(function(err) {
 			this._busy = false;
 			this._snapBtn.disabled = false;
 			this._snapBtn.textContent = _('Capture RF & Speed Snapshot');
-			ui.addNotification(null, E('p', _('Snapshot failed: %s').format(err.message || err)), 'danger');
+			this._toast(null, _('Snapshot failed: %s').format(err.message || err), 'danger', 5500);
 		}, this));
 	},
 
@@ -203,14 +297,14 @@ return view.extend({
 			this._busy = false;
 			this._enChk.disabled = false;
 			try { this._sync(JSON.parse(r.stdout || '{}')); } catch (e) {}
-			ui.addNotification(null, E('p', en === '1'
+			this._toast(null, en === '1'
 				? _('Background RF logging enabled.')
-				: _('Background RF logging disabled.')), 'info');
+				: _('Background RF logging disabled.'), 'info', 4500);
 		}, this)).catch(L.bind(function(err) {
 			this._busy = false;
 			this._enChk.disabled = false;
 			this._enChk.checked = (en !== '1');
-			ui.addNotification(null, E('p', String(err.message || err)), 'danger');
+			this._toast(null, String(err.message || err), 'danger', 5500);
 		}, this));
 	},
 
@@ -220,7 +314,7 @@ return view.extend({
 		fs.exec('/usr/bin/x28-rflog', ['--clear']).then(L.bind(this._fetch, this)).then(L.bind(function(d) {
 			this._busy = false;
 			this._sync(d);
-			ui.addNotification(null, E('p', _('RF history cleared.')), 'info');
+			this._toast(null, _('RF history cleared.'), 'info', 4500);
 		}, this));
 	},
 
@@ -230,7 +324,7 @@ return view.extend({
 		this._kCell = E('strong', {}, '—');
 		this._kRsrp = E('span', { class: 'nilia-pw2b-badge nilia-pw2b-neutral' }, '—');
 		this._kRsrq = E('strong', {}, '—');
-		this._kLock = E('strong', {}, '—');
+		this._kLock = E('div', {}, E('strong', {}, '—'));
 		this._enChk = E('input', {
 			type: 'checkbox',
 			id: 'x28rf_en',
@@ -255,7 +349,8 @@ return view.extend({
 				E('th', { class: 'th nilia-pw2b-num' }, _('Avg RSRQ')),
 				E('th', { class: 'th nilia-pw2b-num' }, _('Direct Ping')),
 				E('th', { class: 'th nilia-pw2b-num' }, _('Direct DL')),
-				E('th', { class: 'th nilia-pw2b-num' }, _('Samples'))
+				E('th', { class: 'th nilia-pw2b-num' }, _('Samples')),
+				E('th', { class: 'th' }, _('Action'))
 			])),
 			this._advBody
 		]);
@@ -265,7 +360,8 @@ return view.extend({
 				E('th', { class: 'th' }, _('Neighbor Band')),
 				E('th', { class: 'th nilia-pw2b-num' }, _('EARFCN : PCI')),
 				E('th', { class: 'th' }, _('RSRP')),
-				E('th', { class: 'th nilia-pw2b-num' }, _('RSRQ'))
+				E('th', { class: 'th nilia-pw2b-num' }, _('RSRQ')),
+				E('th', { class: 'th' }, _('Action'))
 			])),
 			this._nbBody
 		]);
