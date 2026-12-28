@@ -1,0 +1,278 @@
+#!/bin/sh
+# X28 SIM Monthly Data Quota Tracker & Live Top Talkers (flash-friendly, nlbw + WAN sysfs)
+# Usage: x28-quota [--sample | --status | --save <en> <cap_gb> <reset_day> <warn_pct> <crit_pct> <show_ov> | --reset]
+
+STATE_FLASH="/etc/x28-quota.json"
+STATE_TMP="/tmp/x28-quota-state.json"
+
+detect_wan_dev() {
+	local d
+	d=$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+	if [ -z "$d" ] && command -v ubus >/dev/null 2>&1 && command -v jsonfilter >/dev/null 2>&1; then
+		d=$(ubus call network.interface.wan status 2>/dev/null | jsonfilter -e '@.l3_device' 2>/dev/null)
+	fi
+	printf '%s' "${d:-ccmni1}"
+}
+
+run_lua_quota() {
+	local action="$1"
+	local wdev
+	wdev="$(detect_wan_dev)"
+	Q_ACTION="$action" Q_WAN_DEV="$wdev" Q_FLASH="$STATE_FLASH" Q_TMP="$STATE_TMP" lua -e '
+local uci = require("luci.model.uci").cursor()
+local jsonc = require("luci.jsonc")
+
+local action = os.getenv("Q_ACTION") or "status"
+local wdev = os.getenv("Q_WAN_DEV") or "ccmni1"
+local flash_path = os.getenv("Q_FLASH") or "/etc/x28-quota.json"
+local tmp_path = os.getenv("Q_TMP") or "/tmp/x28-quota-state.json"
+
+local function read_num(p)
+	local f = io.open(p, "r")
+	if not f then return 0 end
+	local s = f:read("*a") or ""
+	f:close()
+	return tonumber(s:match("(%d+)")) or 0
+end
+
+local function load_json(p)
+	local f = io.open(p, "r")
+	if not f then return nil end
+	local d = jsonc.parse(f:read("*a") or "")
+	f:close()
+	return type(d) == "table" and d or nil
+end
+
+local function save_json(p, tbl)
+	local f = io.open(p .. ".tmp", "w")
+	if not f then return false end
+	f:write(jsonc.stringify(tbl))
+	f:close()
+	os.rename(p .. ".tmp", p)
+	return true
+end
+
+local enabled = (uci:get("x28_quota", "main", "enabled") or "1") == "1"
+local cap_gb = tonumber(uci:get("x28_quota", "main", "cap_gb") or "100") or 100
+if cap_gb < 1 then cap_gb = 1 end
+local reset_day = tonumber(uci:get("x28_quota", "main", "reset_day") or "1") or 1
+if reset_day < 1 then reset_day = 1 elseif reset_day > 28 then reset_day = 28 end
+local warn_pct = tonumber(uci:get("x28_quota", "main", "warn_pct") or "80") or 80
+local crit_pct = tonumber(uci:get("x28_quota", "main", "crit_pct") or "95") or 95
+local show_ov = (uci:get("x28_quota", "main", "show_overview") or "1") == "1"
+
+local now_t = os.time()
+local dt = os.date("*t", now_t)
+-- Compute billing cycle ID (YYYY-MM anchored to reset_day)
+local cyc_y, cyc_m = dt.year, dt.month
+if dt.day < reset_day then
+	cyc_m = cyc_m - 1
+	if cyc_m < 1 then cyc_m = 12; cyc_y = cyc_y - 1 end
+end
+local cycle_id = string.format("%04d-%02d-%02d", cyc_y, cyc_m, reset_day)
+local next_y, next_m = cyc_y, cyc_m + 1
+if next_m > 12 then next_m = 1; next_y = next_y + 1 end
+local next_reset_ts = os.time({ year = next_y, month = next_m, day = reset_day, hour = 0, min = 0, sec = 0 })
+local cycle_start_ts = os.time({ year = cyc_y, month = cyc_m, day = reset_day, hour = 0, min = 0, sec = 0 })
+local days_left = math.max(0, math.ceil((next_reset_ts - now_t) / 86400))
+local days_elapsed = math.max(0.05, (now_t - cycle_start_ts) / 86400)
+local next_reset_str = string.format("%04d-%02d-%02d", next_y, next_m, reset_day)
+
+local cur_rx = read_num("/sys/class/net/" .. wdev .. "/statistics/rx_bytes")
+local cur_tx = read_num("/sys/class/net/" .. wdev .. "/statistics/tx_bytes")
+local st = load_json(tmp_path) or load_json(flash_path) or {}
+
+if action == "reset" or st.cycle_id ~= cycle_id then
+	local init_rx = (action == "reset") and 0 or cur_rx
+	local init_tx = (action == "reset") and 0 or cur_tx
+	st = {
+		cycle_id = cycle_id,
+		rx_total = init_rx,
+		tx_total = init_tx,
+		last_rx = cur_rx,
+		last_tx = cur_tx,
+		last_dev = wdev,
+		last_ts = now_t,
+		last_flash_ts = 0,
+		last_flash_bytes = 0,
+		rx_rate_bps = 0,
+		tx_rate_bps = 0
+	}
+end
+
+local d_rx, d_tx = 0, 0
+if st.last_dev == wdev and cur_rx >= (st.last_rx or 0) then
+	d_rx = cur_rx - (st.last_rx or 0)
+else
+	d_rx = cur_rx
+end
+if st.last_dev == wdev and cur_tx >= (st.last_tx or 0) then
+	d_tx = cur_tx - (st.last_tx or 0)
+else
+	d_tx = cur_tx
+end
+
+local dt_sec = math.max(1, now_t - (st.last_ts or now_t))
+if st.last_ts and (now_t - st.last_ts) >= 2 and (now_t - st.last_ts) <= 600 then
+	st.rx_rate_bps = math.floor(d_rx / dt_sec)
+	st.tx_rate_bps = math.floor(d_tx / dt_sec)
+end
+
+st.rx_total = (st.rx_total or 0) + d_rx
+st.tx_total = (st.tx_total or 0) + d_tx
+st.last_rx = cur_rx
+st.last_tx = cur_tx
+st.last_dev = wdev
+st.last_ts = now_t
+
+save_json(tmp_path, st)
+
+-- Flash wear protection: persist to /etc only on reset, >=30 min elapsed, or >=50 MiB delta
+local total_bytes = (st.rx_total or 0) + (st.tx_total or 0)
+if action == "reset" or (now_t - (st.last_flash_ts or 0)) >= 1800 or (total_bytes - (st.last_flash_bytes or 0)) >= 52428800 then
+	st.last_flash_ts = now_t
+	st.last_flash_bytes = total_bytes
+	save_json(flash_path, st)
+	save_json(tmp_path, st)
+end
+
+if action == "sample" then
+	os.exit(0)
+end
+
+-- Gather Top Talkers from nlbw + DHCP leases
+local host_map = {}
+local lf = io.open("/tmp/dhcp.leases", "r")
+if lf then
+	for line in lf:lines() do
+		local _, mac, ip, host = line:match("^(%S+)%s+(%S+)%s+(%S+)%s+(%S+)")
+		if mac and ip then
+			local m = mac:lower()
+			host_map[m] = { ip = ip, name = (host and host ~= "*") and host or ip }
+		end
+	end
+	lf:close()
+end
+
+local talkers = {}
+local p = io.popen("/usr/sbin/nlbw -c json 2>/dev/null", "r")
+if p then
+	local raw = p:read("*a") or ""
+	p:close()
+	local nd = jsonc.parse(raw)
+	if type(nd) == "table" and type(nd.data) == "table" then
+		local by_mac = {}
+		for _, row in ipairs(nd.data) do
+			local mac = tostring(row[4] or ""):lower()
+			local ip = tostring(row[5] or "")
+			local conns = tonumber(row[6]) or 0
+			local rx = tonumber(row[7]) or 0
+			local tx = tonumber(row[9]) or 0
+			if mac ~= "" and mac ~= "00:00:00:00:00:00" then
+				local entry = by_mac[mac]
+				if not entry then
+					local hm = host_map[mac]
+					entry = {
+						mac = mac:upper(),
+						ip = (hm and hm.ip) or ip,
+						host = (hm and hm.name) or (ip ~= "" and ip or mac:upper()),
+						rx_bytes = 0,
+						tx_bytes = 0,
+						conns = 0
+					}
+					by_mac[mac] = entry
+				end
+				entry.rx_bytes = entry.rx_bytes + rx
+				entry.tx_bytes = entry.tx_bytes + tx
+				entry.conns = entry.conns + conns
+				if entry.ip == "" and ip ~= "" then entry.ip = ip end
+			end
+		end
+		for _, e in pairs(by_mac) do
+			e.total_bytes = e.rx_bytes + e.tx_bytes
+			talkers[#talkers + 1] = e
+		end
+		table.sort(talkers, function(a, b) return a.total_bytes > b.total_bytes end)
+	end
+end
+
+local top_talkers = {}
+for i = 1, math.min(12, #talkers) do
+	top_talkers[i] = talkers[i]
+end
+
+local cap_bytes = cap_gb * 1073741824
+local used_gb = math.floor((total_bytes / 1073741824) * 100 + 0.5) / 100
+local rx_gb = math.floor(((st.rx_total or 0) / 1073741824) * 100 + 0.5) / 100
+local tx_gb = math.floor(((st.tx_total or 0) / 1073741824) * 100 + 0.5) / 100
+local pct = math.floor(((total_bytes * 1000) / cap_bytes) + 0.5) / 10
+local daily_avg_gb = math.floor(((used_gb / days_elapsed) * 100) + 0.5) / 100
+local proj_days = (daily_avg_gb > 0.01) and math.floor(math.max(0, cap_gb - used_gb) / daily_avg_gb) or 999
+local level = "ok"
+if pct >= crit_pct then level = "crit" elseif pct >= warn_pct then level = "warn" end
+
+print(jsonc.stringify({
+	enabled = enabled,
+	show_overview = show_ov,
+	wan_dev = wdev,
+	cycle_id = cycle_id,
+	next_reset = next_reset_str,
+	days_left = days_left,
+	cap_gb = cap_gb,
+	reset_day = reset_day,
+	warn_pct = warn_pct,
+	crit_pct = crit_pct,
+	used_gb = used_gb,
+	rx_gb = rx_gb,
+	tx_gb = tx_gb,
+	total_bytes = total_bytes,
+	rx_bytes = st.rx_total or 0,
+	tx_bytes = st.tx_total or 0,
+	used_pct = pct,
+	daily_avg_gb = daily_avg_gb,
+	projected_days_left = proj_days,
+	level = level,
+	rx_rate_bps = st.rx_rate_bps or 0,
+	tx_rate_bps = st.tx_rate_bps or 0,
+	updated_at = os.date("%Y-%m-%d %H:%M:%S", now_t),
+	talkers = top_talkers
+}))
+' 2>/dev/null
+}
+
+case "${1:-status}" in
+	--sample)
+		run_lua_quota sample
+		;;
+	--status|status)
+		run_lua_quota status
+		;;
+	--reset)
+		run_lua_quota reset
+		;;
+	--save)
+		en="${2:-1}"; cap="${3:-100}"; rday="${4:-1}"; wp="${5:-80}"; cp="${6:-95}"; ov="${7:-1}"
+		case "$en" in 0|1) ;; *) en=1 ;; esac
+		case "$ov" in 0|1) ;; *) ov=1 ;; esac
+		echo "$cap" | grep -Eq '^[0-9]+$' || cap=100
+		echo "$rday" | grep -Eq '^[0-9]+$' || rday=1
+		echo "$wp" | grep -Eq '^[0-9]+$' || wp=80
+		echo "$cp" | grep -Eq '^[0-9]+$' || cp=95
+		[ "$cap" -lt 1 ] && cap=1
+		[ "$rday" -lt 1 ] && rday=1
+		[ "$rday" -gt 28 ] && rday=28
+		uci -q set x28_quota.main=settings
+		uci -q set "x28_quota.main.enabled=$en"
+		uci -q set "x28_quota.main.cap_gb=$cap"
+		uci -q set "x28_quota.main.reset_day=$rday"
+		uci -q set "x28_quota.main.warn_pct=$wp"
+		uci -q set "x28_quota.main.crit_pct=$cp"
+		uci -q set "x28_quota.main.show_overview=$ov"
+		uci -q commit x28_quota
+		run_lua_quota status
+		;;
+	*)
+		echo "Usage: $0 [--sample | --status | --save <en> <cap_gb> <reset_day> <warn> <crit> <ov> | --reset]" >&2
+		exit 1
+		;;
+esac

@@ -1,0 +1,174 @@
+// Proton2025 Theme - Package install RPC module
+// Copyright 2025-2026 ChesterGoodiny
+// Licensed under the Apache License, Version 2.0
+// See LICENSE and NOTICE for details.
+
+'use strict';
+
+import { popen, lstat, readfile, mkdir, rename, rmdir, unlink } from 'fs';
+
+// rpcd grants these methods to the stock package manager's write group.
+// Only the session injected by ubus may claim a batch. Keep it out of paths,
+// files, command lines and replies. A restart invalidates outstanding batches.
+const batches = {};
+const MAX_FILES = 32;
+const MAX_BATCHES = 16;
+const MAX_OUTPUT = 65536;
+const TTL = 1800;
+
+function owner(request) {
+	let sid = request.args?.ubus_rpc_session;
+	return type(sid) == 'string' && match(sid, /^[0-9a-f]{32}$/) &&
+		sid != '00000000000000000000000000000000' ? sid : null;
+}
+
+function randomId() {
+	let id = replace(trim(readfile('/proc/sys/kernel/random/uuid') || ''), '-', '');
+	return match(id, /^[0-9a-f]{32}$/) ? id : null;
+}
+
+function discard(dir, batch) {
+	for (let name in batch.names)
+		unlink(dir + '/' + name);
+	rmdir(dir);
+}
+
+function expire() {
+	let now = time();
+	for (let id in keys(batches)) {
+		let batch = batches[id];
+		if (now >= batch.expires) {
+			delete batches[id];
+			discard(batch.dir, batch);
+		}
+	}
+}
+
+function probe(request) {
+	expire();
+	return { ready: !!owner(request) };
+}
+
+function begin(request) {
+	let sid = owner(request);
+	let count = request.args?.count;
+	if (!sid || type(count) != 'int' || count < 1 || count > MAX_FILES)
+		return { error: 'Invalid package upload request' };
+
+	expire();
+	let id = randomId();
+	if (!id || length(keys(batches)) >= MAX_BATCHES)
+		return { error: 'Upload unavailable' };
+
+	let dir = '/tmp/proton-upload-' + id;
+	if (!mkdir(dir, 0700))
+		return { error: 'Cannot allocate upload directory' };
+
+	let ext = lstat('/usr/bin/apk') ? 'apk' : 'ipk';
+	let names = [];
+	for (let i = 1; i <= count; i++)
+		push(names, i + '.' + ext);
+
+	batches[id] = { sid, dir, ext, names, expires: time() + TTL };
+	return { batch: id, ext };
+}
+
+// Consume the batch exactly once, including failed installs and cancellations.
+function take(request) {
+	let id = request.args?.batch;
+	if (type(id) != 'string' || !match(id, /^[0-9a-f]{32}$/))
+		return null;
+
+	expire();
+	let batch = batches[id];
+	if (!batch || batch.sid !== owner(request))
+		return null;
+
+	delete batches[id];
+	return batch;
+}
+
+function cleanup(request) {
+	let batch = take(request);
+	if (batch)
+		discard(batch.dir, batch);
+	return { success: true };
+}
+
+function install(batch, work, args) {
+	let apk = batch.ext == 'apk';
+	let argv = apk ? [ 'apk', 'add' ] : [ 'opkg', 'install' ];
+	if (apk && args.allow_untrusted === true)
+		push(argv, '--allow-untrusted');
+	if (args.overwrite === true)
+		push(argv, '--force-overwrite');
+
+	// Move into a private directory outside the CGI write ACL. Check the
+	// staged objects themselves, without following symbolic links.
+	for (let name in batch.names) {
+		let path = work + '/' + name;
+		if (!rename(batch.dir + '/' + name, path))
+			return { code: 255, stderr: 'Incomplete package upload' };
+
+		let st = lstat(path);
+		if (!st || st.type != 'file' || st.nlink != 1 || st.size < 1)
+			return { code: 255, stderr: 'Invalid package file' };
+
+		push(argv, path);
+	}
+
+	// All argv components are fixed flags or server-generated paths. The
+	// lock is shared with LuCI. Output belongs exclusively to this operation.
+	let command = join(' ', argv);
+	let proc = popen('umask 077; exec flock -x /tmp/ipkg.lock ' + command +
+		' </dev/null >' + work + '/out 2>' + work + '/err', 'r');
+	if (!proc)
+		return { code: 255, stderr: 'Cannot start package manager' };
+
+	let code = proc.close();
+	let result = { code: type(code) == 'int' && code >= 0 ? code : 255, pkmcmd: command };
+	let stdout = trim(readfile(work + '/out', MAX_OUTPUT) || '');
+	let stderr = trim(readfile(work + '/err', MAX_OUTPUT) || '');
+	if (stdout) result.stdout = stdout;
+	if (stderr) result.stderr = stderr;
+	return result;
+}
+
+function installLocal(request) {
+	let batch = take(request);
+	if (!batch)
+		return { code: 255, stderr: 'Invalid or expired upload' };
+
+	let id = randomId();
+	let work = '/tmp/proton-install-' + id;
+	if (!id || !mkdir(work, 0700)) {
+		discard(batch.dir, batch);
+		return { code: 255, stderr: 'Cannot allocate install directory' };
+	}
+
+	let result;
+	try {
+		result = install(batch, work, request.args);
+	}
+	catch (e) {
+		result = { code: 255, stderr: 'Package installation failed' };
+	}
+
+	unlink(work + '/out');
+	unlink(work + '/err');
+	discard(work, batch);
+	discard(batch.dir, batch);
+	return result;
+}
+
+return {
+	'luci.proton-packages': {
+		probe: { args: {}, call: probe },
+		begin: { args: { count: 0 }, call: begin },
+		installLocal: {
+			args: { batch: '', overwrite: false, allow_untrusted: false },
+			call: installLocal
+		},
+		cleanup: { args: { batch: '' }, call: cleanup }
+	}
+};

@@ -1,0 +1,13 @@
+{
+	"luci-app-x28-diag": {
+		"description": "Grant access to X28 direct-WAN network diagnostics wrapper",
+		"read": {
+			"file": {
+				"/usr/bin/x28-diag": [ "exec", "list" ]
+			},
+			"ubus": {
+				"file": [ "exec", "stat" ]
+			}
+		}
+	}
+}

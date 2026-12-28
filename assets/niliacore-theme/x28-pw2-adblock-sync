@@ -1,0 +1,48 @@
+#!/bin/sh
+# Ensures PassWall 2 standalone dnsmasq instances (port 2003) always include
+# AdBlock-Fast's servers-file even if PassWall 2 booted before adblock-fast,
+# and optionally sends SIGHUP (--reload) to apply freshly updated blocklists.
+SERVERS_FILE="/var/run/adblock-fast/dnsmasq.servers"
+SERVERS_LINE="servers-file=${SERVERS_FILE}"
+FORCE_RELOAD=0
+[ "$1" = "--reload" ] && FORCE_RELOAD=1
+
+[ -s "$SERVERS_FILE" ] || exit 0
+[ -d /tmp/etc/passwall2/acl ] || exit 0
+
+synced=0
+reloaded=0
+
+for conf in /tmp/etc/passwall2/acl/*_dnsmasq.conf; do
+	[ -f "$conf" ] || continue
+	base=$(basename "$conf" _dnsmasq.conf)
+	pidfile="/tmp/etc/passwall2/acl/${base}_dnsmasq.pid"
+	bin="/tmp/etc/passwall2/bin/dnsmasq_${base}"
+	[ -x "$bin" ] || bin="/usr/sbin/dnsmasq"
+
+	pid=""
+	[ -f "$pidfile" ] && pid=$(cat "$pidfile" 2>/dev/null)
+
+	if ! grep -q "^${SERVERS_LINE}$" "$conf" 2>/dev/null; then
+		echo "$SERVERS_LINE" >> "$conf"
+		if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+			kill "$pid" 2>/dev/null
+			sleep 1
+			kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null
+		fi
+		"$bin" -C "$conf" -x "$pidfile" >/dev/null 2>&1
+		synced=$((synced + 1))
+	elif [ "$FORCE_RELOAD" -eq 1 ]; then
+		if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+			kill -HUP "$pid" 2>/dev/null && reloaded=$((reloaded + 1))
+		fi
+	fi
+done
+
+if [ "$synced" -gt 0 ]; then
+	msg="Injected AdBlock servers-file into ${synced} PassWall2 dnsmasq instance(s) and restarted"
+	logger -t x28-adblock "$msg"
+	mkdir -p /tmp/log
+	echo "$(date '+%F %T') [x28-adblock] $msg" >> /tmp/log/x28-events.log
+fi
+exit 0

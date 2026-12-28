@@ -1,0 +1,7 @@
+config settings 'main'
+	option enabled '1'
+	option cap_gb '100'
+	option reset_day '1'
+	option warn_pct '80'
+	option crit_pct '95'
+	option show_overview '1'

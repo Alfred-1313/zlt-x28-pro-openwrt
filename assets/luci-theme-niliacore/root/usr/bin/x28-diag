@@ -1,0 +1,433 @@
+#!/bin/sh
+# X28 Dual-Mode Network Diagnostics Wrapper
+#   Direct WAN mode: ping | ping6 | traceroute | traceroute6 | nslookup | arpscan
+#   PassWall 2 mode: pw2-ping | pw2-ping6 | pw2-trace | pw2-trace6 | pw2-nslookup
+# Usage: x28-diag <action> <target>
+
+ACTION="$1"
+TARGET="$2"
+
+die() {
+	echo "x28-diag: $*" >&2
+	exit 1
+}
+
+[ -n "$ACTION" ] || die "usage: x28-diag <action> [target]"
+
+if [ "$ACTION" = "status" ]; then
+	WAN4_DEV=$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+	if [ -z "$WAN4_DEV" ] && command -v ubus >/dev/null 2>&1 && command -v jsonfilter >/dev/null 2>&1; then
+		WAN4_DEV=$(ubus call network.interface.wan status 2>/dev/null | jsonfilter -e '@.l3_device' 2>/dev/null)
+	fi
+	WAN_DNS=""
+	if [ -r /tmp/resolv.conf.d/resolv.conf.auto ]; then
+		WAN_DNS=$(awk '/^[[:space:]]*nameserver[[:space:]]+/ && $2 !~ /^(127\.|::1$)/ {print $2; exit}' /tmp/resolv.conf.d/resolv.conf.auto)
+	fi
+	PW2_INST=0
+	[ -x /etc/init.d/passwall2 ] && PW2_INST=1
+	PW2_RUN=0
+	if pgrep -f "/xray" >/dev/null 2>&1 || pgrep -x xray >/dev/null 2>&1; then
+		PW2_RUN=1
+	fi
+	PW2_REM=""
+	if [ "$PW2_INST" = "1" ]; then
+		_gn=$(uci -q get passwall2.@global[0].node)
+		_dn=$(uci -q get "passwall2.${_gn}.default_node")
+		_id="$_gn"
+		[ -n "$_dn" ] && [ "$_dn" != "_direct" ] && [ "$_dn" != "_blackhole" ] && _id="$_dn"
+		[ -n "$_id" ] && PW2_REM=$(uci -q get "passwall2.${_id}.remarks")
+		[ -n "$PW2_REM" ] || PW2_REM="$_id"
+	fi
+	PW2_ST=$(cat /tmp/x28-pw2-watchdog.state 2>/dev/null | head -n 1)
+	_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\r\n'; }
+	printf '{"wan_dev":"%s","wan_dns":"%s","pw2_installed":%s,"pw2_running":%s,"pw2_node":"%s","pw2_state":"%s"}\n' \
+		"$(_esc "$WAN4_DEV")" "$(_esc "$WAN_DNS")" \
+		"$([ "$PW2_INST" = "1" ] && echo true || echo false)" \
+		"$([ "$PW2_RUN" = "1" ] && echo true || echo false)" \
+		"$(_esc "$PW2_REM")" "$(_esc "$PW2_ST")"
+	exit 0
+fi
+
+[ -n "$TARGET" ] || die "usage: x28-diag <action> <target>"
+
+# Strict input validation (prevent option injection or shell metacharacters)
+case "$TARGET" in
+	-*) die "invalid target '$TARGET'" ;;
+esac
+
+if [ "$ACTION" = "arpscan" ]; then
+	echo "$TARGET" | grep -Eq '^[A-Za-z0-9._-]+$' || die "invalid interface '$TARGET'"
+	[ -x /usr/bin/arp-scan ] || die "arp-scan not installed"
+	exec /usr/bin/arp-scan -l -I "$TARGET"
+fi
+
+echo "$TARGET" | grep -Eq '^[A-Za-z0-9._:-]+$' || die "invalid target '$TARGET'"
+
+# Detect default WAN interfaces
+WAN4_DEV=$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+WAN6_DEV=$(ip -6 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+if [ -z "$WAN4_DEV" ] && command -v ubus >/dev/null 2>&1 && command -v jsonfilter >/dev/null 2>&1; then
+	WAN4_DEV=$(ubus call network.interface.wan status 2>/dev/null | jsonfilter -e '@.l3_device' 2>/dev/null)
+fi
+
+# Collect direct upstream WAN ISP DNS servers (whitelisted in PassWall 2 IPSET_DIRECT)
+get_wan_dns_list() {
+	_list=""
+	if [ -r /tmp/resolv.conf.d/resolv.conf.auto ]; then
+		_list=$(awk '/^[[:space:]]*nameserver[[:space:]]+/ {print $2}' /tmp/resolv.conf.d/resolv.conf.auto | grep -vE '^(127\.|::1$)')
+	fi
+	if [ -z "$_list" ] && command -v ubus >/dev/null 2>&1 && command -v jsonfilter >/dev/null 2>&1; then
+		_list=$(ubus call network.interface.wan status 2>/dev/null | jsonfilter -e '@["dns-server"][*]' 2>/dev/null)
+	fi
+	if [ -z "$_list" ]; then
+		_list="1.1.1.1
+8.8.8.8"
+	fi
+	printf '%s\n' "$_list" | awk '!seen[$0]++'
+}
+
+is_ipv4() {
+	echo "$1" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$'
+}
+
+is_ipv6() {
+	echo "$1" | grep -Eq '^[0-9a-fA-F:]+$' && echo "$1" | grep -q ':'
+}
+
+is_local_domain() {
+	case "$1" in
+		*.lan|*.local|localhost) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+# Resolve hostname directly against WAN ISP DNS (never 127.0.0.1 / PassWall 2 DNS)
+RESOLVED_IP=""
+USED_DNS=""
+
+resolve_direct() {
+	_host="$1"
+	_fam="$2" # 4 or 6
+
+	if [ "$_fam" = "4" ] && is_ipv4 "$_host"; then
+		RESOLVED_IP="$_host"
+		USED_DNS="literal"
+		return 0
+	fi
+	if [ "$_fam" = "6" ] && is_ipv6 "$_host"; then
+		RESOLVED_IP="$_host"
+		USED_DNS="literal"
+		return 0
+	fi
+
+	if is_local_domain "$_host"; then
+		_servers="127.0.0.1"
+	else
+		_servers=$(get_wan_dns_list)
+	fi
+
+	for _dns in $_servers; do
+		_ip=""
+		if [ -x /usr/bin/dig ]; then
+			if [ "$_fam" = "6" ]; then
+				_ip=$(/usr/bin/dig +short +time=2 +tries=1 "@$_dns" "$_host" AAAA 2>/dev/null | awk '/^[0-9a-fA-F:]+$/ && /:/ {print; exit}')
+			else
+				_ip=$(/usr/bin/dig +short +time=2 +tries=1 "@$_dns" "$_host" A 2>/dev/null | awk '/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ {print; exit}')
+			fi
+		else
+			if [ "$_fam" = "6" ]; then
+				_ip=$(/usr/bin/nslookup -type=AAAA "$_host" "$_dns" 2>/dev/null | awk '/^Address:[[:space:]]/ && $2 ~ /:/ {print $2; exit}')
+			else
+				_ip=$(/usr/bin/nslookup -type=A "$_host" "$_dns" 2>/dev/null | awk '/^Address:[[:space:]]/ && $2 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ {print $2; exit}')
+			fi
+		fi
+		if [ -n "$_ip" ]; then
+			RESOLVED_IP="$_ip"
+			USED_DNS="$_dns"
+			return 0
+		fi
+	done
+	return 1
+}
+
+get_egress_dev() {
+	_fam="$1"
+	_ip="$2"
+	_dev=$(ip "-$_fam" route get "$_ip" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+	if [ -z "$_dev" ]; then
+		[ "$_fam" = "6" ] && _dev="$WAN6_DEV" || _dev="$WAN4_DEV"
+	fi
+	printf '%s' "$_dev"
+}
+
+# Read PassWall 2 active state & configured primary node
+PW2_RUNNING=0
+PW2_NODE_ID=""
+PW2_REMARKS=""
+PW2_ADDR=""
+PW2_PORT=""
+
+load_pw2_info() {
+	if pgrep -f "/xray" >/dev/null 2>&1 || pgrep -x xray >/dev/null 2>&1; then
+		PW2_RUNNING=1
+	else
+		PW2_RUNNING=0
+	fi
+	_gnode=$(uci -q get passwall2.@global[0].node)
+	_def=$(uci -q get "passwall2.${_gnode}.default_node")
+	if [ -n "$_def" ] && [ "$_def" != "_direct" ] && [ "$_def" != "_blackhole" ]; then
+		PW2_NODE_ID="$_def"
+	else
+		PW2_NODE_ID="$_gnode"
+	fi
+	if [ -n "$PW2_NODE_ID" ]; then
+		PW2_REMARKS=$(uci -q get "passwall2.${PW2_NODE_ID}.remarks")
+		PW2_ADDR=$(uci -q get "passwall2.${PW2_NODE_ID}.address")
+		PW2_PORT=$(uci -q get "passwall2.${PW2_NODE_ID}.port")
+	fi
+	[ -n "$PW2_REMARKS" ] || PW2_REMARKS="${PW2_NODE_ID:-none}"
+}
+
+case "$ACTION" in
+	nslookup)
+		if is_local_domain "$TARGET"; then
+			echo "[Local DNS] Server: 127.0.0.1 (local .lan domain)"
+			echo ""
+			exec /usr/bin/nslookup "$TARGET" 127.0.0.1
+		fi
+		DNS_LIST=$(get_wan_dns_list)
+		LAST_OUT=""
+		LAST_RC=1
+		for _dns in $DNS_LIST; do
+			_out=$(/usr/bin/nslookup "$TARGET" "$_dns" 2>&1)
+			_rc=$?
+			LAST_OUT="$_out"
+			LAST_RC=$_rc
+			if ! echo "$_out" | grep -qiE 'timed out|no servers could be reached|connection refused'; then
+				echo "[Direct WAN] Interface: ${WAN4_DEV:-auto} | ISP DNS: $_dns (PassWall 2 bypassed)"
+				echo ""
+				printf '%s\n' "$_out"
+				exit $_rc
+			fi
+		done
+		echo "[Direct WAN] Interface: ${WAN4_DEV:-auto} | DNS lookup failed across WAN servers" >&2
+		printf '%s\n' "$LAST_OUT"
+		exit $LAST_RC
+		;;
+
+	ping|ping6)
+		FAM="4"
+		PING_BIN="/bin/ping"
+		PING_FAM_ARG="-4"
+		if [ "$ACTION" = "ping6" ]; then
+			FAM="6"
+			PING_BIN="/bin/ping6"
+			[ -x "$PING_BIN" ] || PING_BIN="/bin/ping"
+			PING_FAM_ARG="-6"
+		fi
+
+		if ! resolve_direct "$TARGET" "$FAM"; then
+			_first_dns=$(get_wan_dns_list | head -n 1)
+			echo "[Direct WAN] DNS (${_first_dns:-none}) could not resolve '$TARGET' (IPv${FAM} record not found)" >&2
+			exit 1
+		fi
+
+		EGRESS_DEV=$(get_egress_dev "$FAM" "$RESOLVED_IP")
+		if [ "$USED_DNS" = "literal" ]; then
+			echo "[Direct] Interface: ${EGRESS_DEV:-auto} | Target: $RESOLVED_IP (PassWall 2 bypassed)"
+		else
+			echo "[Direct] Interface: ${EGRESS_DEV:-auto} | DNS ($USED_DNS): $TARGET -> $RESOLVED_IP (PassWall 2 bypassed)"
+		fi
+		echo ""
+
+		if [ -n "$EGRESS_DEV" ] && [ "$EGRESS_DEV" != "lo" ]; then
+			exec "$PING_BIN" "$PING_FAM_ARG" -c 5 -W 2 -I "$EGRESS_DEV" "$RESOLVED_IP"
+		else
+			exec "$PING_BIN" "$PING_FAM_ARG" -c 5 -W 2 "$RESOLVED_IP"
+		fi
+		;;
+
+	traceroute|traceroute6)
+		FAM="4"
+		[ "$ACTION" = "traceroute6" ] && FAM="6"
+
+		if ! resolve_direct "$TARGET" "$FAM"; then
+			_first_dns=$(get_wan_dns_list | head -n 1)
+			echo "[Direct WAN] DNS (${_first_dns:-none}) could not resolve '$TARGET' (IPv${FAM} record not found)" >&2
+			exit 1
+		fi
+
+		EGRESS_DEV=$(get_egress_dev "$FAM" "$RESOLVED_IP")
+		if [ "$USED_DNS" = "literal" ]; then
+			echo "[Direct] Interface: ${EGRESS_DEV:-auto} | Target: $RESOLVED_IP | Mode: ICMP mark 0xff (PassWall 2 bypassed)"
+		else
+			echo "[Direct] Interface: ${EGRESS_DEV:-auto} | DNS ($USED_DNS): $TARGET -> $RESOLVED_IP | Mode: ICMP mark 0xff (PassWall 2 bypassed)"
+		fi
+		echo ""
+
+		if [ -x /usr/sbin/mtr ]; then
+			if [ -n "$EGRESS_DEV" ] && [ "$EGRESS_DEV" != "lo" ]; then
+				exec /usr/sbin/mtr -r -w -n -c 2 -Z 1 -G 1 -m 20 -M 255 -I "$EGRESS_DEV" "-$FAM" "$RESOLVED_IP"
+			else
+				exec /usr/sbin/mtr -r -w -n -c 2 -Z 1 -G 1 -m 20 -M 255 "-$FAM" "$RESOLVED_IP"
+			fi
+		fi
+
+		TR_BIN="/bin/traceroute"
+		[ "$FAM" = "6" ] && [ -x /bin/traceroute6 ] && TR_BIN="/bin/traceroute6"
+		if [ -n "$EGRESS_DEV" ] && [ "$EGRESS_DEV" != "lo" ]; then
+			exec "$TR_BIN" "-$FAM" -q 1 -w 1 -n -m 15 -i "$EGRESS_DEV" "$RESOLVED_IP"
+		else
+			exec "$TR_BIN" "-$FAM" -q 1 -w 1 -n -m 15 "$RESOLVED_IP"
+		fi
+		;;
+
+	pw2-nslookup)
+		load_pw2_info
+		if [ "$PW2_RUNNING" = "1" ]; then
+			echo "[PassWall 2] Active Node: $PW2_REMARKS"
+			echo "[PassWall 2] DNS: 127.0.0.1:53 (PassWall 2 -> Xray DNS)"
+		else
+			_st=$(cat /tmp/x28-pw2-watchdog.state 2>/dev/null | head -n 1)
+			echo "[PassWall 2] Status: Paused${_st:+ ($_st)}"
+			echo "[PassWall 2] DNS: 127.0.0.1:53 (local dnsmasq)"
+		fi
+		echo ""
+		exec /usr/bin/nslookup "$TARGET" 127.0.0.1
+		;;
+
+	pw2-ping|pw2-ping6)
+		load_pw2_info
+		if [ "$PW2_RUNNING" != "1" ]; then
+			_st=$(cat /tmp/x28-pw2-watchdog.state 2>/dev/null | head -n 1)
+			echo "[PassWall 2] Service is not running${_st:+ ($_st)}."
+			echo "Configured Node: $PW2_REMARKS (${PW2_ADDR:-?}:${PW2_PORT:-?})"
+			echo ""
+			echo "Switch to 'Direct WAN' to test your ISP connection directly, or start PassWall 2 first."
+			exit 1
+		fi
+
+		FAM_FLAG="-4"
+		[ "$ACTION" = "pw2-ping6" ] && FAM_FLAG="-6"
+		URL_HOST="$TARGET"
+		is_ipv6 "$TARGET" && URL_HOST="[$TARGET]"
+		SCHEME="https"
+
+		echo "[PassWall 2] Active Node: $PW2_REMARKS | TCP/HTTPS Latency Test -> $TARGET (5 probes)"
+		echo ""
+
+		OK_CNT=0
+		TCP_SUM=0
+		TCP_MIN=999999
+		TCP_MAX=0
+		TOT_SUM=0
+		TOT_MIN=999999
+		TOT_MAX=0
+
+		for _seq in 1 2 3 4 5; do
+			_res=$(curl "$FAM_FLAG" -k -sS -o /dev/null --connect-timeout 4 --max-time 6 \
+				-w "%{remote_ip}|%{http_code}|%{time_namelookup}|%{time_connect}|%{time_appconnect}|%{time_total}" \
+				"${SCHEME}://${URL_HOST}/" 2>&1)
+			_rc=$?
+
+			# If probe 1 fails TLS/443 connect, retry once on plain HTTP port 80
+			if [ "$_seq" = "1" ] && [ "$_rc" -ne 0 ] && [ "$SCHEME" = "https" ]; then
+				_res2=$(curl "$FAM_FLAG" -sS -o /dev/null --connect-timeout 4 --max-time 6 \
+					-w "%{remote_ip}|%{http_code}|%{time_namelookup}|%{time_connect}|%{time_appconnect}|%{time_total}" \
+					"http://${URL_HOST}/" 2>&1)
+				if [ $? -eq 0 ]; then
+					SCHEME="http"
+					_res="$_res2"
+					_rc=0
+				fi
+			fi
+
+			if [ "$_rc" -eq 0 ]; then
+				_ip=$(echo "$_res" | awk -F'|' '{print $1}')
+				_code=$(echo "$_res" | awk -F'|' '{print $2}')
+				_dns_ms=$(echo "$_res" | awk -F'|' '{printf "%d", ($3 + 0) * 1000}')
+				_tcp_ms=$(echo "$_res" | awk -F'|' '{printf "%d", ($4 + 0) * 1000}')
+				_tls_ms=$(echo "$_res" | awk -F'|' '{printf "%d", ($5 + 0) * 1000}')
+				_tot_ms=$(echo "$_res" | awk -F'|' '{printf "%d", ($6 + 0) * 1000}')
+				printf "seq=%d  ip=%-15s  http=%-3s  dns=%4dms  tcp=%4dms  tls=%4dms  total=%4dms\n" \
+					"$_seq" "${_ip:-?}" "${_code:-000}" "$_dns_ms" "$_tcp_ms" "$_tls_ms" "$_tot_ms"
+				OK_CNT=$((OK_CNT + 1))
+				TCP_SUM=$((TCP_SUM + _tcp_ms))
+				TOT_SUM=$((TOT_SUM + _tot_ms))
+				[ "$_tcp_ms" -lt "$TCP_MIN" ] && TCP_MIN="$_tcp_ms"
+				[ "$_tcp_ms" -gt "$TCP_MAX" ] && TCP_MAX="$_tcp_ms"
+				[ "$_tot_ms" -lt "$TOT_MIN" ] && TOT_MIN="$_tot_ms"
+				[ "$_tot_ms" -gt "$TOT_MAX" ] && TOT_MAX="$_tot_ms"
+			else
+				_err=$(echo "$_res" | head -n 1 | sed 's/|.*//')
+				printf "seq=%d  TIMEOUT / FAILED (%s)\n" "$_seq" "${_err:-exit $_rc}"
+			fi
+		done
+
+		LOSS=$(( (5 - OK_CNT) * 20 ))
+		echo ""
+		echo "--- $TARGET PassWall 2 (${SCHEME}) latency statistics ---"
+		echo "5 probes transmitted, $OK_CNT succeeded, ${LOSS}% loss"
+		if [ "$OK_CNT" -gt 0 ]; then
+			TCP_AVG=$((TCP_SUM / OK_CNT))
+			TOT_AVG=$((TOT_SUM / OK_CNT))
+			echo "tcp connect min/avg/max = ${TCP_MIN}/${TCP_AVG}/${TCP_MAX} ms | total min/avg/max = ${TOT_MIN}/${TOT_AVG}/${TOT_MAX} ms"
+			exit 0
+		fi
+		exit 1
+		;;
+
+	pw2-trace|pw2-trace6)
+		load_pw2_info
+		FAM="4"
+		[ "$ACTION" = "pw2-trace6" ] && FAM="6"
+
+		if [ "$PW2_RUNNING" = "1" ]; then
+			echo "[PassWall 2] Status: Running | Active Node: $PW2_REMARKS (${PW2_ADDR:-?}:${PW2_PORT:-?})"
+			_trace=$(curl -4 -sS --connect-timeout 4 --max-time 6 https://1.1.1.1/cdn-cgi/trace 2>/dev/null)
+			_ex_ip=$(echo "$_trace" | awk -F'=' '/^ip=/{print $2}')
+			_ex_loc=$(echo "$_trace" | awk -F'=' '/^loc=/{print $2}')
+			_ex_colo=$(echo "$_trace" | awk -F'=' '/^colo=/{print $2}')
+			if [ -n "$_ex_ip" ]; then
+				echo "[PassWall 2] Proxy Exit IP: $_ex_ip (Country: ${_ex_loc:-?} | CF Edge: ${_ex_colo:-?})"
+			else
+				echo "[PassWall 2] Proxy Exit IP: unreachable (tunnel probe timed out)"
+			fi
+			_t_ip=$(/usr/bin/dig +short +time=2 +tries=1 @127.0.0.1 "$TARGET" A 2>/dev/null | awk '/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ {print; exit}')
+			[ -n "$_t_ip" ] && echo "[PassWall 2] Target DNS ($TARGET): $_t_ip"
+		else
+			_st=$(cat /tmp/x28-pw2-watchdog.state 2>/dev/null | head -n 1)
+			echo "[PassWall 2] Status: Paused${_st:+ ($_st)} | Configured Node: $PW2_REMARKS (${PW2_ADDR:-?}:${PW2_PORT:-?})"
+		fi
+
+		echo ""
+		echo "Note: Encrypted proxy tunnels do not expose intermediate hops inside the tunnel."
+		if [ -z "$PW2_ADDR" ]; then
+			echo "No PassWall 2 proxy server address is configured."
+			exit 1
+		fi
+
+		if ! resolve_direct "$PW2_ADDR" "$FAM"; then
+			echo "Direct WAN DNS could not resolve proxy server '$PW2_ADDR' (IPv${FAM})." >&2
+			exit 1
+		fi
+		EGRESS_DEV=$(get_egress_dev "$FAM" "$RESOLVED_IP")
+		echo "Tracing direct ISP path to proxy server $PW2_ADDR -> $RESOLVED_IP via ${EGRESS_DEV:-auto}:"
+		echo ""
+
+		if [ -x /usr/sbin/mtr ]; then
+			if [ -n "$EGRESS_DEV" ] && [ "$EGRESS_DEV" != "lo" ]; then
+				exec /usr/sbin/mtr -r -w -n -c 2 -Z 1 -G 1 -m 20 -M 255 -I "$EGRESS_DEV" "-$FAM" "$RESOLVED_IP"
+			else
+				exec /usr/sbin/mtr -r -w -n -c 2 -Z 1 -G 1 -m 20 -M 255 "-$FAM" "$RESOLVED_IP"
+			fi
+		fi
+		TR_BIN="/bin/traceroute"
+		[ "$FAM" = "6" ] && [ -x /bin/traceroute6 ] && TR_BIN="/bin/traceroute6"
+		exec "$TR_BIN" "-$FAM" -q 1 -w 1 -n -m 15 "$RESOLVED_IP"
+		;;
+
+	*)
+		die "unknown action '$ACTION'"
+		;;
+esac

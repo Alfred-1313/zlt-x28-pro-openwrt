@@ -1,0 +1,14 @@
+{
+	"admin/services/x28_pw2bench": {
+		"title": "Proxy Stability",
+		"order": 62,
+		"action": {
+			"type": "view",
+			"path": "x28_pw2bench/main"
+		},
+		"depends": {
+			"acl": [ "luci-app-x28-pw2bench" ],
+			"uci": { "passwall2": true }
+		}
+	}
+}

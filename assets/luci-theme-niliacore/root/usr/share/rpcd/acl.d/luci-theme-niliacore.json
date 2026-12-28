@@ -1,0 +1,136 @@
+{
+    "luci-theme-niliacore": {
+        "description": "NiliaCore theme - temperature sensors, theme settings, and search cache",
+        "read": {
+            "ubus": {
+                "luci.proton-temp": [
+                    "getSensors",
+                    "getThresholds",
+                    "getIntegrations"
+                ],
+                "luci.proton-system": [
+                    "getSystemInfo"
+                ],
+                "luci.proton-search-cache": [
+                    "loadCache",
+                    "loadCacheChunk"
+                ],
+                "luci.proton-settings": [
+                    "getSettings",
+                    "getVersion",
+                    "getLocaleStatus",
+                    "checkUpdate"
+                ],
+                "system": [
+                    "board",
+                    "info"
+                ],
+                "network.interface": [
+                    "dump"
+                ],
+                "network.device": [
+                    "status"
+                ],
+                "luci-rpc": [
+                    "getDHCPLeases"
+                ]
+            },
+            "uci": [
+                "niliacore",
+                "network",
+                "wireless",
+                "dhcp"
+            ]
+        },
+        "write": {
+            "ubus": {
+                "luci.proton-temp": [
+                    "setThresholds",
+                    "resetPeaks"
+                ],
+                "luci.proton-settings": [
+                    "setSetting",
+                    "setSettings",
+                    "resetSettings",
+                    "syncLocale",
+                    "installUpdate"
+                ],
+                "luci.proton-search-cache": [
+                    "saveCache",
+                    "saveCacheChunk",
+                    "commitCache",
+                    "clearCache"
+                ]
+            },
+            "uci": [
+                "niliacore"
+            ]
+        }
+    },
+    "luci-app-package-manager": {
+        "description": "Grant access to package management",
+        "write": {
+            "ubus": {
+                "luci.proton-packages": [
+                    "probe",
+                    "begin",
+                    "installLocal",
+                    "cleanup"
+                ]
+            },
+            "file": {
+                "/tmp/proton-upload-????????????????????????????????/[1-9].ipk": [
+                    "write"
+                ],
+                "/tmp/proton-upload-????????????????????????????????/[12][0-9].ipk": [
+                    "write"
+                ],
+                "/tmp/proton-upload-????????????????????????????????/3[0-2].ipk": [
+                    "write"
+                ],
+                "/tmp/proton-upload-????????????????????????????????/[1-9].apk": [
+                    "write"
+                ],
+                "/tmp/proton-upload-????????????????????????????????/[12][0-9].apk": [
+                    "write"
+                ],
+                "/tmp/proton-upload-????????????????????????????????/3[0-2].apk": [
+                    "write"
+                ]
+            }
+        }
+    },
+    "luci-app-opkg": {
+        "description": "Grant access to package management",
+        "write": {
+            "ubus": {
+                "luci.proton-packages": [
+                    "probe",
+                    "begin",
+                    "installLocal",
+                    "cleanup"
+                ]
+            },
+            "file": {
+                "/tmp/proton-upload-????????????????????????????????/[1-9].ipk": [
+                    "write"
+                ],
+                "/tmp/proton-upload-????????????????????????????????/[12][0-9].ipk": [
+                    "write"
+                ],
+                "/tmp/proton-upload-????????????????????????????????/3[0-2].ipk": [
+                    "write"
+                ],
+                "/tmp/proton-upload-????????????????????????????????/[1-9].apk": [
+                    "write"
+                ],
+                "/tmp/proton-upload-????????????????????????????????/[12][0-9].apk": [
+                    "write"
+                ],
+                "/tmp/proton-upload-????????????????????????????????/3[0-2].apk": [
+                    "write"
+                ]
+            }
+        }
+    }
+}

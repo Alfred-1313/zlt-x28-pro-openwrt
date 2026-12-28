@@ -1,0 +1,10 @@
+/*
+ * luci-app-statistics: rrdtool.js renders theme-native Light and Dark PNGs,
+ * so no CSS invert filter is applied here.
+ */
+body[data-page^="admin-statistics-graphs"] #view img[src^="blob:"],
+body[data-page^="admin-statistics-graphs"] #view img[src*="/statistics/"] {
+    max-width: 100%;
+    height: auto;
+    border-radius: var(--proton-radius);
+}

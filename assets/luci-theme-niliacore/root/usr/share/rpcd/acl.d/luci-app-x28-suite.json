@@ -1,0 +1,22 @@
+{
+	"luci-app-x28-suite": {
+		"description": "Grant access to X28 Pro Suite (SIM Quota, RF Advisor, Telegram Bot, Guest Wi-Fi, Boot Guard & GitHub OTA)",
+		"read": {
+			"uci": [ "x28_quota", "x28_tgbot", "x28_ota" ],
+			"file": {
+				"/usr/bin/x28-quota": [ "exec" ],
+				"/usr/bin/x28-rflog": [ "exec" ],
+				"/usr/bin/x28-tgbot": [ "exec" ],
+				"/usr/bin/x28-guestwifi": [ "exec" ],
+				"/usr/bin/x28-bootguard": [ "exec" ],
+				"/usr/bin/x28-ota": [ "exec" ]
+			},
+			"ubus": {
+				"file": [ "exec" ]
+			}
+		},
+		"write": {
+			"uci": [ "x28_quota", "x28_tgbot", "x28_ota" ]
+		}
+	}
+}

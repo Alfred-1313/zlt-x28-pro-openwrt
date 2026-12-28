@@ -1,0 +1,190 @@
+#!/bin/sh
+# X28 NiliaCore Suite In-UI 1-Click GitHub OTA Updater (with SHA-256 verify + automatic rollback)
+# Usage: x28-ota [--status | --check | --apply | --rollback | --set-repo <owner/repo>]
+
+VER_FILE="/etc/x28-suite-version"
+CACHE_FILE="/tmp/x28-ota-latest.json"
+ROLLBACK_TGZ="/overlay/x28-ota-rollback.tar.gz"
+WORK_DIR="/tmp/x28-ota"
+
+get_repo() {
+	local r
+	r=$(uci -q get x28_ota.main.repo 2>/dev/null)
+	printf '%s' "${r:-ParhamGhafouri/zlt-x28-pro-openwrt}"
+}
+
+get_cur_ver() {
+	local v
+	v=$(cat "$VER_FILE" 2>/dev/null | tr -d ' \r\n')
+	printf '%s' "${v:-1.0.0}"
+}
+
+fetch_latest() {
+	local repo cur raw
+	repo="$(get_repo)"
+	cur="$(get_cur_ver)"
+	raw=$(curl -4 -fsSL --connect-timeout 6 --max-time 15 \
+		-H "Accept: application/vnd.github+json" \
+		-H "User-Agent: X28-NiliaCore-OTA/${cur}" \
+		"https://api.github.com/repos/${repo}/releases/latest" 2>/dev/null)
+
+	printf '%s' "$raw" | OTA_REPO="$repo" OTA_CUR="$cur" OTA_CACHE="$CACHE_FILE" lua -e '
+local jsonc = require("luci.jsonc")
+local repo = os.getenv("OTA_REPO")
+local cur = os.getenv("OTA_CUR") or "2.0.0"
+local cache = os.getenv("OTA_CACHE")
+local raw = io.read("*a") or ""
+local d = jsonc.parse(raw)
+
+local function semver_gt(a, b)
+	local function parts(s)
+		local x, y, z = tostring(s or ""):gsub("^v", ""):match("^(%d+)%.(%d+)%.(%d+)")
+		return tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0
+	end
+	local a1, a2, a3 = parts(a)
+	local b1, b2, b3 = parts(b)
+	if a1 ~= b1 then return a1 > b1 end
+	if a2 ~= b2 then return a2 > b2 end
+	return a3 > b3
+end
+
+local out = {
+	repo = repo,
+	repo_url = "https://github.com/" .. repo,
+	current = cur,
+	checked_at = os.date("%Y-%m-%d %H:%M:%S"),
+	newer = false,
+	latest = "",
+	tar_url = "",
+	sha_url = "",
+	release_url = "https://github.com/" .. repo .. "/releases",
+	notes = "",
+	error = ""
+}
+
+if type(d) ~= "table" or not d.tag_name then
+	out.error = "No published GitHub release found yet on " .. repo
+else
+	local tag = tostring(d.tag_name):gsub("^v", "")
+	out.latest = tag
+	out.release_url = tostring(d.html_url or out.release_url)
+	out.notes = tostring(d.body or ""):sub(1, 1500)
+	if type(d.assets) == "table" then
+		for _, a in ipairs(d.assets) do
+			local n = tostring(a.name or "")
+			if n:match("^x28%-niliacore%-suite%-.*%.tar%.gz$") then
+				out.tar_url = tostring(a.browser_download_url or "")
+			elseif n:match("^x28%-niliacore%-suite%-.*%.tar%.gz%.sha256$") then
+				out.sha_url = tostring(a.browser_download_url or "")
+			end
+		end
+	end
+	out.newer = (out.tar_url ~= "") and semver_gt(tag, cur)
+end
+
+local f = io.open(cache .. ".tmp", "w")
+if f then f:write(jsonc.stringify(out)); f:close(); os.rename(cache .. ".tmp", cache) end
+' 2>/dev/null
+}
+
+cmd_status() {
+	local repo cur has_rb=0
+	repo="$(get_repo)"
+	cur="$(get_cur_ver)"
+	[ -s "$ROLLBACK_TGZ" ] && has_rb=1
+	OTA_REPO="$repo" OTA_CUR="$cur" OTA_RB="$has_rb" OTA_CACHE="$CACHE_FILE" lua -e '
+local jsonc = require("luci.jsonc")
+local f = io.open(os.getenv("OTA_CACHE"), "r")
+local d = f and jsonc.parse(f:read("*a") or "") or {}
+if f then f:close() end
+d.repo = os.getenv("OTA_REPO")
+d.repo_url = "https://github.com/" .. d.repo
+d.current = os.getenv("OTA_CUR")
+d.has_rollback = (os.getenv("OTA_RB") == "1")
+print(jsonc.stringify(d))
+'
+}
+
+cmd_apply() {
+	fetch_latest
+	local tar_url sha_url latest
+	eval "$(lua -e '
+local jsonc = require("luci.jsonc")
+local f = io.open("/tmp/x28-ota-latest.json", "r")
+local d = f and jsonc.parse(f:read("*a") or "") or {}
+if f then f:close() end
+print(string.format("tar_url=%q sha_url=%q latest=%q", tostring(d.tar_url or ""), tostring(d.sha_url or ""), tostring(d.latest or "")))
+' 2>/dev/null)"
+
+	[ -n "$tar_url" ] || { echo '{"ok":false,"error":"No downloadable x28-niliacore-suite tarball found in latest GitHub release."}' >&2; exit 1; }
+	rm -rf "$WORK_DIR"
+	mkdir -p "$WORK_DIR"
+
+	curl -4 -fsSL --connect-timeout 10 --max-time 60 -o "${WORK_DIR}/suite.tar.gz" "$tar_url" || {
+		echo '{"ok":false,"error":"Failed to download release tarball."}' >&2; exit 1
+	}
+
+	if [ -n "$sha_url" ]; then
+		curl -4 -fsSL --connect-timeout 10 --max-time 20 -o "${WORK_DIR}/suite.sha256" "$sha_url" || {
+			echo '{"ok":false,"error":"Failed to download SHA-256 checksum."}' >&2; exit 1
+		}
+		local want got
+		want=$(awk '{print $1; exit}' "${WORK_DIR}/suite.sha256")
+		got=$(sha256sum "${WORK_DIR}/suite.tar.gz" | awk '{print $1}')
+		if [ -z "$want" ] || [ "$want" != "$got" ]; then
+			rm -rf "$WORK_DIR"
+			echo '{"ok":false,"error":"SHA-256 verification failed! Update aborted safely."}' >&2
+			exit 1
+		fi
+	fi
+
+	# Snapshot current installed suite for 1-click rollback
+	tar -czf "${ROLLBACK_TGZ}.tmp" -C / \
+		www/luci-static/niliacore \
+		www/luci-static/resources/view/x28_pw2bench \
+		www/luci-static/resources/view/x28_suite \
+		www/luci-static/resources/view/network/diagnostics.js \
+		www/luci-static/resources/view/network/wireless.js \
+		www/luci-static/resources/view/status/include/60_wifi.js \
+		www/luci-static/resources/view/status/include/22_x28quota.js \
+		usr/bin/x28-* \
+		usr/share/luci/menu.d/luci-app-x28-* \
+		usr/share/rpcd/acl.d/luci-app-x28-* \
+		etc/x28-suite-version 2>/dev/null || true
+	[ -s "${ROLLBACK_TGZ}.tmp" ] && mv "${ROLLBACK_TGZ}.tmp" "$ROLLBACK_TGZ"
+
+	# Extract suite cleanly while NEVER overwriting user /etc/config/* secrets
+	tar -xzf "${WORK_DIR}/suite.tar.gz" -C / --exclude='etc/config/*' --exclude='./etc/config/*' || {
+		echo '{"ok":false,"error":"Extraction failed — use Rollback if needed."}' >&2; exit 1
+	}
+	chmod 755 /usr/bin/x28-* /sbin/x28-* 2>/dev/null || true
+	[ -n "$latest" ] && echo "$latest" > "$VER_FILE"
+	rm -rf "$WORK_DIR" /tmp/luci-modulecache /tmp/luci-indexcache*
+	/etc/init.d/rpcd reload >/dev/null 2>&1 || true
+	echo "{\"ok\":true,\"installed\":\"${latest}\"}"
+}
+
+cmd_rollback() {
+	[ -s "$ROLLBACK_TGZ" ] || { echo '{"ok":false,"error":"No rollback snapshot found."}' >&2; exit 1; }
+	tar -xzf "$ROLLBACK_TGZ" -C / || { echo '{"ok":false,"error":"Rollback extraction failed."}' >&2; exit 1; }
+	chmod 755 /usr/bin/x28-* 2>/dev/null || true
+	rm -rf /tmp/luci-modulecache /tmp/luci-indexcache*
+	/etc/init.d/rpcd reload >/dev/null 2>&1 || true
+	echo '{"ok":true}'
+}
+
+case "${1:-status}" in
+	--status|status) cmd_status ;;
+	--check) fetch_latest; cmd_status ;;
+	--apply) cmd_apply ;;
+	--rollback) cmd_rollback ;;
+	--set-repo)
+		echo "$2" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' || { echo '{"ok":false,"error":"Invalid GitHub owner/repo"}' >&2; exit 1; }
+		uci -q set x28_ota.main=settings
+		uci -q set "x28_ota.main.repo=$2"
+		uci -q commit x28_ota
+		rm -f "$CACHE_FILE"
+		cmd_status
+		;;
+	*) echo "Usage: $0 [--status | --check | --apply | --rollback | --set-repo <owner/repo>]" >&2; exit 1 ;;
+esac

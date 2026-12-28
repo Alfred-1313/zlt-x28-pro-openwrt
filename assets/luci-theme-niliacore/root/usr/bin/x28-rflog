@@ -1,0 +1,215 @@
+#!/bin/sh
+# X28 5G/LTE Signal History Logger & Band/PCI Advisor
+# Usage: x28-rflog [--sample | --status | --snapshot | --clear]
+
+HIST_TSV="/tmp/x28-rf-history.tsv"
+ADVISOR_JSON="/etc/x28-rf-advisor.json"
+MAX_ROWS=288
+
+detect_wan_dev() {
+	local d
+	d=$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+	printf '%s' "${d:-ccmni1}"
+}
+
+run_rf_lua() {
+	local action="$1" ping_ms="${2:-0}" dl_mbps="${3:-0}"
+	RF_ACTION="$action" RF_PING="$ping_ms" RF_DL="$dl_mbps" RF_HIST="$HIST_TSV" RF_ADV="$ADVISOR_JSON" RF_MAX="$MAX_ROWS" lua -e '
+local jsonc = require("luci.jsonc")
+local action = os.getenv("RF_ACTION") or "status"
+local ping_ms = tonumber(os.getenv("RF_PING")) or 0
+local dl_mbps = tonumber(os.getenv("RF_DL")) or 0
+local hist_path = os.getenv("RF_HIST") or "/tmp/x28-rf-history.tsv"
+local adv_path = os.getenv("RF_ADV") or "/etc/x28-rf-advisor.json"
+local max_rows = tonumber(os.getenv("RF_MAX")) or 288
+
+local function read_modem()
+	local m = {
+		operator = "", registration = "", lock = "off", apn = "", rat = "",
+		earfcn = "", pci = "", band = "", rsrp = nil, rsrq = nil, neighbors = {}
+	}
+	local p = io.popen("/sbin/x28-modem-status 2>/dev/null", "r")
+	if not p then return m end
+	for line in p:lines() do
+		local k, v1, v2, v3, v4 = line:match("^([^\t]+)\t([^\t]+)\t?([^\t]*)\t?([^\t]*)\t?([^\t]*)")
+		if k == "operator" then m.operator = v1
+		elseif k == "registration" then m.registration = v1
+		elseif k == "lock" then m.lock = v1
+		elseif k == "apn" then m.apn = v1
+		elseif k == "rat" then m.rat = v1
+		elseif k == "serving" then
+			local e, pc = v1:match("^([^:]+):(.*)$")
+			m.earfcn = e or v1
+			m.pci = pc or ""
+			m.band = v2 or ""
+			m.rsrp = tonumber(v3)
+			m.rsrq = tonumber(v4)
+		elseif k == "cell" then
+			local e, pc = v1:match("^([^:]+):(.*)$")
+			m.neighbors[#m.neighbors + 1] = {
+				earfcn = e or v1,
+				pci = pc or "",
+				band = v2 or "",
+				rsrp = tonumber(v3),
+				rsrq = tonumber(v4)
+			}
+		end
+	end
+	p:close()
+	return m
+end
+
+local function load_adv()
+	local f = io.open(adv_path, "r")
+	if not f then return { last_flash = 0, cells = {} } end
+	local d = jsonc.parse(f:read("*a") or "")
+	f:close()
+	if type(d) ~= "table" then return { last_flash = 0, cells = {} } end
+	d.cells = type(d.cells) == "table" and d.cells or {}
+	return d
+end
+
+local function save_adv(d)
+	local f = io.open(adv_path .. ".tmp", "w")
+	if not f then return end
+	f:write(jsonc.stringify(d))
+	f:close()
+	os.rename(adv_path .. ".tmp", adv_path)
+end
+
+if action == "clear" then
+	os.remove(hist_path)
+	save_adv({ last_flash = os.time(), cells = {} })
+	print("{\"ok\":true}")
+	os.exit(0)
+end
+
+local cur = read_modem()
+local now_t = os.time()
+local adv = load_adv()
+
+local function append_sample(force_flash)
+	if not cur.rsrp then return end
+	local lines = {}
+	local rf = io.open(hist_path, "r")
+	if rf then
+		for l in rf:lines() do lines[#lines + 1] = l end
+		rf:close()
+	end
+	lines[#lines + 1] = string.format("%d\t%s\t%s\t%s\t%s\t%.1f\t%.1f",
+		now_t, cur.rat or "", cur.band or "", cur.earfcn or "", cur.pci or "",
+		cur.rsrp or 0, cur.rsrq or 0)
+	local start_i = math.max(1, #lines - max_rows + 1)
+	local wf = io.open(hist_path .. ".tmp", "w")
+	if wf then
+		for i = start_i, #lines do wf:write(lines[i], "\n") end
+		wf:close()
+		os.rename(hist_path .. ".tmp", hist_path)
+	end
+
+	local key = string.format("%s|%s|%s|%s", cur.rat or "lte", cur.band or "?", cur.earfcn or "?", cur.pci or "?")
+	local c = adv.cells[key]
+	if not c then
+		c = {
+			rat = cur.rat or "", band = cur.band or "", earfcn = cur.earfcn or "", pci = cur.pci or "",
+			samples = 0, rsrp_sum = 0, rsrq_sum = 0, best_rsrp = cur.rsrp,
+			ping_ms = 0, dl_mbps = 0, last_seen = ""
+		}
+		adv.cells[key] = c
+	end
+	c.samples = (c.samples or 0) + 1
+	c.rsrp_sum = (c.rsrp_sum or 0) + cur.rsrp
+	if cur.rsrq then c.rsrq_sum = (c.rsrq_sum or 0) + cur.rsrq end
+	if not c.best_rsrp or cur.rsrp > c.best_rsrp then c.best_rsrp = cur.rsrp end
+	if ping_ms > 0 then c.ping_ms = ping_ms end
+	if dl_mbps > 0 then c.dl_mbps = dl_mbps end
+	c.last_seen = os.date("%Y-%m-%d %H:%M", now_t)
+
+	if force_flash or (now_t - (adv.last_flash or 0)) >= 1800 then
+		adv.last_flash = now_t
+		save_adv(adv)
+	end
+end
+
+if action == "sample" then
+	append_sample(false)
+	os.exit(0)
+elseif action == "snapshot" then
+	append_sample(true)
+end
+
+local history = {}
+local rf = io.open(hist_path, "r")
+if rf then
+	for l in rf:lines() do
+		local ts, rat, band, earfcn, pci, rsrp, rsrq = l:match("^([^\t]+)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)")
+		if ts and tonumber(rsrp) then
+			history[#history + 1] = {
+				ts = tonumber(ts),
+				time = os.date("%H:%M", tonumber(ts)),
+				rat = rat, band = band, earfcn = earfcn, pci = pci,
+				rsrp = tonumber(rsrp), rsrq = tonumber(rsrq)
+			}
+		end
+	end
+	rf:close()
+end
+
+-- If history is empty on first visit, seed 1 live point so chart renders immediately
+if #history == 0 and cur.rsrp then
+	append_sample(true)
+	history[1] = {
+		ts = now_t, time = os.date("%H:%M", now_t),
+		rat = cur.rat, band = cur.band, earfcn = cur.earfcn, pci = cur.pci,
+		rsrp = cur.rsrp, rsrq = cur.rsrq
+	}
+end
+
+local advisor = {}
+for _, c in pairs(adv.cells) do
+	local n = math.max(1, c.samples or 1)
+	local avg_rsrp = math.floor(((c.rsrp_sum or 0) / n) * 10 + 0.5) / 10
+	local avg_rsrq = math.floor(((c.rsrq_sum or 0) / n) * 10 + 0.5) / 10
+	local score = avg_rsrp + (avg_rsrq * 1.5) + ((c.dl_mbps or 0) * 0.4) - ((c.ping_ms or 0) * 0.05)
+	advisor[#advisor + 1] = {
+		rat = c.rat, band = c.band, earfcn = c.earfcn, pci = c.pci,
+		samples = c.samples, avg_rsrp = avg_rsrp, best_rsrp = c.best_rsrp,
+		avg_rsrq = avg_rsrq, ping_ms = c.ping_ms or 0, dl_mbps = c.dl_mbps or 0,
+		last_seen = c.last_seen or "", score = math.floor(score * 10) / 10,
+		is_current = (c.earfcn == cur.earfcn and c.pci == cur.pci and c.band == cur.band)
+	}
+end
+table.sort(advisor, function(a, b) return a.score > b.score end)
+
+print(jsonc.stringify({
+	current = cur,
+	history = history,
+	advisor = advisor,
+	updated_at = os.date("%Y-%m-%d %H:%M:%S", now_t)
+}))
+' 2>/dev/null
+}
+
+case "${1:-status}" in
+	--sample)
+		run_rf_lua sample
+		;;
+	--status|status)
+		run_rf_lua status
+		;;
+	--clear)
+		run_rf_lua clear
+		;;
+	--snapshot)
+		wdev="$(detect_wan_dev)"
+		# Direct WAN latency (ICMP bypasses PassWall 2)
+		pms=$(/bin/ping -4 -c 3 -W 2 -I "$wdev" 1.1.1.1 2>/dev/null | awk -F'/' '/round-trip|rtt/ {printf "%.0f", $4}')
+		# Quick 1 MB direct speed sample via Cloudflare (uses direct interface)
+		dl=$(curl -4 --interface "$wdev" -sS --connect-timeout 4 --max-time 7 -o /dev/null -w "%{speed_download}" "https://speed.cloudflare.com/__down?bytes=1000000" 2>/dev/null | awk '{printf "%.2f", ($1 + 0) * 8 / 1000000}')
+		run_rf_lua snapshot "${pms:-0}" "${dl:-0}"
+		;;
+	*)
+		echo "Usage: $0 [--sample | --status | --snapshot | --clear]" >&2
+		exit 1
+		;;
+esac

@@ -1,0 +1,17 @@
+{
+	"luci-app-x28-bwlimit": {
+		"description": "Grant UCI access for X28 Bandwidth Limits, QoS & Telemetry",
+		"read": {
+			"uci": [ "x28_bwlimit" ],
+			"file": {
+				"/usr/libexec/x28-procstat": [ "exec" ]
+			},
+			"ubus": {
+				"file": [ "exec" ]
+			}
+		},
+		"write": {
+			"uci": [ "x28_bwlimit" ]
+		}
+	}
+}

@@ -1,0 +1,31 @@
+#!/bin/sh
+# Daily 05:00 AM PassWall 2 GeoIP/GeoSite + Subscription refresh (immune to app.sh cron cleanup)
+LOCK_FILE="/tmp/x28-pw2-daily-update.lock"
+exec 9>"$LOCK_FILE"
+flock -n 9 || exit 0
+
+[ "$(uci -q get passwall2.@global[0].enabled)" = "1" ] || exit 0
+
+lua /usr/share/passwall2/rule_update.lua log all cron >/dev/null 2>&1
+rc_rules=$?
+
+subs=$(uci show passwall2 2>/dev/null | awk -F'[.=]' '/=subscribe_list$/{print $2}' | tr '\n' ' ')
+rc_sub=0
+if [ -n "$subs" ]; then
+	# shellcheck disable=SC2086
+	lua /usr/share/passwall2/subscribe.lua start $subs cron >/dev/null 2>&1
+	rc_sub=$?
+fi
+
+if [ "$(uci -q get x28_pw2bench.main.auto_enabled)" = "1" ] && [ -x /usr/bin/x28-pw2-bench ]; then
+	/usr/bin/x28-pw2-bench --auto-run >/dev/null 2>&1 || true
+else
+	/usr/bin/x28-pw2-balancer-sync --sync-all >/dev/null 2>&1 || true
+fi
+/usr/bin/x28-pw2-adblock-sync >/dev/null 2>&1 || true
+
+msg="PassWall2 daily update finished (rules_rc=${rc_rules}, sub_rc=${rc_sub})"
+logger -t x28-pw2-update "$msg"
+mkdir -p /tmp/log
+echo "$(date '+%F %T') [x28-pw2-update] $msg" >> /tmp/log/x28-events.log
+exit 0

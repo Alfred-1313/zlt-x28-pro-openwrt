@@ -1,0 +1,372 @@
+#!/bin/sh
+# X28 Lightweight Telegram Bot, Remote SMS OTP Reader & Instant Alerts Engine
+# Single-pass cron tick (zero permanent RAM footprint). Strict chat_id allowlist.
+# Usage: x28-tgbot [--tick | --status | --test | --save ... | --notify <msg>]
+
+STATE_DIR="/tmp/x28-tgbot"
+LOCK_FILE="${STATE_DIR}/lock"
+OFFSET_FILE="${STATE_DIR}/offset"
+mkdir -p "$STATE_DIR"
+chmod 700 "$STATE_DIR"
+
+load_cfg() {
+	ENABLED=$(uci -q get x28_tgbot.main.enabled || echo 0)
+	BOT_TOKEN=$(uci -q get x28_tgbot.main.bot_token 2>/dev/null)
+	CHAT_ID=$(uci -q get x28_tgbot.main.chat_id 2>/dev/null)
+	API_BASE=$(uci -q get x28_tgbot.main.api_base || echo "https://api.telegram.org")
+	API_BASE="${API_BASE%/}"
+	ALERT_SMS=$(uci -q get x28_tgbot.main.alert_sms || echo 1)
+	ALERT_QUOTA=$(uci -q get x28_tgbot.main.alert_quota || echo 1)
+	ALERT_WAN=$(uci -q get x28_tgbot.main.alert_wan || echo 1)
+	ALERT_FAILOVER=$(uci -q get x28_tgbot.main.alert_failover || echo 1)
+	ALERT_TEMP=$(uci -q get x28_tgbot.main.alert_temp || echo 1)
+	ALERT_CLIENT=$(uci -q get x28_tgbot.main.alert_new_client || echo 1)
+	TEMP_TH=$(uci -q get x28_tgbot.main.temp_threshold || echo 82)
+	HOST=$(uci -q get system.@system[0].hostname || hostname)
+}
+
+tg_send() {
+	local text="$1"
+	[ -n "$BOT_TOKEN" ] && [ -n "$CHAT_ID" ] || return 1
+	curl -4 -sS --connect-timeout 6 --max-time 12 \
+		-X POST "${API_BASE}/bot${BOT_TOKEN}/sendMessage" \
+		--data-urlencode "chat_id=${CHAT_ID}" \
+		--data-urlencode "text=${text}" \
+		-d "disable_web_page_preview=true" >/dev/null 2>&1
+}
+
+build_status_text() {
+	local up mem wan_ip pw2_st temp_c
+	up=$(uptime | sed 's/.*up *//; s/, *load.*//')
+	mem=$(free -m | awk '/Mem:/{printf "%d/%d MB free", $7, $2}')
+	wan_ip=$(ip -4 addr show dev "$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')" 2>/dev/null | awk '/inet /{print $2; exit}')
+	pw2_st="Stopped"
+	if pgrep -f "/xray" >/dev/null 2>&1 || pgrep -x xray >/dev/null 2>&1; then
+		local gn dn rem
+		gn=$(uci -q get passwall2.@global[0].node)
+		dn=$(uci -q get "passwall2.${gn}.default_node")
+		rem=$(uci -q get "passwall2.${dn:-$gn}.remarks" 2>/dev/null)
+		pw2_st="Running (${rem:-active})"
+	elif [ -s /tmp/x28-pw2-watchdog.state ]; then
+		pw2_st="$(head -n 1 /tmp/x28-pw2-watchdog.state)"
+	fi
+	temp_c=$(awk '{if($1>1000 && $1<120000) printf "%.1f°C", $1/1000; exit}' /sys/class/thermal/thermal_zone*/temp 2>/dev/null)
+	printf "Router: %s\nUptime: %s\nRAM: %s\nTemp: %s\nWAN IP: %s\nPassWall 2: %s" \
+		"$HOST" "${up:-?}" "${mem:-?}" "${temp_c:-?}" "${wan_ip:-offline}" "$pw2_st"
+}
+
+build_signal_text() {
+	local out
+	out=$(/sbin/x28-modem-status 2>/dev/null)
+	[ -n "$out" ] || { echo "Modem status unavailable"; return; }
+	echo "$out" | awk -F'\t' '
+		$1=="rat"{rat=toupper($2)}
+		$1=="operator"{op=$2}
+		$1=="lock"{lk=$2}
+		$1=="serving"{split($2,a,":"); printf "Signal (%s)\nRAT: %s | Band: B%s\nEARFCN: %s | PCI: %s\nRSRP: %s dBm | RSRQ: %s dB\nLock: %s | PLMN: %s\n", "'"$HOST"'", rat, $3, a[1], a[2], $4, $5, lk, op}
+	'
+}
+
+build_quota_text() {
+	/usr/bin/x28-quota --status 2>/dev/null | lua -e '
+local jsonc = require("luci.jsonc")
+local d = jsonc.parse(io.read("*a") or "") or {}
+if not d.cap_gb then print("Quota tracker unavailable"); os.exit(0) end
+local lines = {
+	string.format("SIM Quota (%s): %.2f / %d GB (%.1f%%)", d.wan_dev or "wan", d.used_gb or 0, d.cap_gb or 0, d.used_pct or 0),
+	string.format("DL: %.2f GB | UL: %.2f GB", d.rx_gb or 0, d.tx_gb or 0),
+	string.format("Avg: %.2f GB/day | Resets: %s (%d d left)", d.daily_avg_gb or 0, d.next_reset or "-", d.days_left or 0)
+}
+if type(d.talkers) == "table" and #d.talkers > 0 then
+	lines[#lines + 1] = "Top devices:"
+	for i = 1, math.min(3, #d.talkers) do
+		local t = d.talkers[i]
+		lines[#lines + 1] = string.format(" %d. %s: %.2f GB", i, t.host or t.ip or "?", (t.total_bytes or 0) / 1073741824)
+	end
+end
+print(table.concat(lines, "\n"))
+' 2>/dev/null
+}
+
+build_sms_text() {
+	[ -x /usr/sbin/x28-sms ] || { echo "x28-sms not installed"; return; }
+	/usr/sbin/x28-sms poll >/dev/null 2>&1 || true
+	/usr/sbin/x28-sms list 2>/dev/null | lua -e '
+local jsonc = require("luci.jsonc")
+local list = jsonc.parse(io.read("*a") or "")
+if type(list) ~= "table" or #list == 0 then
+	print("No SIM SMS messages found.")
+	os.exit(0)
+end
+local out = { "Latest SIM SMS:" }
+local n = math.min(5, #list)
+for i = 1, n do
+	local m = list[i]
+	local from = m.from or m.sender or m.number or "?"
+	local ts = m.date or m.time or ""
+	local body = tostring(m.text or m.body or m.message or ""):sub(1, 220)
+	out[#out + 1] = string.format("[%s] %s\n%s", ts, from, body)
+end
+print(table.concat(out, "\n\n"))
+' 2>/dev/null
+}
+
+build_bench_text() {
+	/usr/bin/x28-pw2-bench --status 2>/dev/null | lua -e '
+local jsonc = require("luci.jsonc")
+local d = jsonc.parse(io.read("*a") or "") or {}
+if d.state == "running" then
+	print(string.format("Benchmark running (%ds/%ds, %d servers)...", d.elapsed or 0, d.duration or 60, d.node_count or 0))
+	os.exit(0)
+end
+if type(d.results) ~= "table" or #d.results == 0 then
+	print("No proxy benchmark results yet. Send /bench start to run a 30s test.")
+	os.exit(0)
+end
+local out = { string.format("Top Proxies (Active: %s):", d.active_remarks or "?") }
+for i = 1, math.min(5, #d.results) do
+	local r = d.results[i]
+	out[#out + 1] = string.format("%d. %s | Loss %.1f%% | %dms | %.2f Mbps", i, r.remarks or r.id, r.loss_pct or 100, r.avg_ms or 0, r.avg_mbps or 0)
+end
+print(table.concat(out, "\n"))
+' 2>/dev/null
+}
+
+handle_command() {
+	local cmd="$1"
+	case "$cmd" in
+		/start|/help)
+			tg_send "$(printf "%s Bot Commands:\n/status - System & PassWall 2\n/signal - 5G/LTE RF & Cell\n/quota - SIM Data & Top Devices\n/sms - Latest SIM SMS & OTPs\n/bench - Last Proxy Ranking\n/bench_run - Start 30s Proxy Test\n/switch - Pin #1 Best Proxy\n/reboot_confirm - Reboot Router" "$HOST")"
+			;;
+		/status*) tg_send "$(build_status_text)" ;;
+		/signal*) tg_send "$(build_signal_text)" ;;
+		/quota*)  tg_send "$(build_quota_text)" ;;
+		/sms*)    tg_send "$(build_sms_text)" ;;
+		/bench_run*|"/bench start"*)
+			local grp
+			grp=$(uci -q get x28_pw2bench.main.auto_group 2>/dev/null || echo "__all__")
+			/usr/bin/x28-pw2-bench --start 30 media "$grp" >/dev/null 2>&1
+			tg_send "Started 30s Proxy Stability benchmark on ${HOST}. Send /bench in 35s to see ranked results."
+			;;
+		/bench*)  tg_send "$(build_bench_text)" ;;
+		/switch*)
+			if /usr/bin/x28-pw2-bench --apply-top 3 >/dev/null 2>&1; then
+				tg_send "Promoted #1 lowest-loss server as Sticky Primary on ${HOST}."
+			else
+				tg_send "Could not switch proxy (run /bench_run first)."
+			fi
+			;;
+		/reboot_confirm)
+			tg_send "Rebooting ${HOST} now..."
+			(sleep 2; reboot) &
+			;;
+		/reboot*)
+			tg_send "Safety check: send /reboot_confirm to reboot ${HOST}."
+			;;
+	esac
+}
+
+poll_updates() {
+	local offset=0 resp
+	[ -s "$OFFSET_FILE" ] && offset=$(cat "$OFFSET_FILE" 2>/dev/null)
+	resp=$(curl -4 -sS --connect-timeout 5 --max-time 10 \
+		"${API_BASE}/bot${BOT_TOKEN}/getUpdates?offset=${offset}&timeout=0&limit=10" 2>/dev/null)
+	[ -n "$resp" ] || return 0
+
+	printf '%s' "$resp" | TG_CHAT="$CHAT_ID" TG_OFF="$OFFSET_FILE" lua -e '
+local jsonc = require("luci.jsonc")
+local allow = tostring(os.getenv("TG_CHAT") or "")
+local off_file = os.getenv("TG_OFF") or "/tmp/x28-tgbot/offset"
+local d = jsonc.parse(io.read("*a") or "")
+if type(d) ~= "table" or not d.ok or type(d.result) ~= "table" then os.exit(0) end
+local max_id = nil
+for _, u in ipairs(d.result) do
+	if u.update_id and (not max_id or u.update_id > max_id) then max_id = u.update_id end
+	local m = u.message
+	if type(m) == "table" and type(m.chat) == "table" and tostring(m.chat.id) == allow and type(m.text) == "string" then
+		local t = m.text:gsub("[\r\n]+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+		if t:sub(1, 1) == "/" then print(t) end
+	end
+end
+if max_id then
+	local f = io.open(off_file, "w")
+	if f then f:write(tostring(max_id + 1)); f:close() end
+end
+' 2>/dev/null | while IFS= read -r line; do
+		[ -n "$line" ] && handle_command "$line"
+	done
+}
+
+check_alerts() {
+	# 1. New incoming SIM SMS OTP forwarding
+	if [ "$ALERT_SMS" = "1" ] && [ -x /usr/sbin/x28-sms ]; then
+		/usr/sbin/x28-sms poll >/dev/null 2>&1 || true
+		local sms_seen="${STATE_DIR}/sms_seen"
+		/usr/sbin/x28-sms list 2>/dev/null | SEEN_FILE="$sms_seen" lua -e '
+local jsonc = require("luci.jsonc")
+local sf = os.getenv("SEEN_FILE")
+local list = jsonc.parse(io.read("*a") or "")
+if type(list) ~= "table" then os.exit(0) end
+local seen = {}
+local f = io.open(sf, "r")
+local first_run = (f == nil)
+if f then
+	for l in f:lines() do seen[l] = true end
+	f:close()
+end
+local w = io.open(sf .. ".tmp", "w")
+for _, m in ipairs(list) do
+	local id = tostring(m.id or ((m.date or "") .. ":" .. (m.from or "")))
+	if w then w:write(id, "\n") end
+	if not first_run and not seen[id] then
+		local from = tostring(m.from or m.sender or "?")
+		local body = tostring(m.text or m.body or ""):gsub("[\r\n]+", " "):sub(1, 300)
+		print(from .. "\t" .. body)
+	end
+end
+if w then w:close(); os.rename(sf .. ".tmp", sf) end
+' 2>/dev/null | while IFS="$(printf '\t')" read -r s_from s_body; do
+			[ -n "$s_body" ] && tg_send "$(printf "[SMS on %s]\nFrom: %s\n%s" "$HOST" "$s_from" "$s_body")"
+		done
+	fi
+
+	# 2. SIM Quota warning / critical alerts (once per billing cycle per threshold)
+	if [ "$ALERT_QUOTA" = "1" ]; then
+		local qjson qcyc qpct qlvl qcap qused
+		qjson=$(/usr/bin/x28-quota --status 2>/dev/null)
+		if [ -n "$qjson" ]; then
+			eval "$(echo "$qjson" | lua -e '
+local jsonc = require("luci.jsonc")
+local d = jsonc.parse(io.read("*a") or "") or {}
+print(string.format("qcyc=%q qpct=%q qlvl=%q qcap=%q qused=%q", tostring(d.cycle_id or ""), tostring(d.used_pct or 0), tostring(d.level or "ok"), tostring(d.cap_gb or 100), tostring(d.used_gb or 0)))
+' 2>/dev/null)"
+			if [ "$qlvl" = "warn" ] || [ "$qlvl" = "crit" ]; then
+				local qflag="${STATE_DIR}/quota_${qcyc}_${qlvl}"
+				if [ ! -f "$qflag" ]; then
+					touch "$qflag"
+					tg_send "$(printf "[%s SIM Quota %s]\nUsed: %s / %s GB (%s%%)" "$HOST" "$(echo "$qlvl" | tr 'a-z' 'A-Z')" "$qused" "$qcap" "$qpct")"
+				fi
+			fi
+		fi
+	fi
+
+	# 3. High SoC Temperature alert (30-min cooldown)
+	if [ "$ALERT_TEMP" = "1" ]; then
+		local max_c
+		max_c=$(awk '{if($1>1000 && $1<120000){c=int($1/1000); if(c>m)m=c}} END{print m+0}' /sys/class/thermal/thermal_zone*/temp 2>/dev/null)
+		if [ "${max_c:-0}" -ge "${TEMP_TH:-82}" ]; then
+			local tflag="${STATE_DIR}/temp_alert"
+			if [ ! -f "$tflag" ] || [ -n "$(find "$tflag" -mmin +30 2>/dev/null)" ]; then
+				touch "$tflag"
+				tg_send "$(printf "[%s Thermal Alert]\nModem SoC reached %d°C (threshold %d°C)" "$HOST" "$max_c" "$TEMP_TH")"
+			fi
+		fi
+	fi
+
+	# 4. New unknown DHCP device joined LAN/Wi-Fi
+	if [ "$ALERT_CLIENT" = "1" ] && [ -r /tmp/dhcp.leases ]; then
+		local kfile="/etc/x28-known-clients"
+		if [ ! -f "$kfile" ]; then
+			awk '{print tolower($2)}' /tmp/dhcp.leases | sort -u > "$kfile"
+		else
+			while read -r _exp mac ip name _rest; do
+				lm=$(echo "$mac" | tr 'A-Z' 'a-z')
+				[ -n "$lm" ] || continue
+				if ! grep -qxF "$lm" "$kfile" 2>/dev/null; then
+					echo "$lm" >> "$kfile"
+					tg_send "$(printf "[%s New Device Joined]\nHost: %s\nIP: %s\nMAC: %s" "$HOST" "${name:-unknown}" "$ip" "$mac")"
+				fi
+			done < /tmp/dhcp.leases
+		fi
+	fi
+
+	# 5. PassWall 2 failover / recovery state transition
+	if [ "$ALERT_FAILOVER" = "1" ] && [ -r /tmp/x28-pw2-watchdog.state ]; then
+		local cur_pw prev_pw
+		cur_pw=$(awk '{print $1}' /tmp/x28-pw2-watchdog.state 2>/dev/null)
+		prev_pw=$(cat "${STATE_DIR}/pw2_prev" 2>/dev/null)
+		if [ -n "$cur_pw" ] && [ "$cur_pw" != "$prev_pw" ]; then
+			echo "$cur_pw" > "${STATE_DIR}/pw2_prev"
+			[ -n "$prev_pw" ] && tg_send "$(printf "[%s PassWall 2 Status]\nChanged: %s -> %s" "$HOST" "$prev_pw" "$(head -n 1 /tmp/x28-pw2-watchdog.state)")"
+		fi
+	fi
+}
+
+cmd_status() {
+	load_cfg
+	TG_EN="$ENABLED" TG_HAS_TOK="$( [ -n "$BOT_TOKEN" ] && echo 1 || echo 0 )" TG_CHAT="$CHAT_ID" \
+	TG_API="$API_BASE" TG_SMS="$ALERT_SMS" TG_QUOTA="$ALERT_QUOTA" TG_WAN="$ALERT_WAN" \
+	TG_FAIL="$ALERT_FAILOVER" TG_TEMP="$ALERT_TEMP" TG_CLI="$ALERT_CLIENT" TG_TH="$TEMP_TH" lua -e '
+local jsonc = require("luci.jsonc")
+print(jsonc.stringify({
+	enabled = os.getenv("TG_EN") == "1",
+	has_token = os.getenv("TG_HAS_TOK") == "1",
+	chat_id = os.getenv("TG_CHAT") or "",
+	api_base = os.getenv("TG_API") or "https://api.telegram.org",
+	alert_sms = os.getenv("TG_SMS") == "1",
+	alert_quota = os.getenv("TG_QUOTA") == "1",
+	alert_wan = os.getenv("TG_WAN") == "1",
+	alert_failover = os.getenv("TG_FAIL") == "1",
+	alert_temp = os.getenv("TG_TEMP") == "1",
+	alert_new_client = os.getenv("TG_CLI") == "1",
+	temp_threshold = tonumber(os.getenv("TG_TH")) or 82
+}))
+'
+}
+
+case "${1:-status}" in
+	--status|status)
+		cmd_status
+		;;
+	--tick)
+		load_cfg
+		[ "$ENABLED" = "1" ] && [ -n "$BOT_TOKEN" ] && [ -n "$CHAT_ID" ] || exit 0
+		(
+			flock -n 9 || exit 0
+			poll_updates
+			check_alerts
+		) 9>"$LOCK_FILE"
+		;;
+	--test)
+		load_cfg
+		if [ -z "$BOT_TOKEN" ] || [ -z "$CHAT_ID" ]; then
+			echo '{"ok":false,"error":"Bot Token and Chat ID must be configured first."}'
+			exit 1
+		fi
+		if tg_send "$(printf "[%s] Telegram Bot connected!\n\n%s" "$HOST" "$(build_status_text)")"; then
+			echo '{"ok":true}'
+		else
+			echo '{"ok":false,"error":"Telegram API request failed (check Bot Token, Chat ID, or PassWall 2 connectivity)."}'
+			exit 1
+		fi
+		;;
+	--notify)
+		load_cfg
+		[ "$ENABLED" = "1" ] && [ -n "$BOT_TOKEN" ] && [ -n "$CHAT_ID" ] && [ -n "$2" ] && tg_send "[$HOST] $2"
+		;;
+	--save)
+		en="${2:-0}"; tok="$3"; cid="$4"; api="${5:-https://api.telegram.org}"
+		a_sms="${6:-1}"; a_q="${7:-1}"; a_w="${8:-1}"; a_f="${9:-1}"; a_t="${10:-1}"; a_c="${11:-1}"; th="${12:-82}"
+		case "$en" in 0|1) ;; *) en=0 ;; esac
+		echo "$th" | grep -Eq '^[0-9]+$' || th=82
+		uci -q set x28_tgbot.main=settings
+		uci -q set "x28_tgbot.main.enabled=$en"
+		[ "$tok" != "__KEEP__" ] && uci -q set "x28_tgbot.main.bot_token=$tok"
+		uci -q set "x28_tgbot.main.chat_id=$cid"
+		uci -q set "x28_tgbot.main.api_base=$api"
+		uci -q set "x28_tgbot.main.alert_sms=$a_sms"
+		uci -q set "x28_tgbot.main.alert_quota=$a_q"
+		uci -q set "x28_tgbot.main.alert_wan=$a_w"
+		uci -q set "x28_tgbot.main.alert_failover=$a_f"
+		uci -q set "x28_tgbot.main.alert_temp=$a_t"
+		uci -q set "x28_tgbot.main.alert_new_client=$a_c"
+		uci -q set "x28_tgbot.main.temp_threshold=$th"
+		uci -q commit x28_tgbot
+		chmod 600 /etc/config/x28_tgbot 2>/dev/null || true
+		cmd_status
+		;;
+	*)
+		echo "Usage: $0 [--tick | --status | --test | --notify <msg> | --save ...]" >&2
+		exit 1
+		;;
+esac

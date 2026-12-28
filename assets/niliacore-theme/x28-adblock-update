@@ -1,0 +1,57 @@
+#!/bin/sh
+# Twice-daily smart AdBlock-Fast updater with upstream pre-check, RAM cache reclaim,
+# and PassWall 2 standalone dnsmasq (port 2003) servers-file sync + SIGHUP reload.
+LOCK_FILE="/tmp/x28-adblock-update.lock"
+CHECK_URL="https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro-onlydomains.txt"
+
+exec 9>"$LOCK_FILE"
+flock -n 9 || exit 0
+
+# 1. Pre-check upstream HTTPS reachability (3 retries x 15s)
+ok=0
+i=1
+while [ "$i" -le 3 ]; do
+	if curl -4 -sfI --max-time 10 "$CHECK_URL" >/dev/null 2>&1; then
+		ok=1
+		break
+	fi
+	[ "$i" -lt 3 ] && sleep 15
+	i=$((i + 1))
+done
+
+if [ "$ok" -ne 1 ]; then
+	msg="Upstream unreachable ($CHECK_URL) after 3 attempts; keeping existing blocklist cache"
+	logger -t x28-adblock "$msg"
+	mkdir -p /tmp/log
+	echo "$(date '+%F %T') [x28-adblock] $msg" >> /tmp/log/x28-events.log
+	exit 0
+fi
+
+# 2. Reclaim kernel page cache before sorting large lists if MemAvailable < 95000 kB
+avail_kb=$(awk '/^MemAvailable:/{print $2}' /proc/meminfo 2>/dev/null || echo 0)
+if [ "$avail_kb" -lt 95000 ]; then
+	sync
+	echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
+	avail_after=$(awk '/^MemAvailable:/{print $2}' /proc/meminfo 2>/dev/null || echo 0)
+	logger -t x28-adblock "Reclaimed caches before sort (MemAvailable ${avail_kb} -> ${avail_after} kB)"
+fi
+
+# 3. Download, deduplicate, compress, and reload main dnsmasq
+/etc/init.d/adblock-fast dl >/dev/null 2>&1
+rc=$?
+
+# 4. Sync servers-file into PassWall 2 dnsmasq (port 2003) and SIGHUP to reload
+if [ -x /usr/bin/x28-pw2-adblock-sync ]; then
+	/usr/bin/x28-pw2-adblock-sync --reload >/dev/null 2>&1 || true
+fi
+
+# 5. Log blocked domain count and MemAvailable
+count=$(ubus call service list '{"name":"adblock-fast"}' 2>/dev/null | awk -F: '/"entries"/{gsub(/[^0-9]/,"",$2); print $2; exit}')
+[ -n "$count" ] || count=$(wc -l < /var/run/adblock-fast/dnsmasq.servers 2>/dev/null || echo 0)
+avail_final=$(awk '/^MemAvailable:/{print $2}' /proc/meminfo 2>/dev/null || echo 0)
+avail_mib=$(awk -v k="$avail_final" 'BEGIN{printf "%.2f", k/1024}')
+msg="AdBlock update finished (rc=${rc}): ${count} domains blocked, PassWall2 dnsmasq synced, MemAvailable=${avail_mib} MiB (${avail_final} kB)"
+logger -t x28-adblock "$msg"
+mkdir -p /tmp/log
+echo "$(date '+%F %T') [x28-adblock] $msg" >> /tmp/log/x28-events.log
+exit "$rc"

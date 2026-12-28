@@ -1,0 +1,111 @@
+#!/bin/sh
+# Fast single-shot JSON process telemetry (real RSS KiB + exact CPU ticks) for LuCI Processes
+AWK_BIN="$(command -v gawk || command -v awk)"
+"$AWK_BIN" '
+function jesc(s,   r) {
+  r = s
+  gsub(/\\/, "\\\\", r)
+  gsub(/"/, "\\\"", r)
+  gsub(/[\r\n\t]/, " ", r)
+  return r
+}
+function read_cmdline(path,   old_rs, tok, out) {
+  old_rs = RS
+  RS = "\0"
+  out = ""
+  while ((getline tok < path) > 0) {
+    if (tok != "") out = (out == "" ? tok : out " " tok)
+  }
+  close(path)
+  RS = old_rs
+  return out
+}
+BEGIN {
+  while ((getline line < "/etc/passwd") > 0) {
+    n = split(line, f, ":")
+    if (n >= 3) uidmap[f[3]] = f[1]
+  }
+  close("/etc/passwd")
+
+  total_cpu = 0
+  if ((getline line < "/proc/stat") > 0) {
+    n = split(line, f, /[ \t]+/)
+    for (i = 2; i <= n; i++) total_cpu += f[i] + 0
+  }
+  close("/proc/stat")
+
+  uptime_ticks = 100
+  if ((getline line < "/proc/uptime") > 0) {
+    split(line, f, /[ \t]+/)
+    uptime_ticks = int((f[1] + 0) * 100)
+  }
+  close("/proc/uptime")
+
+  mem_total = 655360
+  while ((getline line < "/proc/meminfo") > 0) {
+    if (line ~ /^MemTotal:/) {
+      split(line, f, /[ \t]+/)
+      mem_total = f[2] + 0
+      break
+    }
+  }
+  close("/proc/meminfo")
+
+  printf "{\"total_cpu_ticks\":%.0f,\"uptime_ticks\":%.0f,\"mem_total_kb\":%.0f,\"processes\":[", total_cpu, uptime_ticks, mem_total
+  first = 1
+
+  cmd_ls = "ls -1 /proc"
+  while ((cmd_ls | getline pid) > 0) {
+    if (pid !~ /^[0-9]+$/) continue
+
+    statf = "/proc/" pid "/stat"
+    if ((getline sline < statf) <= 0) { close(statf); continue }
+    close(statf)
+
+    rp = 0
+    for (i = length(sline); i >= 1; i--) {
+      if (substr(sline, i, 1) == ")") { rp = i; break }
+    }
+    if (rp == 0) continue
+    lp = index(sline, "(")
+    comm = substr(sline, lp + 1, rp - lp - 1)
+    rest = substr(sline, rp + 2)
+    m = split(rest, sf, /[ \t]+/)
+    if (m < 20) continue
+    pstate = sf[1]
+    ppid = sf[2] + 0
+    cpu_t = (sf[12] + 0) + (sf[13] + 0)
+    start_t = sf[20] + 0
+
+    rss = 0
+    uid = "0"
+    stf = "/proc/" pid "/status"
+    while ((getline tline < stf) > 0) {
+      if (tline ~ /^VmRSS:/) {
+        split(tline, tf, /[ \t]+/)
+        rss = tf[2] + 0
+      } else if (tline ~ /^Uid:/) {
+        split(tline, tf, /[ \t]+/)
+        uid = tf[2]
+      }
+    }
+    close(stf)
+
+    uname = (uid in uidmap) ? uidmap[uid] : uid
+    cmdline = read_cmdline("/proc/" pid "/cmdline")
+
+    is_kern = 0
+    if (cmdline == "") {
+      cmdline = "[" comm "]"
+      if (rss == 0) is_kern = 1
+    }
+
+    if (!first) printf ","
+    first = 0
+    printf "{\"pid\":%s,\"ppid\":%d,\"user\":\"%s\",\"state\":\"%s\",\"rss_kb\":%d,\"cpu_ticks\":%.0f,\"start_ticks\":%.0f,\"kernel\":%s,\"cmd\":\"%s\"}", \
+      pid, ppid, jesc(uname), jesc(pstate), rss, cpu_t, start_t, (is_kern ? "true" : "false"), jesc(cmdline)
+  }
+  close(cmd_ls)
+  printf "]}\n"
+}
+'

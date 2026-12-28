@@ -1,0 +1,12 @@
+
+config settings 'global'
+	option enabled '1'
+	option fq_codel_wan '1'
+	option lan_if 'br-lan'
+
+config rule
+	option enabled '0'
+	option comment 'Example Device Cap (edit IP & enable)'
+	option ip '192.168.70.150'
+	option down_mbps '15'
+	option up_mbps '5'

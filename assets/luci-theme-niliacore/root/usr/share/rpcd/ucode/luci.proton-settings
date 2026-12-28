@@ -1,0 +1,479 @@
+// Proton2025 Theme - Settings RPC Module
+// Copyright 2025-2026 ChesterGoodiny
+// Licensed under the Apache License, Version 2.0
+// See LICENSE and NOTICE for details.
+// Manages theme settings stored in UCI /etc/config/proton2025
+
+'use strict';
+
+import { cursor } from 'uci';
+import { popen, readfile, stat } from 'fs';
+
+const CONFIG_NAME = 'niliacore';
+const SECTION_NAME = 'settings';
+
+// Valid options and their defaults
+const VALID_OPTIONS = {
+	mode: { default: 'auto', values: ['dark', 'light', 'auto'] },
+	accent: { default: 'blue', values: ['default', 'blue', 'purple', 'green', 'orange', 'red', 'custom'] },
+	accent_custom: { default: '#5e9eff', pattern: 'hex' },
+	zoom: { default: '100', min: 50, max: 150 },
+	transparency: { default: '1', values: ['0', '1'] },
+	blur_strength: { default: '12', min: 0, max: 24 },
+	density: { default: 'comfortable', values: ['comfortable', 'compact'] },
+	custom_css: { default: '', pattern: 'any', maxlen: 16384 },
+	border_radius: { default: 'default', values: ['default', 'sharp', 'extra'] },
+	tab_outline: { default: '0', values: ['0', '1'] },
+        tab_style: { default: 'modern', values: ['modern', 'classic', 'proton'] },
+	login_branding: { default: '0', values: ['0', '1'] },
+	login_name: { default: '', pattern: 'any', maxlen: 128 },
+	// Custom login logo as a data URI. A ~200 KB image becomes a ~270 KB
+	// base64 string, so cap a bit above that.
+	login_logo: { default: '', pattern: 'data_uri', maxlen: 300000 },
+	login_logo_only: { default: '0', values: ['0', '1'] },
+	animations: { default: '1', values: ['0', '1'] },
+	services_widget: { default: '1', values: ['0', '1'] },
+	temp_widget: { default: '1', values: ['0', '1'] },
+	metrics_widget: { default: '1', values: ['0', '1'] },
+	throughput_widget: { default: '1', values: ['0', '1'] },
+	services_log: { default: '0', values: ['0', '1'] },
+	log_highlight: { default: '1', values: ['0', '1'] },
+	page_width: { default: '0', min: 0, max: 100 },
+	menu_mode: { default: 'top', values: ['top', 'side'] },
+	menu_collapsed: { default: '0', values: ['0', '1'] },
+	mobile_bottom_nav: { default: '1', values: ['0', '1'] },
+	background_pattern: { default: 'none', values: ['none', 'grid', 'dots', 'stars', 'noise'] },
+	pattern_scale: { default: '100', min: 50, max: 200 },
+	custom_font: { default: '1', values: ['0', '1'] },
+	login_animation: {
+    	default: 'particles',
+    	values: [
+        	'off',
+        	'particles',
+        	'constellation',
+        	'plexus',
+        	'breathing',
+        	'gravity',
+        	'lowpoly',
+        	'dataflow',
+        	'flowfield',
+        	'circuit',
+        	'packetpulses',
+        	'hex',
+		'underwater',
+		'fluid'
+    	]
+	}
+};
+
+// Validate option value
+function validateOption(name, value) {
+	const opt = VALID_OPTIONS[name];
+	if (!opt) return false;
+
+	if (opt.values) {
+		return index(opt.values, value) >= 0;
+	}
+
+	if (opt.pattern === 'hex') {
+		return match(value, /^#[0-9a-fA-F]{6}$/) != null;
+	}
+
+	if (opt.pattern === 'data_uri') {
+		return value === '' || (
+			(opt.maxlen == null || length(value) <= opt.maxlen) &&
+			match(value, /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+\/=]+$/) != null
+		);
+	}
+
+	// Free-form string (optionally length-capped), e.g. login_name.
+	if (opt.pattern === 'any') {
+		return opt.maxlen == null || length(value) <= opt.maxlen;
+	}
+
+	if (opt.min !== null && opt.max !== null) {
+		const num = +value;
+		return num == num && num >= opt.min && num <= opt.max;
+	}
+
+	return true;
+}
+
+// Get all settings
+function getSettings() {
+	const uci = cursor();
+	uci.load(CONFIG_NAME);
+
+	let settings = {};
+
+	for (let name in VALID_OPTIONS) {
+		let value = uci.get(CONFIG_NAME, SECTION_NAME, name);
+		settings[name] = value ?? VALID_OPTIONS[name].default;
+	}
+
+	return { settings: settings };
+}
+
+// Set a single setting
+function setSetting(req) {
+	const name = req.args?.name;
+	const value = req.args?.value;
+
+	if (!name || value == null) {
+		return { error: 'Missing name or value' };
+	}
+
+	if (!VALID_OPTIONS[name]) {
+		return { error: 'Unknown option: ' + name };
+	}
+
+	const strValue = '' + value;
+
+	if (!validateOption(name, strValue)) {
+		return { error: 'Invalid value for ' + name + ': ' + strValue };
+	}
+
+	const uci = cursor();
+	uci.load(CONFIG_NAME);
+
+	// Ensure section exists
+	if (!uci.get(CONFIG_NAME, SECTION_NAME)) {
+		uci.set(CONFIG_NAME, SECTION_NAME, 'theme');
+	}
+
+	uci.set(CONFIG_NAME, SECTION_NAME, name, strValue);
+	uci.commit(CONFIG_NAME);
+
+	return { success: true, name: name, value: strValue };
+}
+
+// Set multiple settings at once
+function setSettings(req) {
+	const settings = req.args?.settings;
+
+	if (!settings || type(settings) != 'object') {
+		return { error: 'Missing or invalid settings object' };
+	}
+
+	const uci = cursor();
+	uci.load(CONFIG_NAME);
+
+	// Ensure section exists
+	if (!uci.get(CONFIG_NAME, SECTION_NAME)) {
+		uci.set(CONFIG_NAME, SECTION_NAME, 'theme');
+	}
+
+	let updated = [];
+	let errors = [];
+
+	for (let name in settings) {
+		if (!VALID_OPTIONS[name]) {
+			push(errors, 'Unknown option: ' + name);
+			continue;
+		}
+
+		const strValue = '' + settings[name];
+
+		if (!validateOption(name, strValue)) {
+			push(errors, 'Invalid value for ' + name + ': ' + strValue);
+			continue;
+		}
+
+		uci.set(CONFIG_NAME, SECTION_NAME, name, strValue);
+		push(updated, name);
+	}
+
+	if (length(updated) > 0) {
+		uci.commit(CONFIG_NAME);
+	}
+
+	return {
+		success: length(errors) == 0,
+		updated: updated,
+		errors: errors
+	};
+}
+
+// Reset all settings to defaults
+function resetSettings() {
+	const uci = cursor();
+	uci.load(CONFIG_NAME);
+
+	// Ensure section exists
+	if (!uci.get(CONFIG_NAME, SECTION_NAME)) {
+		uci.set(CONFIG_NAME, SECTION_NAME, 'theme');
+	}
+
+	for (let name in VALID_OPTIONS) {
+		uci.set(CONFIG_NAME, SECTION_NAME, name, VALID_OPTIONS[name].default);
+	}
+
+	uci.commit(CONFIG_NAME);
+
+	return { success: true };
+}
+
+const THEME_PACKAGE = 'luci-theme-niliacore';
+const THEME_VERSION_FILE = '/www/luci-static/niliacore/i18n/theme.version';
+const LOCALE_HELPER = '/usr/libexec/niliacore-locale';
+
+function trimOutput(value) {
+        if (value == null) {
+                return '';
+        }
+
+        let str = '' + value;
+        let lines = split(str, '\n');
+
+        if (length(lines) <= 0) {
+                return '';
+        }
+
+        let first = lines[0] ?? '';
+        first = replace(first, /\r$/, '');
+
+        return first;
+}
+
+function runCommand(command) {
+        try {
+                let proc = popen(command, 'r');
+
+                if (!proc) {
+                        return '';
+                }
+
+                let output = proc.read('all');
+                proc.close();
+
+                return trimOutput(output);
+        } catch (error) {
+                return '';
+        }
+}
+
+function detectPackageManager() {
+        const apk = runCommand('command -v apk 2>/dev/null');
+
+        if (length(apk) > 0) {
+                return 'apk';
+        }
+
+        const opkg = runCommand('command -v opkg 2>/dev/null');
+
+        if (length(opkg) > 0) {
+                return 'opkg';
+        }
+
+        return 'unknown';
+}
+
+function getInstalledThemeVersion(packageManager) {
+        const fileVersion = trimOutput(readfile(THEME_VERSION_FILE));
+
+        if (length(fileVersion) > 0) {
+                return fileVersion;
+        }
+
+        if (packageManager == 'apk') {
+                return runCommand("apk info -v 2>/dev/null | sed -n 's/^" + THEME_PACKAGE + "-\\([0-9][0-9._~rc-]*\\)-r[0-9].*/\\1/p' | head -n1");
+        }
+
+        if (packageManager == 'opkg') {
+                return runCommand("opkg list-installed " + THEME_PACKAGE + " 2>/dev/null | sed -n 's/^" + THEME_PACKAGE + " - //p' | head -n1");
+        }
+
+        return '';
+}
+
+function normalizeVersion(version) {
+        if (version == null) {
+                return '';
+        }
+
+        let str = '' + version;
+        str = replace(str, /^v/, '');
+        str = replace(str, /^V/, '');
+        str = replace(str, /-r?[0-9]+$/, '');
+
+        return replace(str, /[~_]rc/, '-rc');
+}
+
+function isPreview() {
+        return !!stat('/www/luci-static/niliacore/i18n/theme.preview');
+}
+
+function getVersion() {
+        const packageManager = detectPackageManager();
+        const currentVersion = getInstalledThemeVersion(packageManager);
+        const currentNormalized = normalizeVersion(currentVersion);
+
+        if (!length(currentVersion)) {
+                return {
+                        success: false,
+                        error: 'Installed theme version not found',
+                        package_manager: packageManager,
+                        current_version: '',
+                        release_url: ''
+                };
+        }
+
+        return {
+                success: true,
+                preview: isPreview(),
+                standalone: true,
+                package_manager: packageManager,
+                current_version: currentNormalized,
+                release_url: ''
+        };
+}
+
+// Preview build numbers are unrelated to release versions. Never compare
+// them or replace a preview via the stable update channel.
+function previewUpdate(install) {
+        const result = getVersion();
+        result.preview = true;
+        result.update_available = false;
+        if (install) {
+                result.success = false;
+                result.error = 'Release updates are disabled on preview builds.';
+        }
+        return result;
+}
+
+// Standalone NiliaCore builds are managed locally via provisioning/sysupgrade
+// rather than pulling upstream Proton2025 packages from GitHub.
+function checkUpdate() {
+        if (isPreview())
+                return previewUpdate(false);
+
+        const version = getVersion();
+        if (!version.success) {
+                return version;
+        }
+
+        return {
+                success: true,
+                standalone: true,
+                package_manager: version.package_manager,
+                current_version: version.current_version,
+                latest_version: version.current_version,
+                latest_tag: version.current_version,
+                update_available: false,
+                release_url: ''
+        };
+}
+
+function installUpdate() {
+        if (isPreview())
+                return previewUpdate(true);
+
+        const version = getVersion();
+
+        return {
+                success: false,
+                standalone: true,
+                error: 'Online package updates are disabled for standalone NiliaCore builds.',
+                package_manager: version.package_manager,
+                current_version: version.current_version,
+                installed_version: version.current_version,
+                latest_version: version.current_version,
+                latest_tag: version.current_version,
+                update_available: false,
+                release_url: ''
+        };
+}
+
+
+const localeFiles = { de: 'DE-de', es: 'ES-es', fr: 'FR-fr', pt: 'PT-pt',
+        ru: 'RU-ru', uk: 'UK-uk', it: 'IT-it', pl: 'PL-pl', 'zh-cn': 'ZH-zh', 'zh-tw': 'ZH-tw' };
+
+function localeStatus(locale) {
+        if (type(locale) != 'string' || index(keys(localeFiles), locale) < 0)
+                return { state: 'unsupported' };
+
+        const dir = '/www/luci-static/niliacore/i18n/';
+        const version = trimOutput(readfile(dir + 'theme.version'));
+        const bytes = stat(dir + 'packs/' + localeFiles[locale] + '.js')?.size ?? 0;
+        if (bytes && length(version) && trimOutput(readfile(dir + 'packs/' + locale + '.version')) == version)
+                return { state: 'installed', version: version, bytes: bytes };
+
+        if (stat(dir + 'theme.preview'))
+                return { state: 'preview', version: version };
+
+        const path = '/tmp/niliacore-locale-' + locale + '.status';
+        const record = split(trimOutput(readfile(path)), ' ');
+        let state = record[0] == version ? record[1] : 'missing';
+        if ((state == 'downloading' || state == 'installing') && time() - (stat(path)?.mtime ?? 0) > 90)
+                state = 'timeout';
+        return { state: state, version: version };
+}
+
+// RPC method definitions
+const methods = {
+	getSettings: {
+		call: function() {
+			return getSettings();
+		}
+	},
+	setSetting: {
+		args: { name: 'name', value: 'value' },
+		call: function(req) {
+			return setSetting(req);
+		}
+	},
+	setSettings: {
+		args: { settings: {} },
+		call: function(req) {
+			return setSettings(req);
+		}
+	},
+	resetSettings: {
+		call: function() {
+			return resetSettings();
+		}
+	},
+        getVersion: {
+                call: function() {
+                        return getVersion();
+                }
+        },
+        checkUpdate: {
+                call: function() {
+                        return checkUpdate();
+                }
+        },
+        getLocaleStatus: {
+                args: { locale: '' },
+                call: function(req) {
+                        return localeStatus(req.args?.locale);
+                }
+        },
+        syncLocale: {
+                args: { locale: '', confirmed: false },
+                call: function(req) {
+                        // Reject legacy clients that request a download on page load.
+                        if (req.args?.confirmed !== true)
+                                return { state: 'confirmation_required' };
+                        const locale = req.args?.locale;
+                        const status = localeStatus(locale);
+                        if (status.state in [ 'unsupported', 'preview', 'installed', 'downloading', 'installing' ])
+                                return status;
+                        if (!stat(LOCALE_HELPER))
+                                return { state: 'unavailable', version: status.version ?? '' };
+                        if (type(locale) != 'string' || !match(locale, /^[a-z]{2}(-[a-z]{2})?$/))
+                                return { state: 'unsupported' };
+                        // Run outside rpcd so a slow connection cannot stall LuCI.
+                        runCommand("flock -x /tmp/niliacore-locale.lock sh '" + LOCALE_HELPER + "' --confirmed " + locale + " </dev/null >/dev/null 2>&1 &");
+                        return { state: 'queued' };
+                }
+        },
+        installUpdate: {
+                call: function() {
+                        return installUpdate();
+                }
+        }
+
+};
+
+return { 'luci.proton-settings': methods };

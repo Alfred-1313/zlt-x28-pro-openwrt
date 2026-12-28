@@ -1,0 +1,34 @@
+#!/bin/sh
+# Hourly RAM, log rotation, temp cleanup & ZRAM swap hygiene
+# 1. Rotate/cap all logs in /tmp/log/ & /tmp/*.log (> 256 KiB -> keep last 400 lines)
+for lf in /tmp/log/*.log /tmp/adblock-fast.log /tmp/passwall2.log; do
+	[ -f "$lf" ] || continue
+	sz=$(wc -c < "$lf" 2>/dev/null || echo 0)
+	if [ "$sz" -gt 262144 ]; then
+		tail -n 400 "$lf" > "${lf}.tmp" 2>/dev/null && mv -f "${lf}.tmp" "$lf"
+		logger -t x28-maint "Rotated oversized log $lf (${sz} B -> 400 lines)"
+	fi
+done
+
+# 2. Clean stale opkg package lists & leftover tmp backup/upload staging files
+rm -rf /tmp/opkg-lists/* /tmp/x28-core-bundle.tar.gz /tmp/*.ipk 2>/dev/null || true
+
+# 3. Gently flush stale ZRAM swap back to RAM when > 4 MiB used and >= 110 MiB extra RAM free
+avail_kb=$(awk '/^MemAvailable:/{print $2}' /proc/meminfo 2>/dev/null || echo 0)
+swap_total=$(awk '/^SwapTotal:/{print $2}' /proc/meminfo 2>/dev/null || echo 0)
+swap_free=$(awk '/^SwapFree:/{print $2}' /proc/meminfo 2>/dev/null || echo 0)
+swap_used=$((swap_total - swap_free))
+if [ "$swap_used" -gt 4096 ] && [ "$avail_kb" -gt $((swap_used + 112640)) ]; then
+	/usr/bin/x28-swap-clean >/dev/null 2>&1 || true
+fi
+
+# 4. Emergency-only cache reclaim ONLY if MemAvailable drops below 60 MiB
+if [ "$avail_kb" -lt 61440 ]; then
+	sync
+	echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
+	msg="Low MemAvailable (${avail_kb} kB); reclaimed caches"
+	logger -t x28-maint "$msg"
+	mkdir -p /tmp/log
+	echo "$(date '+%F %T') [x28-maint] $msg" >> /tmp/log/x28-events.log
+fi
+exit 0

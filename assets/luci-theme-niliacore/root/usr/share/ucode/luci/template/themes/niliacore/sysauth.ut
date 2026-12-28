@@ -1,0 +1,541 @@
+{#
+ NiliaCore Theme - Login Template
+ Copyright 2025-2026 ChesterGoodiny
+ Licensed under Apache License 2.0
+ See LICENSE and NOTICE for details.
+-#}
+
+{%
+	const boardinfo = ubus.call('system', 'board') || {};
+
+	// Optional custom login branding (router name + uploaded logo).
+	const protonResp = ubus.call('uci', 'get', { config: 'niliacore', section: 'settings' });
+	const protonSettings = (protonResp && protonResp.values) ? protonResp.values : {};
+
+	// Resolve the theme mode server-side so the login page renders with the
+	// Mirrors the logic in header.ut.
+	function resolveServerTheme(mode) {
+		if (mode === 'auto') {
+			// We cannot read prefers-color-scheme from ucode; default to dark
+			// which matches the NiliaCore default and the login canvas.
+			return 'dark';
+		}
+		return mode === 'light' ? 'light' : 'dark';
+	}
+	const serverTheme = resolveServerTheme(protonSettings.mode || 'auto');
+
+	const loginBranding = (protonSettings.login_branding == '1');
+	const loginLogoOnly = (protonSettings.login_logo_only == '1');
+	const rawLoginLogo = protonSettings.login_logo;
+	const loginLogo = (type(rawLoginLogo) == 'string' && length(rawLoginLogo) < 300001 && match(rawLoginLogo, /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+\/=]+$/)) ? rawLoginLogo : '';
+	const customName = protonSettings.login_name;
+	const loginName = (customName != null && customName != '') ? customName : (boardinfo.hostname ?? 'Router');
+
+	// Settings copy for the client-side sync, WITHOUT the (potentially
+	// above. This keeps the embedded blob small.
+	const clientSettings = {};
+	for (let k in protonSettings)
+		if (k != 'login_logo')
+			clientSettings[k] = protonSettings[k];
+
+	http.prepare_content('text/html; charset=UTF-8');
+-%}
+
+<!DOCTYPE html>
+<html lang="{{ dispatcher.lang }}" data-theme="{{ serverTheme }}" data-darkmode="{{ serverTheme === 'dark' ? 'true' : 'false' }}">
+<head>
+<meta charset="utf-8" />
+<script>
+/* NiliaCore login page UCI sync */
+(function () {
+    "use strict";
+
+    var response = {{ replace(sprintf('%J', { values: clientSettings }), '<', '\\u003c') }};
+    var settings = response && response.values ? response.values : {};
+
+    var map = {
+        mode: "proton-theme-mode",
+        accent: "proton-accent-color",
+        // accent_custom must ride along with accent: without it the first-ever
+        // login (empty localStorage) sets accent="custom" but no hex, so the
+        // apply block below falls back to #ffd16b and the page looks blue until
+        // a later login populates localStorage from the main-UI sync.
+        accent_custom: "proton-accent-custom",
+        zoom: "proton-zoom",
+        transparency: "proton-transparency",
+        border_radius: "proton-border-radius",
+        tab_outline: "proton-tab-outline",
+		tab_style: "proton-tab-style",
+        animations: "proton-animations",
+        services_log: "proton-services-log",
+        log_highlight: "proton-log-highlight",
+        page_width: "proton-page-width",
+        background_pattern: "proton-background-pattern",
+        pattern_scale: "proton-pattern-scale",
+        custom_font: "proton-custom-font",
+        login_animation: "proton-login-animation",
+        menu_mode: "proton-menu-mode",
+        menu_collapsed: "proton-menu-collapsed"
+    };
+
+    var bools = {
+        transparency: true,
+        tab_outline: true,
+        animations: true,
+        services_log: true,
+        log_highlight: true,
+        custom_font: true,
+        menu_collapsed: true
+    };
+
+    function toLocal(key, value) {
+        if (value === null || value === undefined) return null;
+
+        if (bools[key]) {
+            return String(value) === "1" ? "true" : "false";
+        }
+
+        return String(value);
+    }
+
+    Object.keys(map).forEach(function (key) {
+        if (!Object.prototype.hasOwnProperty.call(settings, key)) return;
+
+        var value = toLocal(key, settings[key]);
+        if (value === null) return;
+
+        try {
+            localStorage.setItem(map[key], value);
+        } catch (e) {}
+    });
+})();
+</script>
+<script>
+// Apply all theme settings from localStorage (same as header.ut)
+(function() {
+     function resolveThemeMode(mode) {
+             if (mode === 'auto' && window.matchMedia) {
+                     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+             }
+
+             return mode === 'light' ? 'light' : 'dark';
+     }
+
+     // Theme mode (dark/light/auto)
+     var themeMode = resolveThemeMode(localStorage.getItem('proton-theme-mode') || 'auto');
+     if (themeMode === 'light') {
+             document.documentElement.setAttribute('data-theme', 'light');
+             document.documentElement.setAttribute('data-darkmode', 'false');
+     } else {
+             document.documentElement.setAttribute('data-theme', 'dark');
+             document.documentElement.setAttribute('data-darkmode', 'true');
+     }
+     document.documentElement.style.colorScheme = themeMode;
+
+	// Zoom
+	var defaultZoom = '100';
+	var z = parseInt(localStorage.getItem('proton-zoom') || defaultZoom, 10);
+
+	if (isNaN(z)) {
+	    z = 100;
+	}
+
+	z = Math.max(75, Math.min(150, z));
+
+	// Keep the login page fullscreen. Apply UI zoom only to the login content.
+	document.documentElement.style.zoom = '';
+	document.documentElement.style.setProperty('--proton-login-scale', z / 100);
+
+	if (document.body) {
+	    document.body.style.zoom = '';
+	}
+
+	// Transparency
+	var t = localStorage.getItem('proton-transparency');
+	if (t !== 'false') document.documentElement.classList.add('proton-transparency');
+
+	// Border radius
+	var r = localStorage.getItem('proton-border-radius');
+	if (r === 'sharp') document.documentElement.classList.add('proton-radius-sharp');
+	else if (r === 'extra') document.documentElement.classList.add('proton-radius-extra');
+
+	// Accent color
+	var a = localStorage.getItem('proton-accent-color') || 'blue';
+	var c = {
+		default: { accent: '#4b5563', hover: '#374151', glow: 'rgba(75, 85, 99, 0.22)', rgb: '75, 85, 99' },
+		blue:    { accent: '#ffd16b', hover: '#7db2ff', glow: 'rgba(94, 158, 255, 0.18)', rgb: '94, 158, 255' },
+		purple:  { accent: '#a78bfa', hover: '#c3b4ff', glow: 'rgba(167, 139, 250, 0.22)', rgb: '167, 139, 250' },
+		green:   { accent: '#34d399', hover: '#2fb885', glow: 'rgba(52, 211, 153, 0.18)', rgb: '52, 211, 153' },
+		orange:  { accent: '#fb923c', hover: '#f47c1f', glow: 'rgba(251, 146, 60, 0.20)', rgb: '251, 146, 60' },
+		red:     { accent: '#f87171', hover: '#f04c4c', glow: 'rgba(248, 113, 113, 0.20)', rgb: '248, 113, 113' }
+	};
+	if (a === 'custom') {
+		var hx = (localStorage.getItem('proton-accent-custom') || '#ffd16b').trim().replace(/^#/, '');
+		if (/^[0-9a-fA-F]{3}$/.test(hx)) hx = hx.replace(/(.)/g, '$1$1');
+		if (/^[0-9a-fA-F]{6}$/.test(hx)) {
+			var rr = parseInt(hx.slice(0, 2), 16), gg = parseInt(hx.slice(2, 4), 16), bb = parseInt(hx.slice(4, 6), 16);
+			var lt = function (v) { return Math.round(v + (255 - v) * 0.2); };
+			var th = function (v) { return ('0' + v.toString(16)).slice(-2); };
+			c.custom = { accent: '#' + hx, hover: '#' + th(lt(rr)) + th(lt(gg)) + th(lt(bb)), glow: 'rgba(' + rr + ', ' + gg + ', ' + bb + ', 0.2)', rgb: rr + ', ' + gg + ', ' + bb };
+		}
+	}
+	if (c[a]) {
+		document.documentElement.style.setProperty('--proton-accent', c[a].accent);
+		document.documentElement.style.setProperty('--proton-accent-hover', c[a].hover);
+		document.documentElement.style.setProperty('--proton-accent-glow', c[a].glow);
+		document.documentElement.style.setProperty('--proton-accent-rgb', c[a].rgb);
+	}
+
+	// Animations
+	if (localStorage.getItem('proton-animations') === 'false') document.documentElement.classList.add('proton-no-animations');
+
+	// Background color and theme-color meta (set before cascade.css loads to avoid a flash)
+	var bgSolid = themeMode === 'light' ? '#ffffff' : '#0c0d0f';
+	document.documentElement.style.setProperty('background-color', bgSolid);
+	if (document.body) {
+		document.body.style.setProperty('background-color', bgSolid);
+	}
+	var syncThemeColorMeta = function (color) {
+		var meta = document.querySelector('meta[name="theme-color"]');
+		if (meta) meta.setAttribute('content', color);
+	};
+	if (document.readyState === 'loading') {
+		document.addEventListener('DOMContentLoaded', function () {
+			var cur = document.documentElement.getAttribute('data-theme') === 'light' ? '#ffffff' : '#0c0d0f';
+			syncThemeColorMeta(cur);
+		}, { once: true });
+	}
+
+	// Live-follow OS theme changes while in 'auto' mode
+	if ((localStorage.getItem('proton-theme-mode') || 'auto') === 'auto' && window.matchMedia) {
+		var mq = window.matchMedia('(prefers-color-scheme: dark)');
+		var applyOsTheme = function (dark) {
+			var theme = dark ? 'dark' : 'light';
+			var color = dark ? '#0c0d0f' : '#ffffff';
+			document.documentElement.setAttribute('data-theme', theme);
+			document.documentElement.setAttribute('data-darkmode', dark ? 'true' : 'false');
+			document.documentElement.style.colorScheme = theme;
+			document.documentElement.style.setProperty('background-color', color);
+			if (document.body) {
+				document.body.style.setProperty('background-color', color);
+			}
+			syncThemeColorMeta(color);
+		};
+		if (typeof mq.addEventListener === 'function') {
+			mq.addEventListener('change', function (ev) { applyOsTheme(ev.matches); });
+		} else if (typeof mq.addListener === 'function') {
+			mq.addListener(function (ev) { applyOsTheme(ev.matches); });
+		}
+	}
+
+	// Login page means a new auth session is starting soon, so restore any
+	// alerts that were only dismissed for the previous authenticated session.
+	try {
+		for (var i = sessionStorage.length - 1; i >= 0; i--) {
+			var key = sessionStorage.key(i);
+			if (key && key.indexOf('proton-alert-dismissed-') === 0) {
+				sessionStorage.removeItem(key);
+			}
+		}
+	} catch (e) {}
+})();
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="{{ serverTheme === 'light' ? '#ffffff' : '#0c0d0f' }}" />
+<meta name="color-scheme" content="dark light" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="{{ entityencode(boardinfo.hostname ?? 'LuCI', true) }}" />
+
+<link rel="manifest" href="{{ media }}/manifest.json" />
+<link rel="apple-touch-icon" href="{{ media }}/img/apple-touch-icon.png" />
+
+<style>
+html, body.login-page { background-color: #0c0d0f; }
+:root[data-theme="light"], :root[data-theme="light"] body.login-page { background-color: #ffffff; }
+</style>
+
+
+{% let __pv = "1.5.0.3" + (pkgs_update_time ? '-' + pkgs_update_time : ''); %}
+<link rel="stylesheet" fetchpriority="high" href="{{ media }}/css/cascade.css" />
+<link rel="stylesheet" href="{{ media }}/css/login-bg.css" />
+
+<link rel="icon" href="{{ media }}/img/logo.svg" sizes="any" />
+<link rel="icon" href="{{ media }}/img/icon-192.png" type="image/png" sizes="192x192" />
+<title>{{ _('Authorization Required') }} - {{ entityencode(boardinfo.hostname ?? '?', true) }} - LuCI</title>
+<link rel="icon" type="image/svg+xml" href="{{ media }}/img/favicon.svg" />
+<link rel="icon" type="image/png" sizes="32x32" href="{{ media }}/img/favicon-32.png" />
+<link rel="shortcut icon" href="{{ media }}/img/favicon.ico" />
+<link rel="stylesheet" media="screen" href="{{ media }}/css/niliacore.css" />
+<script defer src="{{ media }}/js/niliacore-fx.js"></script>
+</head>
+<body class="login-page lang_{{ dispatcher.lang }}" data-lang="{{ dispatcher.lang }}">
+<div class="login-container">
+	<div class="login-card">
+		<div class="login-topbar">
+			<div class="login-header login-header-branded">
+				{% if (loginBranding && loginLogo): %}
+				<img class="login-brand-logo" src="{{ entityencode(loginLogo, true) }}" alt="" />
+				{% else %}
+				<svg class="login-brand-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="40" height="40" aria-hidden="true">
+					<rect width="32" height="32" rx="8" fill="#ffd16b"/>
+					<g fill="#1d1606"><path fill-rule="evenodd" d="M7 5h10a8 8 0 0 1 0 16h-4v5l-6 2V5Zm6 5v6h4a3 3 0 0 0 0-6Z"/><circle cx="23" cy="25" r="3"/></g>
+				</svg>
+				{% endif %}
+				{% if (!(loginBranding && loginLogoOnly)): %}
+				<div class="login-brand-stack">
+					<span class="login-brand-name">{{ entityencode(loginName, true) }}</span>
+				</div>
+				{% endif %}
+			</div>
+			<button class="login-theme-toggle" type="button" aria-label="Switch theme" data-nilia-tip="Switch theme">
+				<svg class="nilia-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+				<svg class="nilia-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+			</button>
+		</div>
+
+		{% if (fuser): %}
+		<div class="login-error">
+			{{ _('Invalid username and/or password! Please try again.') }}
+		</div>
+		{% endif %}
+
+		<form class="login-form" method="post" action="{{ dispatcher.build_url(...ctx.request_path) }}">
+			<div class="form-group">
+				<label for="luci_username">{{ _('Username') }}</label>
+				<div class="login-input-wrap">
+					<span class="login-input-icon" aria-hidden="true">
+						<svg viewBox="0 0 24 24" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+							<path d="M20 21a8 8 0 0 0-16 0" />
+							<circle cx="12" cy="7" r="4" fill="none" />
+						</svg>
+					</span>
+					<input type="text" id="luci_username" name="luci_username"
+						value="{{ fuser ?? 'root' }}" autocomplete="username"
+						autocapitalize="off" />
+				</div>
+			</div>
+
+			<div class="form-group">
+				<label for="luci_password">{{ _('Password') }}</label>
+				<div class="login-input-wrap login-password-wrap">
+					<span class="login-input-icon" aria-hidden="true">
+						<svg viewBox="0 0 24 24" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+							<rect x="5" y="10" width="14" height="10" rx="2" fill="none" />
+							<path d="M8 10V7a4 4 0 0 1 8 0v3" />
+						</svg>
+					</span>
+					<input type="password" id="luci_password" name="luci_password"
+						autocomplete="current-password" autofocus />
+					<button class="login-password-toggle" type="button" aria-label="{{ _('Show password') }}" aria-pressed="false" data-nilia-tip="{{ _('Show password') }}">
+						<svg viewBox="0 0 24 24" focusable="false" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+							<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />
+							<circle cx="12" cy="12" r="3" fill="none" />
+							<path class="login-eye-slash" d="M4 4l16 16" />
+						</svg>
+					</button>
+				</div>
+				<div class="login-capslock" id="login_capslock" role="status" hidden>{{ _('Caps Lock is on') }}</div>
+			</div>
+
+			<button type="submit">
+				<svg class="login-submit-icon" viewBox="0 0 24 24" focusable="false" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+					<path d="M14 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3" />
+					<path d="M10 17l5-5-5-5" />
+					<path d="M15 12H3" />
+				</svg>
+				<span class="login-submit-label">{{ _('Log in') }}</span>
+			</button>
+		</form>
+
+		<div class="login-footer">
+			<div class="nilia-footer-core"><span class="nilia-footer-ver">{{ _('Powered by') }} <a href="https://openwrt.org/" target="_blank" rel="noopener noreferrer">{{ version?.distname || 'OpenWrt' }}</a> {{ version?.distversion || '23.05.5' }} · <a href="https://github.com/openwrt/luci" target="_blank" rel="noopener noreferrer">LuCI</a></span></div>
+			<div class="nilia-credit-wrap">
+				<div class="nilia-credit-pill">
+					<a class="nilia-credit-author" href="https://parham.id.ir/" target="_blank" rel="noopener noreferrer">
+						<svg class="nilia-credit-monogram" viewBox="0 0 32 32" aria-hidden="true">
+							<rect width="32" height="32" rx="8" fill="#ffd16b"/>
+							<g fill="#1d1606"><path fill-rule="evenodd" d="M7 5h10a8 8 0 0 1 0 16h-4v5l-6 2V5Zm6 5v6h4a3 3 0 0 0 0-6Z"/><circle cx="23" cy="25" r="3"/></g>
+						</svg>
+						<span class="nilia-credit-sub">Engineered by</span>
+						<span>Parham Ghafouri</span>
+					</a>
+					<span class="nilia-credit-sep" aria-hidden="true"></span>
+					<a class="nilia-credit-social" href="https://www.linkedin.com/in/parhaam/" target="_blank" rel="noopener noreferrer" aria-label="Parham Ghafouri on LinkedIn">
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M4 2h16a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2ZM5 9h3v10H5zm1.5-4.9a1.75 1.75 0 1 0 0 3.5 1.75 1.75 0 0 0 0-3.5ZM10 9v10h3v-4.9c0-3.2 3.3-3.3 3.3 0V19h3v-5.8c0-5.3-4.6-5.1-6.3-3V9Z"/></svg>
+					</a>
+					<a class="nilia-credit-social" href="https://t.me/parhaam" target="_blank" rel="noopener noreferrer" aria-label="Parham Ghafouri on Telegram">
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22.6 4.1c.25-1.28-.52-1.8-1.63-1.35L2.2 10.06c-1.58.64-1.48 1.55-.18 1.96l4.8 1.49 11.05-7.03c.54-.32.83-.05.4.36l-9 8.14-.35 4.84c.52 0 .76-.22 1.03-.49l2.4-2.31 4.98 3.66c.96.54 1.65.27 1.89-.94Z"/></svg>
+					</a>
+				</div>
+			</div>
+		</div>
+	</div>
+</div>
+
+<script>
+(function () {
+	var username = document.getElementById('luci_username');
+	if (username && !username.value) username.focus();
+})();
+
+// Login theme toggle
+(function () {
+	var btn = document.querySelector('.login-theme-toggle');
+	if (!btn) return;
+	function syncLoginTheme(next) {
+		var isLight = next === 'light';
+		var bg = isLight ? '#f9f8f4' : '#0c0d0f';
+		document.documentElement.setAttribute('data-theme', isLight ? 'light' : 'dark');
+		document.documentElement.setAttribute('data-darkmode', isLight ? 'false' : 'true');
+		document.documentElement.style.colorScheme = isLight ? 'light' : 'dark';
+		document.documentElement.style.setProperty('background-color', bg);
+		if (document.body) document.body.style.setProperty('background-color', bg);
+		var meta = document.querySelector('meta[name="theme-color"]');
+		if (meta) meta.setAttribute('content', bg);
+		try { localStorage.setItem('proton-theme-mode', isLight ? 'light' : 'dark'); } catch (e) {}
+		var tip = isLight ? 'Switch to dark mode' : 'Switch to light mode';
+		btn.setAttribute('aria-label', tip);
+		btn.setAttribute('data-nilia-tip', tip);
+		try { window.dispatchEvent(new Event('proton-setting-changed')); } catch (e) {}
+	}
+	var initLight = document.documentElement.getAttribute('data-theme') === 'light';
+	var initTip = initLight ? 'Switch to dark mode' : 'Switch to light mode';
+	btn.setAttribute('aria-label', initTip);
+	btn.setAttribute('data-nilia-tip', initTip);
+	btn.addEventListener('click', function (ev) {
+		ev.preventDefault();
+		var next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+		syncLoginTheme(next);
+	});
+})();
+
+// Password visibility toggle & Caps Lock warning
+(function () {
+	var password = document.getElementById('luci_password');
+	var toggle = document.querySelector('.login-password-toggle');
+	var capsEl = document.getElementById('login_capslock');
+
+	if (password && toggle) {
+		toggle.addEventListener('click', function () {
+			var visible = password.type === 'text';
+			password.type = visible ? 'password' : 'text';
+			var nextTip = visible ? {{ sprintf('%J', _('Show password')) }} : {{ sprintf('%J', _('Hide password')) }};
+			toggle.setAttribute('aria-pressed', visible ? 'false' : 'true');
+			toggle.setAttribute('aria-label', nextTip);
+			toggle.setAttribute('data-nilia-tip', nextTip);
+			password.focus();
+		});
+	}
+
+	if (password && capsEl) {
+		function checkCaps(ev) {
+			if (ev && typeof ev.getModifierState === 'function') {
+				capsEl.hidden = !ev.getModifierState('CapsLock');
+			}
+		}
+		password.addEventListener('keydown', checkCaps);
+		password.addEventListener('keyup', checkCaps);
+		password.addEventListener('blur', function () { capsEl.hidden = true; });
+	}
+})();
+
+// Mobile keyboard stability
+// Avoid scrollIntoView({behavior:'smooth'}) + window.resize loops which can hide/show the keyboard.
+// Use visualViewport when available and only do minimal, non-animated adjustments.
+(function () {
+	var body = document.body;
+	var container = document.querySelector('.login-container');
+	if (!body || !container) return;
+
+	var vv = window.visualViewport || null;
+	var raf = 0;
+
+	function setViewportVars() {
+		if (!vv) return;
+		document.documentElement.style.setProperty('--proton-vv-height', vv.height + 'px');
+	}
+
+	function isKeyboardOpen() {
+		if (!vv) return false;
+		// Conservative threshold; avoids toggling on small UI chrome changes
+		return vv.height < (window.innerHeight - 120);
+	}
+
+	function applyKeyboardClass() {
+		setViewportVars();
+		body.classList.toggle('proton-kb-open', isKeyboardOpen());
+	}
+
+	function keepFocusedInputVisible() {
+		var el = document.activeElement;
+		if (!el || el.tagName !== 'INPUT') return;
+
+		var margin = 16;
+		var top = vv ? vv.offsetTop : 0;
+		var height = vv ? vv.height : window.innerHeight;
+		var bottom = top + height;
+		var r = el.getBoundingClientRect();
+
+		var delta = 0;
+		if (r.bottom > bottom - margin) delta = r.bottom - (bottom - margin);
+		else if (r.top < top + margin) delta = r.top - (top + margin);
+
+		if (!delta) return;
+		container.scrollTop = container.scrollTop + delta;
+	}
+
+	function scheduleAdjust() {
+		if (raf) cancelAnimationFrame(raf);
+		raf = requestAnimationFrame(function () {
+			applyKeyboardClass();
+			// One more tick after layout settles (keyboard animation)
+			setTimeout(function () {
+				applyKeyboardClass();
+				keepFocusedInputVisible();
+			}, 0);
+		});
+	}
+
+	document.addEventListener('focusin', function (e) {
+		if (e && e.target && e.target.tagName === 'INPUT') scheduleAdjust();
+	}, true);
+
+	document.addEventListener('focusout', function () {
+		setTimeout(scheduleAdjust, 50);
+	}, true);
+
+	if (vv) {
+		vv.addEventListener('resize', scheduleAdjust);
+		vv.addEventListener('scroll', scheduleAdjust);
+	} else {
+		window.addEventListener('resize', scheduleAdjust);
+	}
+
+	scheduleAdjust();
+})();
+// Freeze login animations on submit so the unload/navigation frame never
+// flashes white: stop both renderers and cover the viewport with the
+// already-resolved theme background until the next document paints.
+(function () {
+  var form = document.querySelector('.login-form');
+  if (!form) return;
+
+  function freezeLogin() {
+    if (submitBtn) {
+      submitBtn.classList.add('is-submitting');
+      var lbl = submitBtn.querySelector('.login-submit-label, span');
+      if (lbl) lbl.textContent = {{ sprintf('%J', _('Signing in…')) }};
+    }
+    try { window.dispatchEvent(new Event('proton-login-freeze')); } catch (e) {}
+  }
+
+  form.addEventListener('submit', freezeLogin);
+  var submitBtn = form.querySelector('button[type="submit"], input[type="submit"]');
+  if (submitBtn) submitBtn.addEventListener('click', freezeLogin);
+})();
+</script>
+<script src="{{ media }}/js/login-particles.js"></script>
+</body>
+</html>

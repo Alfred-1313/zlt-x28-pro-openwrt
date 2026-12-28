@@ -1,0 +1,13 @@
+{
+  "name": "NiliaCore",
+  "short_name": "NiliaCore",
+  "start_url": "/cgi-bin/luci/",
+  "display": "standalone",
+  "background_color": "#0c0d0f",
+  "theme_color": "#0c0d0f",
+  "icons": [
+    { "src": "/luci-static/niliacore/img/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/luci-static/niliacore/img/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/luci-static/niliacore/img/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

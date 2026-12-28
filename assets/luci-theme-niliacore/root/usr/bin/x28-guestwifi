@@ -1,0 +1,183 @@
+#!/bin/sh
+# X28 1-Click Isolated Guest Wi-Fi Manager (mt_wifi secondary VIFs + isolated firewall zone)
+# Usage: x28-guestwifi [--status | --apply <0|1> <ssid> <pass> <2g|5g|both> <limit_mbps>]
+
+GUEST_SUBNET="192.168.79"
+
+apply_tc_limit() {
+	local mbps="${1:-0}"
+	command -v tc >/dev/null 2>&1 || return 0
+	ip link show br-guest >/dev/null 2>&1 || return 0
+	tc qdisc del dev br-guest root 2>/dev/null || true
+	if [ "${mbps:-0}" -gt 0 ] 2>/dev/null; then
+		tc qdisc replace dev br-guest root tbf rate "${mbps}mbit" burst 64kbit latency 50ms 2>/dev/null || true
+	fi
+}
+
+cmd_status() {
+	lua -e '
+local uci = require("luci.model.uci").cursor()
+local jsonc = require("luci.jsonc")
+
+local g2_dis = uci:get("wireless", "guest_2g", "disabled")
+local g5_dis = uci:get("wireless", "guest_5g", "disabled")
+local g2_exists = uci:get("wireless", "guest_2g") ~= nil
+local g5_exists = uci:get("wireless", "guest_5g") ~= nil
+local en2 = g2_exists and g2_dis ~= "1"
+local en5 = g5_exists and g5_dis ~= "1"
+local enabled = en2 or en5
+
+local band = "2g"
+if en2 and en5 then band = "both"
+elseif en5 then band = "5g"
+elseif g2_exists and g5_exists then band = uci:get("network", "guest", "x28_guest_band") or "2g"
+end
+
+local host = uci:get("system", "@system[0]", "hostname") or "X28"
+local ssid = uci:get("wireless", "guest_2g", "ssid") or uci:get("wireless", "guest_5g", "ssid") or (host .. "-Guest")
+local key = uci:get("wireless", "guest_2g", "key") or uci:get("wireless", "guest_5g", "key") or ""
+local lim = tonumber(uci:get("network", "guest", "x28_guest_limit_mbps") or "0") or 0
+
+local clients = {}
+local lf = io.open("/tmp/dhcp.leases", "r")
+if lf then
+	for line in lf:lines() do
+		local _, mac, ip, name = line:match("^(%S+)%s+(%S+)%s+(%S+)%s+(%S+)")
+		if ip and ip:sub(1, 11) == "192.168.79." then
+			clients[#clients + 1] = {
+				mac = (mac or ""):upper(),
+				ip = ip,
+				host = (name and name ~= "*") and name or ip
+			}
+		end
+	end
+	lf:close()
+end
+
+print(jsonc.stringify({
+	enabled = enabled,
+	ssid = ssid,
+	password = key,
+	band = band,
+	limit_mbps = lim,
+	subnet = "192.168.79.1/24",
+	clients = clients
+}))
+' 2>/dev/null
+}
+
+cmd_apply() {
+	local en="${1:-0}" ssid="$2" pass="$3" band="${4:-2g}" lim="${5:-0}"
+	case "$en" in 0|1) ;; *) en=0 ;; esac
+	case "$band" in 2g|5g|both) ;; *) band="2g" ;; esac
+	echo "$lim" | grep -Eq '^[0-9]+$' || lim=0
+
+	if [ "$en" = "1" ]; then
+		[ -n "$ssid" ] || { echo '{"ok":false,"error":"Guest SSID cannot be empty."}' >&2; exit 1; }
+		if [ "${#pass}" -lt 8 ] || [ "${#pass}" -gt 63 ]; then
+			echo '{"ok":false,"error":"WPA2 password must be 8 to 63 characters."}' >&2
+			exit 1
+		fi
+	fi
+
+	# 1. Dedicated bridge device & isolated network interface (192.168.79.1/24)
+	uci -q set network.br_guest_dev=device
+	uci -q set network.br_guest_dev.type='bridge'
+	uci -q set network.br_guest_dev.name='br-guest'
+	uci -q set network.br_guest_dev.bridge_empty='1'
+
+	uci -q set network.guest=interface
+	uci -q set network.guest.proto='static'
+	uci -q set network.guest.device='br-guest'
+	uci -q set network.guest.ipaddr="${GUEST_SUBNET}.1"
+	uci -q set network.guest.netmask='255.255.255.0'
+	uci -q set "network.guest.x28_guest_band=${band}"
+	uci -q set "network.guest.x28_guest_limit_mbps=${lim}"
+	uci -q set "network.guest.auto=${en}"
+	uci -q commit network
+
+	# 2. Dedicated DHCP pool for Guest
+	uci -q set dhcp.guest=dhcp
+	uci -q set dhcp.guest.interface='guest'
+	uci -q set dhcp.guest.start='100'
+	uci -q set dhcp.guest.limit='100'
+	uci -q set dhcp.guest.leasetime='2h'
+	uci -q set "dhcp.guest.ignore=$([ "$en" = "1" ] && echo 0 || echo 1)"
+	uci -q commit dhcp
+
+	# 3. Isolated Firewall Zone: internet-only (blocks LAN 192.168.70.0/24, LuCI & SSH!)
+	uci -q set firewall.zone_guest=zone
+	uci -q set firewall.zone_guest.name='guest'
+	uci -q delete firewall.zone_guest.network 2>/dev/null || true
+	uci -q add_list firewall.zone_guest.network='guest'
+	uci -q set firewall.zone_guest.input='REJECT'
+	uci -q set firewall.zone_guest.output='ACCEPT'
+	uci -q set firewall.zone_guest.forward='REJECT'
+
+	uci -q set firewall.fwd_guest_wan=forwarding
+	uci -q set firewall.fwd_guest_wan.src='guest'
+	uci -q set firewall.fwd_guest_wan.dest='wan'
+
+	uci -q set firewall.rule_guest_dhcp=rule
+	uci -q set firewall.rule_guest_dhcp.name='Allow-Guest-DHCP'
+	uci -q set firewall.rule_guest_dhcp.src='guest'
+	uci -q set firewall.rule_guest_dhcp.proto='udp'
+	uci -q set firewall.rule_guest_dhcp.dest_port='67-68'
+	uci -q set firewall.rule_guest_dhcp.target='ACCEPT'
+
+	uci -q set firewall.rule_guest_dns=rule
+	uci -q set firewall.rule_guest_dns.name='Allow-Guest-DNS'
+	uci -q set firewall.rule_guest_dns.src='guest'
+	uci -q set firewall.rule_guest_dns.proto='tcp udp'
+	uci -q set firewall.rule_guest_dns.dest_port='53'
+	uci -q set firewall.rule_guest_dns.target='ACCEPT'
+	uci -q commit firewall
+
+	# 4. Secondary Wi-Fi AP interfaces (client-isolated)
+	local dis2=1 dis5=1
+	if [ "$en" = "1" ]; then
+		[ "$band" = "2g" ] || [ "$band" = "both" ] && dis2=0
+		[ "$band" = "5g" ] || [ "$band" = "both" ] && dis5=0
+	fi
+
+	if uci -q get wireless.radio_2g >/dev/null 2>&1; then
+		uci -q set wireless.guest_2g=wifi-iface
+		uci -q set wireless.guest_2g.device='radio_2g'
+		uci -q set wireless.guest_2g.network='guest'
+		uci -q set wireless.guest_2g.mode='ap'
+		uci -q set "wireless.guest_2g.ssid=${ssid}"
+		uci -q set wireless.guest_2g.encryption='psk2'
+		[ -n "$pass" ] && uci -q set "wireless.guest_2g.key=${pass}"
+		uci -q set wireless.guest_2g.isolate='1'
+		uci -q set "wireless.guest_2g.disabled=${dis2}"
+	fi
+	if uci -q get wireless.radio_5g >/dev/null 2>&1; then
+		local ssid5="$ssid"
+		[ "$band" = "both" ] && ssid5="${ssid}-5G"
+		uci -q set wireless.guest_5g=wifi-iface
+		uci -q set wireless.guest_5g.device='radio_5g'
+		uci -q set wireless.guest_5g.network='guest'
+		uci -q set wireless.guest_5g.mode='ap'
+		uci -q set "wireless.guest_5g.ssid=${ssid5}"
+		uci -q set wireless.guest_5g.encryption='psk2'
+		[ -n "$pass" ] && uci -q set "wireless.guest_5g.key=${pass}"
+		uci -q set wireless.guest_5g.isolate='1'
+		uci -q set "wireless.guest_5g.disabled=${dis5}"
+	fi
+	uci -q commit wireless
+
+	/etc/init.d/network reload >/dev/null 2>&1 || true
+	/etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
+	/etc/init.d/firewall reload >/dev/null 2>&1 || true
+	wifi reload >/dev/null 2>&1 || true
+	sleep 2
+	[ "$en" = "1" ] && apply_tc_limit "$lim" || apply_tc_limit 0
+
+	cmd_status
+}
+
+case "${1:-status}" in
+	--status|status) cmd_status ;;
+	--apply) shift; cmd_apply "$@" ;;
+	*) echo "Usage: $0 [--status | --apply <0|1> <ssid> <pass> <2g|5g|both> <limit_mbps>]" >&2; exit 1 ;;
+esac

@@ -1,0 +1,14 @@
+{
+	"admin/network/x28_bwlimit": {
+		"title": "Bandwidth Limits & QoS",
+		"order": 65,
+		"action": {
+			"type": "view",
+			"path": "x28_bwlimit/main"
+		},
+		"depends": {
+			"acl": [ "luci-app-x28-bwlimit" ],
+			"uci": { "x28_bwlimit": true }
+		}
+	}
+}

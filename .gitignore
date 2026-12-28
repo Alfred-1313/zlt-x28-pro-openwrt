@@ -1,0 +1,42 @@
+# Sensitive backups, credentials, MTD dumps & local firmware images (NEVER commit)
+/backups/
+/backups-*/
+/credentials/
+/build/
+/firmware/
+/dist/
+/screenshots/
+/tools/
+/x28-flasher-pr155/
+assets/offline-cache/
+
+# Archives, raw flash dumps, keys & secrets
+*.bin
+*.img
+*.ubi
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+*.7z
+*.ipk
+*.key
+*.pem
+*.crt
+*.rsa
+*.pub
+*.env
+.env*
+*secret*
+*password*
+*token*
+
+# Python & OS clutter
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.tmp

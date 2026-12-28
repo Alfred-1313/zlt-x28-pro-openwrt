@@ -1,0 +1,58 @@
+name: Release NiliaCore X28 Pro Suite OTA
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 2.0.0)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VER="${{ github.event.inputs.version }}"
+          else
+            VER="${GITHUB_REF_NAME#v}"
+          fi
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "${VER}" > assets/luci-theme-niliacore/root/etc/x28-suite-version
+
+      - name: Validate JS, Shell & Python syntax
+        run: |
+          find assets/luci-theme-niliacore/root/www -name '*.js' -exec node --check {} +
+          for s in assets/luci-theme-niliacore/root/usr/bin/x28-* assets/luci-theme-niliacore/root/sbin/x28-* assets/luci-theme-niliacore/root/lib/netifd/proto/x28_mipc.sh; do
+            [ -f "$s" ] && sh -n "$s"
+          done
+          python3 -m py_compile scripts/provision_x28.py scripts/build_ota_release.py
+
+      - name: Build OTA release tarball + SHA-256
+        run: python3 scripts/build_ota_release.py "${{ steps.ver.outputs.version }}"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: NiliaCore X28 Pro Suite v${{ steps.ver.outputs.version }}
+          generate_release_notes: true
+          files: |
+            dist/x28-niliacore-suite-*.tar.gz
+            dist/x28-niliacore-suite-*.tar.gz.sha256

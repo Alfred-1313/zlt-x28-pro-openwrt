@@ -1,0 +1,18 @@
+{
+	"luci-app-x28-pw2bench": {
+		"description": "Grant access for standalone X28 Proxy Stability Benchmark & Auto Best Proxy Balancer",
+		"read": {
+			"uci": [ "passwall2", "x28_pw2bench" ],
+			"file": {
+				"/usr/bin/x28-pw2-bench": [ "exec" ],
+				"/usr/bin/x28-pw2-balancer-sync": [ "exec" ]
+			},
+			"ubus": {
+				"file": [ "exec" ]
+			}
+		},
+		"write": {
+			"uci": [ "passwall2", "x28_pw2bench" ]
+		}
+	}
+}

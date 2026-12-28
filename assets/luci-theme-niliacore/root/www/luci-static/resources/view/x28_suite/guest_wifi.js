@@ -1,0 +1,374 @@
+'use strict';
+'require view';
+'require dom';
+'require fs';
+'require ui';
+
+/* Minimal offline ISO/IEC 18004 QR Code encoder (Byte mode, ECC-L, versions 1-6, up to 134 bytes) */
+var QREncoder = (function() {
+	var EXP = new Array(512), LOG = new Array(256);
+	for (var i = 0, x = 1; i < 255; i++) {
+		EXP[i] = x; LOG[x] = i;
+		x <<= 1; if (x & 256) x ^= 285;
+	}
+	for (var j = 255; j < 512; j++) EXP[j] = EXP[j - 255];
+
+	function gfMul(a, b) { return (a === 0 || b === 0) ? 0 : EXP[LOG[a] + LOG[b]]; }
+	function rsGen(deg) {
+		var p = [1];
+		for (var i = 0; i < deg; i++) {
+			var next = new Array(p.length + 1).fill(0);
+			for (var j = 0; j < p.length; j++) {
+				next[j] ^= p[j];
+				next[j + 1] ^= gfMul(p[j], EXP[i]);
+			}
+			p = next;
+		}
+		return p;
+	}
+	function rsEncode(data, ecLen) {
+		var gen = rsGen(ecLen);
+		var buf = data.concat(new Array(ecLen).fill(0));
+		for (var i = 0; i < data.length; i++) {
+			var coef = buf[i];
+			if (coef !== 0) {
+				for (var j = 0; j < gen.length; j++) buf[i + j] ^= gfMul(gen[j], coef);
+			}
+		}
+		return buf.slice(data.length);
+	}
+
+	// [ver, dataCodewords, ecPerBlock, blocks, alignPositions]
+	var VERS = [
+		null,
+		[1, 19, 7, 1, []],
+		[2, 34, 10, 1, [6, 18]],
+		[3, 55, 15, 1, [6, 22]],
+		[4, 80, 20, 1, [6, 26]],
+		[5, 108, 26, 1, [6, 30]],
+		[6, 136, 18, 2, [6, 34]]
+	];
+	// Format info (ECC-L = 01, masks 0..7)
+	var FMT = [0x77c4, 0x72f3, 0x7daa, 0x789d, 0x662f, 0x6318, 0x6c41, 0x6976];
+
+	function utf8Bytes(str) {
+		var out = [];
+		for (var i = 0; i < str.length; i++) {
+			var c = str.charCodeAt(i);
+			if (c < 0x80) out.push(c);
+			else if (c < 0x800) { out.push(0xc0 | (c >> 6), 0x80 | (c & 63)); }
+			else { out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63)); }
+		}
+		return out;
+	}
+
+	function encode(text) {
+		var bytes = utf8Bytes(text);
+		var vinfo = null;
+		for (var v = 1; v < VERS.length; v++) {
+			if (bytes.length + 2 <= VERS[v][1]) { vinfo = VERS[v]; break; }
+		}
+		if (!vinfo) return null;
+		var ver = vinfo[0], dcLen = vinfo[1], ecLen = vinfo[2], blocks = vinfo[3], align = vinfo[4];
+		var bits = [];
+		function pushBits(val, len) { for (var b = len - 1; b >= 0; b--) bits.push((val >> b) & 1); }
+		pushBits(4, 4); // Byte mode
+		pushBits(bytes.length, 8);
+		for (var i = 0; i < bytes.length; i++) pushBits(bytes[i], 8);
+		for (var t = 0; t < 4 && bits.length < dcLen * 8; t++) bits.push(0);
+		while (bits.length % 8 !== 0) bits.push(0);
+		var data = [];
+		for (var k = 0; k < bits.length; k += 8) {
+			var b = 0;
+			for (var m = 0; m < 8; m++) b = (b << 1) | bits[k + m];
+			data.push(b);
+		}
+		var pad = [0xec, 0x11], pi = 0;
+		while (data.length < dcLen) { data.push(pad[pi]); pi ^= 1; }
+
+		var perBlk = Math.floor(dcLen / blocks);
+		var dBlks = [], eBlks = [];
+		for (var bi = 0; bi < blocks; bi++) {
+			var blk = data.slice(bi * perBlk, (bi + 1) * perBlk);
+			dBlks.push(blk);
+			eBlks.push(rsEncode(blk, ecLen));
+		}
+		var cw = [];
+		for (var r = 0; r < perBlk; r++) for (var c = 0; c < blocks; c++) cw.push(dBlks[c][r]);
+		for (var r2 = 0; r2 < ecLen; r2++) for (var c2 = 0; c2 < blocks; c2++) cw.push(eBlks[c2][r2]);
+
+		var size = ver * 4 + 17;
+		var mat = [], isFn = [];
+		for (var y = 0; y < size; y++) {
+			mat.push(new Array(size).fill(0));
+			isFn.push(new Array(size).fill(false));
+		}
+		function setFn(r, c, v) { if (r >= 0 && c >= 0 && r < size && c < size) { mat[r][c] = v ? 1 : 0; isFn[r][c] = true; } }
+		function drawFinder(r0, c0) {
+			for (var dr = -1; dr <= 7; dr++) for (var dc = -1; dc <= 7; dc++) {
+				var on = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6 &&
+					(dr === 0 || dr === 6 || dc === 0 || dc === 6 || (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4));
+				setFn(r0 + dr, c0 + dc, on);
+			}
+		}
+		drawFinder(0, 0); drawFinder(0, size - 7); drawFinder(size - 7, 0);
+		for (var i2 = 8; i2 < size - 8; i2++) { setFn(6, i2, i2 % 2 === 0); setFn(i2, 6, i2 % 2 === 0); }
+		setFn(size - 8, 8, 1);
+		for (var a1 = 0; a1 < align.length; a1++) for (var a2 = 0; a2 < align.length; a2++) {
+			var ar = align[a1], ac = align[a2];
+			if ((ar === 6 && ac === 6) || (ar === 6 && ac === size - 7) || (ar === size - 7 && ac === 6)) continue;
+			for (var dr2 = -2; dr2 <= 2; dr2++) for (var dc2 = -2; dc2 <= 2; dc2++) {
+				var dist = Math.max(Math.abs(dr2), Math.abs(dc2));
+				setFn(ar + dr2, ac + dc2, dist !== 1);
+			}
+		}
+		// Reserve format info areas
+		for (var f = 0; f <= 8; f++) {
+			if (f !== 6) { isFn[8][f] = true; isFn[f][8] = true; }
+		}
+		for (var f2 = 0; f2 < 8; f2++) { isFn[8][size - 1 - f2] = true; isFn[size - 1 - f2][8] = true; }
+
+		// Place data bits (mask 0: (r + c) % 2 === 0)
+		var bitIdx = 0, totalBits = cw.length * 8, up = true;
+		for (var col = size - 1; col >= 1; col -= 2) {
+			if (col === 6) col = 5;
+			for (var step = 0; step < size; step++) {
+				var row = up ? (size - 1 - step) : step;
+				for (var dx = 0; dx < 2; dx++) {
+					var cc = col - dx;
+					if (isFn[row][cc]) continue;
+					var bit = 0;
+					if (bitIdx < totalBits) {
+						bit = (cw[bitIdx >> 3] >> (7 - (bitIdx & 7))) & 1;
+						bitIdx++;
+					}
+					if ((row + cc) % 2 === 0) bit ^= 1;
+					mat[row][cc] = bit;
+				}
+			}
+			up = !up;
+		}
+
+		// Write format info for ECC-L, mask 0
+		var fmt = FMT[0];
+		for (var fi = 0; fi < 15; fi++) {
+			var fbit = (fmt >> fi) & 1;
+			if (fi < 6) mat[fi][8] = fbit;
+			else if (fi < 8) mat[fi + 1][8] = fbit;
+			else mat[size - 15 + fi][8] = fbit;
+			if (fi < 8) mat[8][size - 1 - fi] = fbit;
+			else if (fi < 9) mat[8][15 - fi] = fbit;
+			else mat[8][14 - fi] = fbit;
+		}
+		return mat;
+	}
+
+	function toSvg(text) {
+		var mat = encode(text);
+		if (!mat) return E('div', { class: 'nilia-pw2b-muted' }, _('QR payload too long'));
+		var ns = 'http://www.w3.org/2000/svg';
+		var n = mat.length, quiet = 4, dim = n + quiet * 2;
+		var svg = document.createElementNS(ns, 'svg');
+		svg.setAttribute('viewBox', '0 0 ' + dim + ' ' + dim);
+		svg.setAttribute('class', 'nilia-qr-svg');
+		svg.setAttribute('role', 'img');
+		svg.setAttribute('aria-label', _('Guest Wi-Fi QR Code'));
+		var bg = document.createElementNS(ns, 'rect');
+		bg.setAttribute('width', dim); bg.setAttribute('height', dim);
+		bg.setAttribute('fill', '#ffffff');
+		svg.appendChild(bg);
+		var d = '';
+		for (var r = 0; r < n; r++) {
+			for (var c = 0; c < n; c++) {
+				if (mat[r][c]) d += 'M' + (c + quiet) + ',' + (r + quiet) + 'h1v1h-1z';
+			}
+		}
+		var path = document.createElementNS(ns, 'path');
+		path.setAttribute('d', d);
+		path.setAttribute('fill', '#111111');
+		svg.appendChild(path);
+		return svg;
+	}
+	return { toSvg: toSvg };
+})();
+
+function qrEscape(s) {
+	return String(s || '').replace(/([\\;,:"])/g, '\\$1');
+}
+
+function genPass() {
+	var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+	var out = '';
+	for (var i = 0; i < 12; i++) out += chars.charAt(Math.floor(Math.random() * chars.length));
+	return out;
+}
+
+return view.extend({
+	_busy: false,
+
+	load: function() {
+		return fs.exec('/usr/bin/x28-guestwifi', ['--status']).then(function(r) {
+			try { return JSON.parse((r && r.stdout) || '{}'); } catch (e) { return {}; }
+		}).catch(function() { return {}; });
+	},
+
+	_refreshQr: function() {
+		var ssid = (this._ssidIn && this._ssidIn.value.trim()) || 'Guest';
+		var pass = (this._passIn && this._passIn.value) || '';
+		var payload = 'WIFI:T:WPA;S:' + qrEscape(ssid) + ';P:' + qrEscape(pass) + ';;';
+		if (this._qrBox) dom.content(this._qrBox, QREncoder.toSvg(payload));
+		if (this._qrSsid) this._qrSsid.textContent = ssid;
+		if (this._qrPass) this._qrPass.textContent = pass ? pass : _('(set password to generate valid WPA2 QR)');
+	},
+
+	_handleApply: function() {
+		if (this._busy) return;
+		var en = this._enChk.checked ? '1' : '0';
+		var ssid = this._ssidIn.value.trim();
+		var pass = this._passIn.value;
+		if (en === '1' && pass.length < 8) {
+			ui.addNotification(null, E('p', _('WPA2 password must be at least 8 characters.')), 'danger');
+			return;
+		}
+		this._busy = true;
+		this._applyBtn.disabled = true;
+		this._applyBtn.textContent = _('Applying…');
+		fs.exec('/usr/bin/x28-guestwifi', [
+			'--apply', en, ssid, pass, this._bandSel.value, String(this._limIn.value || '0')
+		]).then(L.bind(function(r) {
+			this._busy = false;
+			this._applyBtn.disabled = false;
+			this._applyBtn.textContent = _('Save & Apply Guest Wi-Fi');
+			if (r.code !== 0) {
+				ui.addNotification(null, E('p', r.stderr || _('Failed to apply Guest Wi-Fi.')), 'danger');
+				return;
+			}
+			try {
+				var st = JSON.parse(r.stdout || '{}');
+				this._renderClients(st.clients || []);
+			} catch (e) {}
+			ui.addNotification(null, E('p', en === '1'
+				? _('Isolated Guest Wi-Fi "%s" enabled (192.168.79.0/24 · LAN blocked).').format(ssid)
+				: _('Guest Wi-Fi disabled.')), 'info');
+		}, this)).catch(L.bind(function(err) {
+			this._busy = false;
+			this._applyBtn.disabled = false;
+			this._applyBtn.textContent = _('Save & Apply Guest Wi-Fi');
+			ui.addNotification(null, E('p', _('Apply failed: %s').format(err.message || err)), 'danger');
+		}, this));
+	},
+
+	_renderClients: function(list) {
+		if (!this._cliBody) return;
+		var rows = [];
+		if (!list.length) {
+			rows.push(E('tr', { class: 'tr placeholder' }, [
+				E('td', { class: 'td', colspan: '3' }, _('No guest devices connected right now.'))
+			]));
+		} else {
+			list.forEach(function(c) {
+				rows.push(E('tr', { class: 'tr' }, [
+					E('td', { class: 'td' }, E('strong', {}, c.host || c.ip)),
+					E('td', { class: 'td nilia-pw2b-num' }, c.ip),
+					E('td', { class: 'td nilia-pw2b-num' }, c.mac)
+				]));
+			});
+		}
+		dom.content(this._cliBody, rows);
+	},
+
+	render: function(st) {
+		st = st || {};
+		var initPass = st.password || genPass();
+
+		this._enChk = E('input', { id: 'gw_en', type: 'checkbox', checked: st.enabled ? 'checked' : null });
+		this._ssidIn = E('input', {
+			id: 'gw_ssid', type: 'text', class: 'cbi-input-text nilia-suite-wide',
+			value: st.ssid || 'X28-Guest', input: L.bind(this._refreshQr, this)
+		});
+		this._passIn = E('input', {
+			id: 'gw_pass', type: 'text', class: 'cbi-input-text nilia-suite-wide',
+			value: initPass, input: L.bind(this._refreshQr, this)
+		});
+		this._bandSel = E('select', { id: 'gw_band', class: 'cbi-input-select nilia-pw2b-sel' }, [
+			E('option', { value: '2g', selected: (st.band !== '5g' && st.band !== 'both') ? 'selected' : null }, _('2.4 GHz (Best compatibility)')),
+			E('option', { value: '5g', selected: (st.band === '5g') ? 'selected' : null }, _('5 GHz (Faster)')),
+			E('option', { value: 'both', selected: (st.band === 'both') ? 'selected' : null }, _('Both 2.4 GHz + 5 GHz'))
+		]);
+		this._limIn = E('input', {
+			id: 'gw_lim', type: 'number', min: '0', max: '1000',
+			class: 'cbi-input-text nilia-suite-num', value: String(st.limit_mbps || 0)
+		});
+		this._applyBtn = E('button', {
+			type: 'button',
+			class: 'btn cbi-button cbi-button-positive important nilia-pw2b-btn',
+			click: L.bind(this._handleApply, this)
+		}, _('Save & Apply Guest Wi-Fi'));
+
+		this._qrBox = E('div', { class: 'nilia-qr-frame' });
+		this._qrSsid = E('strong', { class: 'nilia-qr-ssid' }, '');
+		this._qrPass = E('code', { class: 'nilia-qr-pass' }, '');
+		this._cliBody = E('tbody', {});
+
+		var viewNode = E('div', { class: 'cbi-map nilia-pw2b-page' }, [
+			E('h2', {}, _('Isolated Guest Wi-Fi & QR Code')),
+			E('div', { class: 'cbi-map-descr' },
+				_('One-click isolated guest network on 192.168.79.0/24 with AP client isolation and firewall blocking access to your home LAN, LuCI, and SSH. QR code renders 100% offline.')),
+			E('div', { class: 'nilia-guest-split' }, [
+				E('div', { class: 'cbi-section nilia-pw2b-card' }, [
+					E('div', { class: 'nilia-suite-formgrid' }, [
+						E('label', { class: 'nilia-pw2b-autolabel nilia-suite-span2' }, [this._enChk, E('span', {}, _('Enable Isolated Guest Wi-Fi'))]),
+						E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Guest Network Name (SSID)')), this._ssidIn]),
+						E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('WPA2 Password (8–63 chars)')), this._passIn]),
+						E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Radio Band')), this._bandSel]),
+						E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Speed Cap (Mbps, 0 = Unlimited)')), this._limIn])
+					]),
+					E('div', { class: 'nilia-pw2b-autorow' }, [
+						E('div', { class: 'nilia-pw2b-controls' }, [
+							this._applyBtn,
+							E('button', {
+								type: 'button',
+								class: 'btn cbi-button cbi-button-neutral nilia-pw2b-btn',
+								click: L.bind(function() { this._passIn.value = genPass(); this._refreshQr(); }, this)
+							}, _('Generate Password')),
+							E('button', {
+								type: 'button',
+								class: 'btn cbi-button cbi-button-neutral nilia-pw2b-btn',
+								click: L.bind(function() {
+									if (navigator.clipboard) navigator.clipboard.writeText(this._passIn.value);
+									ui.addNotification(null, E('p', _('Guest Wi-Fi password copied.')), 'info');
+								}, this)
+							}, _('Copy Password'))
+						])
+					])
+				]),
+				E('div', { class: 'cbi-section nilia-pw2b-card nilia-qr-card' }, [
+					E('span', { class: 'nilia-pw2b-stat-lbl' }, _('Scan to Join Guest Wi-Fi')),
+					this._qrBox,
+					this._qrSsid,
+					this._qrPass,
+					E('span', { class: 'nilia-pw2b-stat-sub' }, _('Isolated Subnet · 192.168.79.0/24 · LAN Blocked'))
+				])
+			]),
+			E('h3', { class: 'nilia-suite-subhead' }, _('Connected Guest Devices')),
+			E('div', { class: 'cbi-section nilia-pw2b-table-wrap' }, [
+				E('table', { class: 'table nilia-pw2b-table' }, [
+					E('thead', {}, E('tr', { class: 'tr table-titles' }, [
+						E('th', { class: 'th' }, _('Hostname')),
+						E('th', { class: 'th nilia-pw2b-num' }, _('IP Address')),
+						E('th', { class: 'th nilia-pw2b-num' }, _('MAC Address'))
+					])),
+					this._cliBody
+				])
+			])
+		]);
+
+		this._refreshQr();
+		this._renderClients(st.clients || []);
+		return viewNode;
+	},
+
+	handleSaveApply: null,
+	handleSave: null,
+	handleReset: null
+});

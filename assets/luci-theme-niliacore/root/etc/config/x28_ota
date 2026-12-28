@@ -1,0 +1,3 @@
+config settings 'main'
+	option repo 'ParhamGhafouri/zlt-x28-pro-openwrt'
+	option auto_check '1'

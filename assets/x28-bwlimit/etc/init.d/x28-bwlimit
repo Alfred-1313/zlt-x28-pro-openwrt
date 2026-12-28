@@ -1,0 +1,130 @@
+#!/bin/sh /etc/rc.common
+# X28 PRO Kernel-Native Per-IP Download/Upload Mbps Limiter & Anti-Lag fq_codel QoS
+# Uses built-in Linux 4.19.205 HTB + fq_codel + u32 + mirred + ifb0 (0 KB RAM idle).
+
+START=96
+STOP=10
+USE_PROCD=1
+
+IFB_DEV="ifb0"
+
+cleanup_tc() {
+	local lan_if="${1:-br-lan}"
+	local wan_if
+	tc qdisc del dev "$lan_if" root 2>/dev/null || true
+	tc qdisc del dev "$lan_if" ingress 2>/dev/null || true
+	tc qdisc del dev "$IFB_DEV" root 2>/dev/null || true
+	ip link set dev "$IFB_DEV" down 2>/dev/null || true
+	for wan_if in ccmni0 ccmni1 ccmni2 ccmni3 ccmni4 ccmni5 ccmni6 ccmni7; do
+		tc qdisc del dev "$wan_if" root 2>/dev/null || true
+	done
+}
+
+apply_rules() {
+	config_load x28_bwlimit
+	local enabled fq_codel_wan lan_if wan_if
+	config_get_bool enabled global enabled 1
+	config_get_bool fq_codel_wan global fq_codel_wan 1
+	config_get lan_if global lan_if "br-lan"
+
+	cleanup_tc "$lan_if"
+	[ "$enabled" -eq 1 ] || return 0
+	command -v tc >/dev/null 2>&1 || return 0
+
+	# 1. Global Anti-Lag fq_codel on active cellular WAN
+	if [ "$fq_codel_wan" -eq 1 ]; then
+		wan_if="$(ip route | awk '/^default /{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
+		if [ -n "$wan_if" ] && [ -d "/sys/class/net/$wan_if" ]; then
+			tc qdisc replace dev "$wan_if" root fq_codel target 5ms interval 100ms ecn 2>/dev/null || true
+		fi
+	fi
+
+	# Count enabled per-IP rules (with down > 0 or up > 0)
+	HAS_DOWN=0
+	HAS_UP=0
+	check_rule() {
+		local cfg="$1" en ip dn up
+		config_get_bool en "$cfg" enabled 0
+		[ "$en" -eq 1 ] || return 0
+		config_get ip "$cfg" ip ""
+		config_get dn "$cfg" down_mbps "0"
+		config_get up "$cfg" up_mbps "0"
+		[ -n "$ip" ] || return 0
+		awk -v v="$dn" 'BEGIN{exit !(v+0 > 0)}' && HAS_DOWN=1
+		awk -v v="$up" 'BEGIN{exit !(v+0 > 0)}' && HAS_UP=1
+	}
+	config_foreach check_rule rule
+
+	# 2. Download shaping on LAN bridge egress (packets going TO client IP)
+	if [ "$HAS_DOWN" -eq 1 ]; then
+		tc qdisc add dev "$lan_if" root handle 1: htb default 999
+		tc class add dev "$lan_if" parent 1: classid 1:1 htb rate 2500mbit ceil 2500mbit
+		tc class add dev "$lan_if" parent 1:1 classid 1:999 htb rate 2500mbit ceil 2500mbit prio 1
+		tc qdisc add dev "$lan_if" parent 1:999 fq_codel
+	fi
+
+	# 3. Upload shaping via IFB on LAN bridge ingress (packets coming FROM client IP)
+	if [ "$HAS_UP" -eq 1 ]; then
+		insmod /lib/modules/$(uname -r)/ifb.ko numifbs=1 2>/dev/null || modprobe ifb numifbs=1 2>/dev/null || true
+		if [ -d "/sys/class/net/$IFB_DEV" ]; then
+			ip link set dev "$IFB_DEV" up
+			tc qdisc add dev "$lan_if" handle ffff: ingress
+			tc filter add dev "$lan_if" parent ffff: protocol ip u32 match u32 0 0 action mirred egress redirect dev "$IFB_DEV"
+			tc qdisc add dev "$IFB_DEV" root handle 2: htb default 999
+			tc class add dev "$IFB_DEV" parent 2: classid 2:1 htb rate 2500mbit ceil 2500mbit
+			tc class add dev "$IFB_DEV" parent 2:1 classid 2:999 htb rate 2500mbit ceil 2500mbit prio 1
+			tc qdisc add dev "$IFB_DEV" parent 2:999 fq_codel
+		else
+			HAS_UP=0
+		fi
+	fi
+
+	IDX=10
+	apply_one() {
+		local cfg="$1" en ip dn up dn_k up_k
+		config_get_bool en "$cfg" enabled 0
+		[ "$en" -eq 1 ] || return 0
+		config_get ip "$cfg" ip ""
+		config_get dn "$cfg" down_mbps "0"
+		config_get up "$cfg" up_mbps "0"
+		[ -n "$ip" ] || return 0
+
+		dn_k="$(awk -v v="$dn" 'BEGIN{printf "%d", v*1000}')"
+		up_k="$(awk -v v="$up" 'BEGIN{printf "%d", v*1000}')"
+
+		if [ "$HAS_DOWN" -eq 1 ] && [ "$dn_k" -gt 0 ]; then
+			tc class add dev "$lan_if" parent 1:1 classid "1:${IDX}" htb rate "${dn_k}kbit" ceil "${dn_k}kbit" prio 2
+			tc qdisc add dev "$lan_if" parent "1:${IDX}" fq_codel
+			tc filter add dev "$lan_if" protocol ip parent 1: prio 1 u32 match ip dst "${ip}/32" flowid "1:${IDX}"
+		fi
+
+		if [ "$HAS_UP" -eq 1 ] && [ "$up_k" -gt 0 ]; then
+			tc class add dev "$IFB_DEV" parent 2:1 classid "2:${IDX}" htb rate "${up_k}kbit" ceil "${up_k}kbit" prio 2
+			tc qdisc add dev "$IFB_DEV" parent "2:${IDX}" fq_codel
+			tc filter add dev "$IFB_DEV" protocol ip parent 2: prio 1 u32 match ip src "${ip}/32" flowid "2:${IDX}"
+		fi
+
+		IDX=$((IDX + 1))
+	}
+	config_foreach apply_one rule
+}
+
+start_service() {
+	apply_rules
+}
+
+stop_service() {
+	config_load x28_bwlimit
+	local lan_if
+	config_get lan_if global lan_if "br-lan"
+	cleanup_tc "$lan_if"
+}
+
+reload_service() {
+	apply_rules
+}
+
+service_triggers() {
+	procd_add_reload_trigger "x28_bwlimit"
+	procd_add_raw_trigger "interface.*.up" 3000 /etc/init.d/x28-bwlimit reload
+}
