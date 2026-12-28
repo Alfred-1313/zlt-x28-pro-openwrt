@@ -276,14 +276,15 @@
 		document.body.appendChild(el);
 		toastEl = el;
 
-		if (!persistKey) {
-			setTimeout(function () {
-				if (toastEl === el && el.parentNode) {
-					el.parentNode.removeChild(el);
-					toastEl = null;
-				}
-			}, 4500);
+		if (persistKey) {
+			try { sessionStorage.setItem(DISMISSED_REVERT_KEY, persistKey); } catch (e) {}
 		}
+		setTimeout(function () {
+			if (toastEl === el && el.parentNode) {
+				el.parentNode.removeChild(el);
+				toastEl = null;
+			}
+		}, persistKey ? 6500 : 4500);
 	}
 
 	function checkRevertToast(data) {
@@ -309,12 +310,20 @@
 		}
 		if (!fresh) return;
 
+		var displayStamp = stamp;
+		if (isFa() && window.NiliaI18n && typeof window.NiliaI18n.toJalali === 'function') {
+			var dm = stamp.match(/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}:\d{2}(?::\d{2})?))?/);
+			if (dm) displayStamp = window.NiliaI18n.toJalali(dm[1], dm[2], dm[3], dm[4]);
+		} else {
+			displayStamp = toFaDigits(stamp);
+		}
+
 		showToast(
 			tr(
 				'Safe Mode automatically restored your previous working configuration.',
 				'حالت امن به صورت خودکار تنظیمات قبلی شما را بازیابی کرد.'
 			),
-			toFaDigits(stamp),
+			displayStamp,
 			stamp
 		);
 	}

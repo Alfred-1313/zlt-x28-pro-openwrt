@@ -2794,6 +2794,22 @@ fieldset.cbi-section {
     max-width: 100% !important;
     box-sizing: border-box !important;
 }
+fieldset.cbi-section > legend:first-child {
+    float: left !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+    margin: 0 0 16px 0 !important;
+    padding: 0 0 12px 0 !important;
+    border-bottom: 1px solid var(--nilia-border-subtle) !important;
+    color: var(--nilia-fg) !important;
+}
+fieldset.cbi-section > legend:first-child + * {
+    clear: both !important;
+}
+html[dir="rtl"] fieldset.cbi-section > legend:first-child {
+    float: right !important;
+    text-align: right !important;
+}
 #command-rc-output {
     display: block !important;
     width: 100% !important;
@@ -5640,6 +5656,9 @@ html[dir="rtl"] .nilia-qr-pass,
 html[dir="rtl"] .nilia-diag-pre,
 html[dir="rtl"] #command-output,
 html[dir="rtl"] .proton-log-viewer,
+html[dir="rtl"] textarea[readonly],
+html[dir="rtl"] textarea#log_textarea,
+html[dir="rtl"] body[data-page*="log"] textarea,
 html[dir="rtl"] table.assoclist .ifacebadge,
 html[dir="rtl"] #cbi-firewall-rule .ifacebadge,
 html[dir="rtl"] td.nilia-pw2b-num,
