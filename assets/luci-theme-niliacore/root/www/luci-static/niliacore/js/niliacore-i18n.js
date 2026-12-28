@@ -4754,6 +4754,34 @@
 		}
 	}
 
+	var _btnValProtoPatched = false;
+	function ensureButtonValueSetterPatched() {
+		if (_btnValProtoPatched) return;
+		_btnValProtoPatched = true;
+		try {
+			var desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+			if (!desc || !desc.get || !desc.set) return;
+			Object.defineProperty(HTMLInputElement.prototype, 'value', {
+				configurable: true,
+				get: function () { return desc.get.call(this); },
+				set: function (v) {
+					if (currentLang === 'fa' && v != null) {
+						var tp = (this.type || '').toLowerCase();
+						if ((tp === 'button' || tp === 'submit' || tp === 'reset') && !this.hasAttribute('data-nilia-no-i18n')) {
+							var str = String(v);
+							var tr = translateRaw(str);
+							if (tr !== str) {
+								desc.set.call(this, tr);
+								return;
+							}
+						}
+					}
+					desc.set.call(this, v);
+				}
+			});
+		} catch (e) {}
+	}
+
 	function translateElementAttrs(el) {
 		if (!el || el.nodeType !== 1) return;
 		if (el.hasAttribute('data-nilia-no-i18n')) return;
@@ -4766,6 +4794,7 @@
 			} else {
 				var itype = (el.type || '').toLowerCase();
 				if (itype === 'button' || itype === 'reset' || itype === 'submit') {
+					ensureButtonValueSetterPatched();
 					var btnVal = el.value;
 					if (btnVal) {
 						var btnNext = translateRaw(btnVal);
@@ -4820,6 +4849,10 @@
 		var isPureDateTime = ISO_DATE_ONLY_RE.test(trimmed) && /\d{2}:\d{2}/.test(trimmed);
 		var next = translateRaw(val);
 		if (next !== val) {
+			/* Lock implicit <option> value before translating display text (e.g. Statistics timespan "2hour") */
+			if (parent.tagName === 'OPTION' && !parent.hasAttribute('value')) {
+				parent.setAttribute('value', parent.textContent);
+			}
 			node.nodeValue = next;
 			if (isPureDateTime) {
 				parent.setAttribute('dir', 'ltr');
@@ -5014,6 +5047,7 @@
 	function flushDirty() {
 		rafId = 0;
 		hookTranslators();
+	if (currentLang === 'fa') ensureButtonValueSetterPatched();
 		injectLangButtons();
 		if (currentLang !== 'fa') {
 			dirtyNodes.length = 0;
@@ -5087,6 +5121,7 @@
 
 	function boot() {
 		hookTranslators();
+	if (currentLang === 'fa') ensureButtonValueSetterPatched();
 		injectLangButtons();
 		if (currentLang === 'fa') {
 			if (document.title) {
@@ -5102,6 +5137,7 @@
 
 		var onSpa = function () {
 			hookTranslators();
+	if (currentLang === 'fa') ensureButtonValueSetterPatched();
 			injectLangButtons();
 			if (currentLang === 'fa' && document.body) {
 				translateNode(document.body);
@@ -5117,6 +5153,7 @@
 		var timer = setInterval(function () {
 			tries++;
 			hookTranslators();
+	if (currentLang === 'fa') ensureButtonValueSetterPatched();
 			injectLangButtons();
 			if (currentLang === 'fa' && document.body && tries <= 4) {
 				translateNode(document.body);
@@ -5140,6 +5177,7 @@
 	};
 
 	hookTranslators();
+	if (currentLang === 'fa') ensureButtonValueSetterPatched();
 
 	if (document.readyState === 'loading') {
 		document.addEventListener('DOMContentLoaded', boot, { once: true });

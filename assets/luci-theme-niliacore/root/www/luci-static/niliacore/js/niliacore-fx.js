@@ -762,8 +762,29 @@
                 protectVendorMounts();
                 enhanceConnectionsScroll();
                 enhanceScrollableTables();
+                fixPlaceholderColspans();
                 if (upgradeThemeButton() || tries > 40) clearInterval(timer);
             }, 150);
+        }
+        fixPlaceholderColspans();
+    }
+
+    function fixPlaceholderColspans() {
+        var allTables = document.querySelectorAll('table.table, table.cbi-section-table');
+        for (var ti = 0; ti < allTables.length; ti++) {
+            var tbl = allTables[ti];
+            var hdrRow = tbl.querySelector('tr.table-titles, tr.cbi-section-table-titles, thead tr');
+            if (!hdrRow || !hdrRow.children || hdrRow.children.length < 2) continue;
+            var cols = hdrRow.children.length;
+            var bodyRows = tbl.querySelectorAll('tbody > tr, tr.cbi-section-table-row, tr.placeholder');
+            for (var ri = 0; ri < bodyRows.length; ri++) {
+                var r = bodyRows[ri];
+                if (r === hdrRow) continue;
+                if (r.cells && r.cells.length === 1 && !r.cells[0].hasAttribute('colspan')) {
+                    r.cells[0].colSpan = cols;
+                    r.cells[0].style.textAlign = 'center';
+                }
+            }
         }
     }
 
