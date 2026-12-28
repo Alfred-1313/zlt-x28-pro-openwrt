@@ -101,6 +101,17 @@ d.repo = os.getenv("OTA_REPO")
 d.repo_url = "https://github.com/" .. d.repo
 d.current = os.getenv("OTA_CUR")
 d.has_rollback = (os.getenv("OTA_RB") == "1")
+if d.latest and d.latest ~= "" and d.tar_url and d.tar_url ~= "" then
+	local function parts(s)
+		local x, y, z = tostring(s or ""):gsub("^v", ""):match("^(%d+)%.(%d+)%.(%d+)")
+		return tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0
+	end
+	local a1, a2, a3 = parts(d.latest)
+	local b1, b2, b3 = parts(d.current)
+	d.newer = (a1 > b1) or (a1 == b1 and a2 > b2) or (a1 == b1 and a2 == b2 and a3 > b3)
+else
+	d.newer = false
+end
 print(jsonc.stringify(d))
 '
 }
@@ -153,8 +164,9 @@ print(string.format("tar_url=%q sha_url=%q latest=%q", tostring(d.tar_url or "")
 		etc/x28-suite-version 2>/dev/null || true
 	[ -s "${ROLLBACK_TGZ}.tmp" ] && mv "${ROLLBACK_TGZ}.tmp" "$ROLLBACK_TGZ"
 
-	# Extract suite cleanly while NEVER overwriting user /etc/config/* secrets
-	tar -xzf "${WORK_DIR}/suite.tar.gz" -C / --exclude='etc/config/*' --exclude='./etc/config/*' || {
+	# Extract suite cleanly while NEVER overwriting user /etc/config/* secrets (BusyBox tar uses -X)
+	printf 'etc/config/*\n./etc/config/*\n' > "${WORK_DIR}/exclude.lst"
+	tar -xzf "${WORK_DIR}/suite.tar.gz" -C / -X "${WORK_DIR}/exclude.lst" || {
 		echo '{"ok":false,"error":"Extraction failed — use Rollback if needed."}' >&2; exit 1
 	}
 	chmod 755 /usr/bin/x28-* /sbin/x28-* 2>/dev/null || true

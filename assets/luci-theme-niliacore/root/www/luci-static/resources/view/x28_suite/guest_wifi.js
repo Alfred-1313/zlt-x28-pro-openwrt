@@ -287,7 +287,8 @@ return view.extend({
 			value: st.ssid || 'X28-Guest', input: L.bind(this._refreshQr, this)
 		});
 		this._passIn = E('input', {
-			id: 'gw_pass', type: 'text', class: 'cbi-input-text nilia-suite-wide',
+			id: 'gw_pass', type: 'text', autocomplete: 'off', 'data-bwignore': 'true', 'data-1p-ignore': 'true',
+			class: 'cbi-input-text nilia-suite-wide',
 			value: initPass, input: L.bind(this._refreshQr, this)
 		});
 		this._bandSel = E('select', { id: 'gw_band', class: 'cbi-input-select nilia-pw2b-sel' }, [
