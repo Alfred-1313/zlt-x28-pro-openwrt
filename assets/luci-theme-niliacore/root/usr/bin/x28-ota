@@ -68,7 +68,7 @@ else
 	local tag = tostring(d.tag_name):gsub("^v", "")
 	out.latest = tag
 	out.release_url = tostring(d.html_url or out.release_url)
-	out.notes = tostring(d.body or ""):sub(1, 1500)
+	out.notes = tostring(d.body or ""):sub(1, 4000)
 	if type(d.assets) == "table" then
 		for _, a in ipairs(d.assets) do
 			local n = tostring(a.name or "")
@@ -152,12 +152,14 @@ print(string.format("tar_url=%q sha_url=%q latest=%q", tostring(d.tar_url or "")
 	# Snapshot current installed suite for 1-click rollback
 	tar -czf "${ROLLBACK_TGZ}.tmp" -C / \
 		www/luci-static/niliacore \
+		www/luci-static/resources/menu-niliacore.js \
 		www/luci-static/resources/view/x28_pw2bench \
 		www/luci-static/resources/view/x28_suite \
 		www/luci-static/resources/view/network/diagnostics.js \
 		www/luci-static/resources/view/network/wireless.js \
 		www/luci-static/resources/view/status/include/60_wifi.js \
 		www/luci-static/resources/view/status/include/22_x28quota.js \
+		usr/share/ucode/luci/template/themes/niliacore \
 		usr/bin/x28-* \
 		usr/share/luci/menu.d/luci-app-x28-* \
 		usr/share/rpcd/acl.d/luci-app-x28-* \

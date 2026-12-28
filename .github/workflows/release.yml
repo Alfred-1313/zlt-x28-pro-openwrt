@@ -47,12 +47,28 @@ jobs:
       - name: Build OTA release tarball + SHA-256
         run: python3 scripts/build_ota_release.py "${{ steps.ver.outputs.version }}"
 
+      - name: Extract changelog notes for v${{ steps.ver.outputs.version }}
+        run: |
+          VER="${{ steps.ver.outputs.version }}"
+          python3 - "$VER" <<'PY'
+          import re, sys
+          ver = sys.argv[1]
+          try:
+              text = open("CHANGELOG.md", encoding="utf-8").read()
+          except FileNotFoundError:
+              text = ""
+          m = re.search(rf"^## \[v?{re.escape(ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)", text, re.M | re.S)
+          body = m.group(1).strip() if m else f"### NiliaCore X28 Pro Suite v{ver}\n\n- SHA-256 verified OTA release for ZLT X28 & ZLT X28 PRO (OpenWrt 23.05.5)."
+          open("/tmp/release-notes.md", "w", encoding="utf-8").write(body + "\n")
+          PY
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.version }}
           name: NiliaCore X28 Pro Suite v${{ steps.ver.outputs.version }}
-          generate_release_notes: true
+          body_path: /tmp/release-notes.md
+          generate_release_notes: false
           files: |
             dist/x28-niliacore-suite-*.tar.gz
             dist/x28-niliacore-suite-*.tar.gz.sha256

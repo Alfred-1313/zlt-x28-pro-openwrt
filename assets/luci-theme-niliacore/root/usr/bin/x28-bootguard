@@ -1,11 +1,9 @@
 #!/bin/sh
-# X28 Dual-Slot A/B Boot Health Inspector & misc Backup Guard (100% read-only on flash!)
-# Usage: x28-bootguard [--status | --backup-misc]
-
-DUMP_DIR="/overlay/x28-dumps"
+# X28 Dual-Slot A/B Boot Health Inspector & misc Backup Downloader (100% read-only on flash!)
+# Usage: x28-bootguard [--status | --download-misc]
 
 cmd_status() {
-	local slot="" misc_dev="" entries="" tries_ok=0 bootok_en=0 os_ver="" backups=0
+	local slot="" misc_dev="" entries="" tries_ok=0 bootok_en=0 os_ver=""
 	slot=$(sed -n 's/.*bootslot=\([ab]\).*/\1/p' /proc/cmdline 2>/dev/null)
 	os_ver=$(cat /etc/x28-release 2>/dev/null | head -n 1)
 	[ -x /etc/init.d/x28-bootok ] && /etc/init.d/x28-bootok enabled 2>/dev/null && bootok_en=1
@@ -20,13 +18,12 @@ cmd_status() {
 		fi
 	fi
 
-	[ -d "$DUMP_DIR" ] && backups=$(ls -1 "$DUMP_DIR"/misc-*.bin 2>/dev/null | wc -l)
 	local mtd_a mtd_b
 	mtd_a=$(sed -n 's/^\(mtd[0-9]*\):.*"rootfs_a"$/\1/p' /proc/mtd 2>/dev/null)
 	mtd_b=$(sed -n 's/^\(mtd[0-9]*\):.*"rootfs_b"$/\1/p' /proc/mtd 2>/dev/null)
 
 	BG_SLOT="$slot" BG_MISC="$misc_dev" BG_ENT="$entries" BG_TZERO="$tries_ok" \
-	BG_BOK="$bootok_en" BG_OS="$os_ver" BG_BK="$backups" BG_MA="$mtd_a" BG_MB="$mtd_b" lua -e '
+	BG_BOK="$bootok_en" BG_OS="$os_ver" BG_MA="$mtd_a" BG_MB="$mtd_b" lua -e '
 local jsonc = require("luci.jsonc")
 local slot = os.getenv("BG_SLOT") or ""
 local ent = os.getenv("BG_ENT") or ""
@@ -56,36 +53,39 @@ print(jsonc.stringify({
 	bootok_enabled = os.getenv("BG_BOK") == "1",
 	healthy = healthy,
 	os_release = os.getenv("BG_OS") or "",
-	misc_backups = tonumber(os.getenv("BG_BK")) or 0,
 	slot_a = sa,
 	slot_b = sb
 }))
 ' 2>/dev/null
 }
 
-cmd_backup_misc() {
-	local misc_dev="" out=""
+cmd_download_misc() {
+	local misc_dev="" tmp="/tmp/x28-misc-dl-$$.bin" sha="" sz=0 b64="" host="" fname=""
 	if [ -r /lib/upgrade/platform.sh ]; then
 		# shellcheck disable=SC1091
 		. /lib/upgrade/platform.sh 2>/dev/null
 		misc_dev=$(x28_misc_dev 2>/dev/null)
 	fi
 	[ -n "$misc_dev" ] || { echo '{"ok":false,"error":"misc MTD partition not found"}' >&2; exit 1; }
-	mkdir -p "$DUMP_DIR" || exit 1
-	out="${DUMP_DIR}/misc-$(date +%Y%m%d-%H%M%S).bin"
-	dd if="$misc_dev" of="$out" bs=65536 2>/dev/null || { rm -f "$out"; echo '{"ok":false,"error":"dd read failed"}' >&2; exit 1; }
-	if ! dd if="$misc_dev" bs=65536 2>/dev/null | cmp -s - "$out"; then
-		rm -f "$out"
-		echo '{"ok":false,"error":"verification mismatch"}' >&2
+	dd if="$misc_dev" of="$tmp" bs=65536 2>/dev/null || { rm -f "$tmp"; echo '{"ok":false,"error":"dd read failed"}' >&2; exit 1; }
+	if ! dd if="$misc_dev" bs=65536 2>/dev/null | cmp -s - "$tmp"; then
+		rm -f "$tmp"
+		echo '{"ok":false,"error":"verification mismatch while reading misc"}' >&2
 		exit 1
 	fi
-	# Keep last 5 misc snapshots
-	ls -1t "$DUMP_DIR"/misc-*.bin 2>/dev/null | tail -n +6 | xargs -r rm -f
-	echo "{\"ok\":true,\"file\":\"${out}\"}"
+	sha=$(sha256sum "$tmp" | awk '{print $1}')
+	sz=$(wc -c < "$tmp" | tr -d ' ')
+	b64=$(gzip -9 -c "$tmp" | base64 | tr -d '\r\n')
+	rm -f "$tmp"
+	[ -n "$b64" ] || { echo '{"ok":false,"error":"compression failed"}' >&2; exit 1; }
+	host=$(uci -q get system.@system[0].hostname 2>/dev/null | tr -cd 'A-Za-z0-9_-')
+	fname="${host:-x28}-misc-$(date +%Y%m%d-%H%M%S).bin"
+	printf '{"ok":true,"filename":"%s","raw_bytes":%s,"sha256":"%s","gzip_b64":"%s"}\n' \
+		"$fname" "${sz:-0}" "$sha" "$b64"
 }
 
 case "${1:-status}" in
 	--status|status) cmd_status ;;
-	--backup-misc) cmd_backup_misc ;;
-	*) echo "Usage: $0 [--status | --backup-misc]" >&2; exit 1 ;;
+	--download-misc|--backup-misc) cmd_download_misc ;;
+	*) echo "Usage: $0 [--status | --download-misc]" >&2; exit 1 ;;
 esac
