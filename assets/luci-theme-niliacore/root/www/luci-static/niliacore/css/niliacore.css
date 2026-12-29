@@ -6343,7 +6343,7 @@ html[dir="rtl"] .proton-range-row {
 }
 #modal_overlay > .modal.nilia-qr-modal {
     max-width: 340px !important;
-    width: min(340px, calc(100vw - 32px)) !important;
+    width: 100% !important;
     min-width: 0 !important;
 }
 #modal_overlay > .modal .right,
