@@ -637,9 +637,9 @@
             if (!row.querySelector('.ifacebox-head')) continue;
             var infoTd = row.querySelector('td:nth-child(2)');
             var text = infoTd ? (infoTd.textContent || '') : '';
-            var hasErr = /\b(Error:|Unsupported protocol|Not present)\b|(خطا:|پروتکل پشتیبانی|وجود ندارد)/i.test(text);
-            var hasUp = /\b(Uptime:|IPv4:|IPv6:)\b|(مدت روشن بودن:|آی‌پی ۴:|آی‌پی ۶:)/i.test(text);
-            var isDisabled = /\b(Interface is disabled|Not connected)\b|(رابط غیرفعال|متصل نیست)/i.test(text);
+            var hasErr = /(?:Error|خطا)\s*:|Unsupported protocol|Not present|پروتکل پشتیبانی|وجود ندارد/i.test(text);
+            var hasUp = /(?:Uptime|IPv4|IPv6|مدت روشن بودن|آی‌پی ۴|آی‌پی ۶)\s*:/i.test(text);
+            var isDisabled = /Interface is disabled|Not connected|رابط غیرفعال|متصل نیست/i.test(text);
             var state = hasErr ? 'error' : ((hasUp && !isDisabled) ? 'up' : 'down');
             if (row.getAttribute('data-nilia-iface-live') !== state) {
                 row.setAttribute('data-nilia-iface-live', state);
