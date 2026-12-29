@@ -265,56 +265,82 @@ return view.extend({
 		}
 	},
 
+	_toast: function(msg, type, ms) {
+		var n = ui.addNotification(null, E('p', msg), type || 'info');
+		if (n && ms !== 0) {
+			window.setTimeout(function() {
+				if (n && n.parentNode) n.parentNode.removeChild(n);
+			}, ms || 4500);
+		}
+		return n;
+	},
+
 	_handleApply: function() {
 		if (this._busy) return;
 		var en = this._enChk.checked ? '1' : '0';
 		var ssid = this._ssidIn.value.trim();
 		var pass = this._passIn.value;
+		var usePw2 = (this._pw2Chk && this._pw2Chk.checked) ? '1' : '0';
 		if (en === '1' && pass.length < 8) {
-			ui.addNotification(null, E('p', _('WPA2 password must be at least 8 characters.')), 'danger');
+			this._toast(_('WPA2 password must be at least 8 characters.'), 'danger', 5500);
 			return;
 		}
 		this._busy = true;
 		this._applyBtn.disabled = true;
 		this._applyBtn.textContent = _('Applying…');
 		fs.exec('/usr/bin/x28-guestwifi', [
-			'--apply', en, ssid, pass, this._bandSel.value, String(this._limIn.value || '0')
+			'--apply', en, ssid, pass, this._bandSel.value, String(this._limIn.value || '0'), usePw2
 		]).then(L.bind(function(r) {
 			this._busy = false;
 			this._applyBtn.disabled = false;
 			this._applyBtn.textContent = _('Save & Apply Guest Wi-Fi');
 			if (r.code !== 0) {
-				ui.addNotification(null, E('p', r.stderr || _('Failed to apply Guest Wi-Fi.')), 'danger');
+				this._toast(r.stderr || _('Failed to apply Guest Wi-Fi.'), 'danger', 5500);
 				return;
 			}
 			try {
 				var st = JSON.parse(r.stdout || '{}');
 				this._renderClients(st.clients || []);
 			} catch (e) {}
-			ui.addNotification(null, E('p', en === '1'
+			this._toast(en === '1'
 				? _('Isolated Guest Wi-Fi "%s" enabled (192.168.79.0/24 · LAN blocked).').format(ssid)
-				: _('Guest Wi-Fi disabled.')), 'info');
+				: _('Guest Wi-Fi disabled.'), 'info', 4500);
 		}, this)).catch(L.bind(function(err) {
 			this._busy = false;
 			this._applyBtn.disabled = false;
 			this._applyBtn.textContent = _('Save & Apply Guest Wi-Fi');
-			ui.addNotification(null, E('p', _('Apply failed: %s').format(err.message || err)), 'danger');
+			this._toast(_('Apply failed: %s').format(err.message || err), 'danger', 5500);
+		}, this));
+	},
+
+	_pollClients: function() {
+		if (this._busy || !this._cliBody) return;
+		this.load().then(L.bind(function(st) {
+			if (st && Array.isArray(st.clients)) this._renderClients(st.clients);
 		}, this));
 	},
 
 	_renderClients: function(list) {
 		if (!this._cliBody) return;
+		list = Array.isArray(list) ? list : [];
+		if (this._cliCount) {
+			this._cliCount.textContent = String(list.length);
+			this._cliCount.className = 'nilia-pw2b-badge ' + (list.length ? 'nilia-pw2b-ok' : 'nilia-pw2b-neutral');
+		}
 		var rows = [];
 		if (!list.length) {
 			rows.push(E('tr', { class: 'tr placeholder' }, [
-				E('td', { class: 'td', colspan: '3' }, _('No guest devices connected right now.'))
+				E('td', { class: 'td', colspan: '4' }, _('No guest devices connected right now.'))
 			]));
 		} else {
 			list.forEach(function(c) {
 				rows.push(E('tr', { class: 'tr' }, [
 					E('td', { class: 'td' }, E('strong', {}, c.host || c.ip)),
 					E('td', { class: 'td nilia-pw2b-num' }, c.ip),
-					E('td', { class: 'td nilia-pw2b-num' }, c.mac)
+					E('td', { class: 'td nilia-pw2b-num' }, c.mac),
+					E('td', { class: 'td' }, E('span', {
+						class: 'nilia-pw2b-badge ' + (c.active ? 'nilia-pw2b-ok' : 'nilia-pw2b-neutral')
+					}, c.active ? _('Online') : _('DHCP Lease')))
 				]));
 			});
 		}
@@ -326,6 +352,7 @@ return view.extend({
 		var initPass = st.password || genPass();
 
 		this._enChk = E('input', { id: 'gw_en', type: 'checkbox', checked: st.enabled ? 'checked' : null });
+		this._pw2Chk = E('input', { id: 'gw_pw2', type: 'checkbox', checked: (st.use_passwall !== false) ? 'checked' : null });
 		this._ssidIn = E('input', {
 			id: 'gw_ssid', type: 'text', class: 'cbi-input-text nilia-suite-wide',
 			value: st.ssid || 'X28-Guest', input: L.bind(this._refreshQr, this)
@@ -363,6 +390,7 @@ return view.extend({
 				E('div', { class: 'cbi-section nilia-pw2b-card' }, [
 					E('div', { class: 'nilia-suite-formgrid' }, [
 						E('label', { class: 'nilia-pw2b-autolabel nilia-suite-span2' }, [this._enChk, E('span', {}, _('Enable Isolated Guest Wi-Fi'))]),
+						E('label', { class: 'nilia-pw2b-autolabel nilia-suite-span2' }, [this._pw2Chk, E('span', {}, _('Route Guest Wi-Fi through PassWall 2'))]),
 						E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Guest Network Name (SSID)')), this._ssidIn]),
 						E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('WPA2 Password (8–63 chars)')), this._passIn]),
 						E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Radio Band')), this._bandSel]),
@@ -392,13 +420,24 @@ return view.extend({
 					E('span', { class: 'nilia-pw2b-stat-sub' }, _('Isolated Subnet · 192.168.79.0/24 · LAN Blocked'))
 				])
 			]),
-			E('h3', { class: 'nilia-suite-subhead' }, _('Connected Guest Devices')),
+			E('div', { class: 'nilia-pw2b-topbar', style: 'margin-top:16px;margin-bottom:8px;' }, [
+				E('div', { class: 'nilia-qov-nums' }, [
+					E('h3', { class: 'nilia-suite-subhead', style: 'margin:0;' }, _('Connected Guest Devices')),
+					this._cliCount = E('span', { class: 'nilia-pw2b-badge nilia-pw2b-neutral' }, '0')
+				]),
+				E('button', {
+					type: 'button',
+					class: 'btn cbi-button cbi-button-neutral nilia-rf-act-btn',
+					click: L.bind(this._pollClients, this)
+				}, _('Refresh'))
+			]),
 			E('div', { class: 'cbi-section nilia-pw2b-table-wrap' }, [
 				E('table', { class: 'table nilia-pw2b-table' }, [
 					E('thead', {}, E('tr', { class: 'tr table-titles' }, [
 						E('th', { class: 'th' }, _('Hostname')),
 						E('th', { class: 'th nilia-pw2b-num' }, _('IP Address')),
-						E('th', { class: 'th nilia-pw2b-num' }, _('MAC Address'))
+						E('th', { class: 'th nilia-pw2b-num' }, _('MAC Address')),
+						E('th', { class: 'th' }, _('Status'))
 					])),
 					this._cliBody
 				])
@@ -407,6 +446,14 @@ return view.extend({
 
 		this._refreshQr();
 		this._renderClients(st.clients || []);
+		var self = this;
+		this._pollTimer = window.setInterval(function() {
+			if (!document.body.contains(self._cliBody)) {
+				window.clearInterval(self._pollTimer);
+				return;
+			}
+			self._pollClients();
+		}, 5000);
 		return viewNode;
 	},
 

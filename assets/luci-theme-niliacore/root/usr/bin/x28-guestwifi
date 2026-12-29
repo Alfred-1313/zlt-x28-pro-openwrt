@@ -1,6 +1,6 @@
 #!/bin/sh
 # X28 1-Click Isolated Guest Wi-Fi Manager (mt_wifi secondary VIFs + isolated firewall zone)
-# Usage: x28-guestwifi [--status | --apply <0|1> <ssid> <pass> <2g|5g|both> <limit_mbps> | --reapply-tc]
+# Usage: x28-guestwifi [--status | --apply <0|1> <ssid> <pass> <2g|5g|both> <limit_mbps> [use_pw2] | --reapply-tc]
 
 GUEST_SUBNET="192.168.79"
 
@@ -11,6 +11,31 @@ apply_tc_limit() {
 	tc qdisc del dev br-guest root 2>/dev/null || true
 	if [ "${mbps:-0}" -gt 0 ] 2>/dev/null; then
 		tc qdisc replace dev br-guest root tbf rate "${mbps}mbit" burst 64kbit latency 50ms 2>/dev/null || true
+	fi
+}
+
+apply_pw2_policy() {
+	local use_pw2="${1:-1}"
+	command -v iptables >/dev/null 2>&1 || return 0
+	# Clean any previous guest bypass rules
+	while iptables -t mangle -D PREROUTING -i br-guest -j X28_GUEST_BYPASS 2>/dev/null; do :; done
+	iptables -t mangle -F X28_GUEST_BYPASS 2>/dev/null || true
+	iptables -t mangle -X X28_GUEST_BYPASS 2>/dev/null || true
+	while iptables -t nat -D PREROUTING -i br-guest -p udp --dport 53 -j X28_GUEST_DNS_BYPASS 2>/dev/null; do :; done
+	while iptables -t nat -D PREROUTING -i br-guest -p tcp --dport 53 -j X28_GUEST_DNS_BYPASS 2>/dev/null; do :; done
+	iptables -t nat -F X28_GUEST_DNS_BYPASS 2>/dev/null || true
+	iptables -t nat -X X28_GUEST_DNS_BYPASS 2>/dev/null || true
+
+	if [ "$use_pw2" = "0" ]; then
+		# Direct WAN mode for Guest Wi-Fi (bypass PassWall 2 mangle TPROXY + DNS redirect)
+		iptables -t mangle -N X28_GUEST_BYPASS 2>/dev/null || true
+		iptables -t mangle -A X28_GUEST_BYPASS -j ACCEPT
+		iptables -t mangle -I PREROUTING 1 -i br-guest -j X28_GUEST_BYPASS
+
+		iptables -t nat -N X28_GUEST_DNS_BYPASS 2>/dev/null || true
+		iptables -t nat -A X28_GUEST_DNS_BYPASS -j REDIRECT --to-ports 53
+		iptables -t nat -I PREROUTING 1 -i br-guest -p udp --dport 53 -j X28_GUEST_DNS_BYPASS
+		iptables -t nat -I PREROUTING 1 -i br-guest -p tcp --dport 53 -j X28_GUEST_DNS_BYPASS
 	fi
 }
 
@@ -37,22 +62,74 @@ local host = uci:get("system", "@system[0]", "hostname") or "X28"
 local ssid = uci:get("wireless", "guest_2g", "ssid") or uci:get("wireless", "guest_5g", "ssid") or (host .. "-Guest")
 local key = uci:get("wireless", "guest_2g", "key") or uci:get("wireless", "guest_5g", "key") or ""
 local lim = tonumber(uci:get("network", "guest", "x28_guest_limit_mbps") or "0") or 0
+local use_pw2 = (uci:get("network", "guest", "x28_guest_passwall") or "1") ~= "0"
 
+-- Gather live bridge MACs + ARP states on br-guest
+local br_macs = {}
+local bp = io.popen("brctl showmacs br-guest 2>/dev/null", "r")
+if bp then
+	for line in bp:lines() do
+		local port, mac, is_local = line:match("^%s*(%d+)%s+([0-9a-fA-F:]+)%s+(%a+)")
+		if mac and is_local == "no" then
+			br_macs[mac:upper()] = true
+		end
+	end
+	bp:close()
+end
+
+local arp_state = {}
+local ap = io.popen("ip neigh show dev br-guest 2>/dev/null", "r")
+if ap then
+	for line in ap:lines() do
+		local ip, mac, st = line:match("^(%S+)%s+lladdr%s+(%S+)%s+(%S+)")
+		if ip and mac then
+			arp_state[mac:upper()] = { ip = ip, state = st }
+		end
+	end
+	ap:close()
+end
+
+local by_mac = {}
 local clients = {}
 local lf = io.open("/tmp/dhcp.leases", "r")
 if lf then
 	for line in lf:lines() do
 		local _, mac, ip, name = line:match("^(%S+)%s+(%S+)%s+(%S+)%s+(%S+)")
-		if ip and ip:sub(1, 11) == "192.168.79." then
-			clients[#clients + 1] = {
-				mac = (mac or ""):upper(),
+		if ip and ip:sub(1, 11) == "192.168.79." and mac then
+			local um = mac:upper()
+			local st = (arp_state[um] and arp_state[um].state) or ""
+			local active = br_macs[um] or (st == "REACHABLE" or st == "DELAY" or st == "PROBE")
+			local entry = {
+				mac = um,
 				ip = ip,
-				host = (name and name ~= "*") and name or ip
+				host = (name and name ~= "*") and name or ip,
+				active = active and true or false
 			}
+			by_mac[um] = entry
+			clients[#clients + 1] = entry
 		end
 	end
 	lf:close()
 end
+
+-- Include any live br-guest MAC not yet in dhcp.leases (e.g. static IP or freshly joined)
+for um, _ in pairs(br_macs) do
+	if not by_mac[um] then
+		local a = arp_state[um]
+		local ip = (a and a.ip) or "—"
+		clients[#clients + 1] = {
+			mac = um,
+			ip = ip,
+			host = (ip ~= "—") and ip or um,
+			active = true
+		}
+	end
+end
+
+table.sort(clients, function(a, b)
+	if a.active ~= b.active then return a.active end
+	return (a.ip or "") < (b.ip or "")
+end)
 
 print(jsonc.stringify({
 	enabled = enabled,
@@ -60,6 +137,7 @@ print(jsonc.stringify({
 	password = key,
 	band = band,
 	limit_mbps = lim,
+	use_passwall = use_pw2,
 	subnet = "192.168.79.1/24",
 	clients = clients
 }))
@@ -67,9 +145,10 @@ print(jsonc.stringify({
 }
 
 cmd_apply() {
-	local en="${1:-0}" ssid="$2" pass="$3" band="${4:-2g}" lim="${5:-0}"
+	local en="${1:-0}" ssid="$2" pass="$3" band="${4:-2g}" lim="${5:-0}" use_pw2="${6:-1}"
 	case "$en" in 0|1) ;; *) en=0 ;; esac
 	case "$band" in 2g|5g|both) ;; *) band="2g" ;; esac
+	case "$use_pw2" in 0|1) ;; *) use_pw2=1 ;; esac
 	echo "$lim" | grep -Eq '^[0-9]+$' || lim=0
 
 	if [ "$en" = "1" ]; then
@@ -93,15 +172,18 @@ cmd_apply() {
 	uci -q set network.guest.netmask='255.255.255.0'
 	uci -q set "network.guest.x28_guest_band=${band}"
 	uci -q set "network.guest.x28_guest_limit_mbps=${lim}"
+	uci -q set "network.guest.x28_guest_passwall=${use_pw2}"
 	uci -q set "network.guest.auto=${en}"
 	uci -q commit network
 
-	# 2. Dedicated DHCP pool for Guest
+	# 2. Dedicated DHCP pool for Guest (explicit router DNS so PassWall 2 & AdBlock apply cleanly)
 	uci -q set dhcp.guest=dhcp
 	uci -q set dhcp.guest.interface='guest'
 	uci -q set dhcp.guest.start='100'
 	uci -q set dhcp.guest.limit='100'
 	uci -q set dhcp.guest.leasetime='2h'
+	uci -q delete dhcp.guest.dhcp_option 2>/dev/null || true
+	uci -q add_list "dhcp.guest.dhcp_option=6,${GUEST_SUBNET}.1"
 	uci -q set "dhcp.guest.ignore=$([ "$en" = "1" ] && echo 0 || echo 1)"
 	uci -q commit dhcp
 
@@ -134,11 +216,12 @@ cmd_apply() {
 
 	# Allow PassWall 2 TPROXY-diverted internet traffic into INPUT while still
 	# rejecting all direct connections to the router's own IPs (! --dst-type LOCAL).
+	# Masked mark 0x50005732/0xff00ffff matches BOTH PassWall 2 marks (0x50535732 & 0x50005732).
 	uci -q set firewall.rule_guest_tproxy=rule
 	uci -q set firewall.rule_guest_tproxy.name='Allow-Guest-TPROXY'
 	uci -q set firewall.rule_guest_tproxy.src='guest'
 	uci -q set firewall.rule_guest_tproxy.proto='tcp udp'
-	uci -q set firewall.rule_guest_tproxy.extra='-m mark --mark 0x50535732 -m addrtype ! --dst-type LOCAL'
+	uci -q set firewall.rule_guest_tproxy.extra='-m mark --mark 0x50005732/0xff00ffff -m addrtype ! --dst-type LOCAL'
 	uci -q set firewall.rule_guest_tproxy.target='ACCEPT'
 	uci -q commit firewall
 
@@ -181,25 +264,28 @@ cmd_apply() {
 	wifi reload >/dev/null 2>&1 || true
 	sleep 2
 	[ "$en" = "1" ] && apply_tc_limit "$lim" || apply_tc_limit 0
+	[ "$en" = "1" ] && apply_pw2_policy "$use_pw2" || apply_pw2_policy 1
 
 	cmd_status
 }
 
 cmd_reapply_tc() {
-	local auto lim
+	local auto lim use_pw2
 	auto=$(uci -q get network.guest.auto 2>/dev/null || echo 0)
 	lim=$(uci -q get network.guest.x28_guest_limit_mbps 2>/dev/null || echo 0)
+	use_pw2=$(uci -q get network.guest.x28_guest_passwall 2>/dev/null || echo 1)
 	echo "$lim" | grep -Eq '^[0-9]+$' || lim=0
 	if [ "$auto" = "1" ] && [ "$lim" -gt 0 ]; then
 		apply_tc_limit "$lim"
 	else
 		apply_tc_limit 0
 	fi
+	[ "$auto" = "1" ] && apply_pw2_policy "$use_pw2" || apply_pw2_policy 1
 }
 
 case "${1:-status}" in
 	--status|status) cmd_status ;;
 	--apply) shift; cmd_apply "$@" ;;
 	--reapply-tc) cmd_reapply_tc ;;
-	*) echo "Usage: $0 [--status | --apply <0|1> <ssid> <pass> <2g|5g|both> <limit_mbps> | --reapply-tc]" >&2; exit 1 ;;
+	*) echo "Usage: $0 [--status | --apply <0|1> <ssid> <pass> <2g|5g|both> <limit_mbps> [use_pw2] | --reapply-tc]" >&2; exit 1 ;;
 esac

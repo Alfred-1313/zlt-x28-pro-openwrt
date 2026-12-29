@@ -2840,6 +2840,10 @@ html[dir="rtl"] fieldset.cbi-section > legend:first-child {
    ========================================================================== */
 
 /* Slice 1: Realtime & Channel Analysis SVG Grid, Axis Labels & Accessible Lines */
+body[data-page^="admin-status-realtime"] #view svg,
+.nilia-channel-graph svg {
+    direction: ltr !important;
+}
 body[data-page^="admin-status-realtime"] #view svg line,
 .nilia-channel-graph svg line[y1$="%"] {
     stroke: var(--nilia-border-default) !important;
@@ -2847,6 +2851,8 @@ body[data-page^="admin-status-realtime"] #view svg line,
 }
 body[data-page^="admin-status-realtime"] #view svg text,
 .nilia-channel-graph svg text[id^="label_"] {
+    direction: ltr !important;
+    unicode-bidi: isolate !important;
     fill: var(--nilia-fg-muted) !important;
     text-shadow: none !important;
     font-family: var(--nilia-font-mono) !important;
