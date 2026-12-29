@@ -56,24 +56,25 @@ tg_curl() {
 	# Routes through PassWall 2 automatically:
 	# 1. If PassWall 2 localhost_proxy=1 is running, normal curl transparently uses PassWall 2 TPROXY.
 	# 2. If localhost_proxy=0 (or transparent attempt fails) and PassWall 2 SOCKS5 is listening, retry via --socks5-hostname.
+	local max_t="${TG_CURL_MAX:-12}"
 	pw2_info
 	if [ "$PW2_RUN" = "1" ] && [ "$PW2_LPROXY" = "1" ]; then
 		printf 'passwall2-tproxy' > "${STATE_DIR}/last_route" 2>/dev/null
-		if curl -4 -fsS --connect-timeout 6 --max-time 12 "$@"; then
+		if curl -4 -fsS --connect-timeout 6 --max-time "$max_t" "$@"; then
 			return 0
 		fi
 		if [ "$PW2_SOCKS_READY" = "1" ]; then
 			printf 'passwall2-socks5' > "${STATE_DIR}/last_route" 2>/dev/null
-			curl -4 -fsS --connect-timeout 6 --max-time 12 --socks5-hostname "127.0.0.1:${PW2_SOCKS_PORT}" "$@" && return 0
+			curl -4 -fsS --connect-timeout 6 --max-time "$max_t" --socks5-hostname "127.0.0.1:${PW2_SOCKS_PORT}" "$@" && return 0
 		fi
 		return 1
 	elif [ "$PW2_RUN" = "1" ] && [ "$PW2_SOCKS_READY" = "1" ]; then
 		printf 'passwall2-socks5' > "${STATE_DIR}/last_route" 2>/dev/null
-		curl -4 -fsS --connect-timeout 6 --max-time 12 --socks5-hostname "127.0.0.1:${PW2_SOCKS_PORT}" "$@" && return 0
+		curl -4 -fsS --connect-timeout 6 --max-time "$max_t" --socks5-hostname "127.0.0.1:${PW2_SOCKS_PORT}" "$@" && return 0
 		return 1
 	else
 		printf 'direct' > "${STATE_DIR}/last_route" 2>/dev/null
-		curl -4 -fsS --connect-timeout 6 --max-time 12 "$@"
+		curl -4 -fsS --connect-timeout 6 --max-time "$max_t" "$@"
 	fi
 }
 
@@ -105,7 +106,7 @@ build_status_text() {
 	elif [ -s /tmp/x28-pw2-watchdog.state ]; then
 		pw2_st="$(head -n 1 /tmp/x28-pw2-watchdog.state)"
 	fi
-	temp_c=$(awk '{if($1>1000 && $1<120000) { printf "%.1fÃ‚Â°C", $1/1000; exit }}' /sys/class/thermal/thermal_zone*/temp 2>/dev/null)
+	temp_c=$(awk '{if($1>1000 && $1<120000) { printf "%.1f\302\260C", $1/1000; exit }}' /sys/class/thermal/thermal_zone*/temp 2>/dev/null)
 	printf "Router: %s\nUptime: %s\nRAM: %s\nTemp: %s\nWAN IP: %s\nPassWall 2: %s" \
 		"$HOST" "${up:-?}" "${mem:-?}" "${temp_c:-?}" "${wan_ip:-offline}" "$pw2_st"
 }
@@ -185,7 +186,7 @@ if d.state == "running" then
 	os.exit(0)
 end
 if type(d.results) ~= "table" or #d.results == 0 then
-	print("No proxy benchmark results yet. Send /bench start to run a 30s test.")
+	print("No proxy benchmark results yet. Tap /bench_run to start a 30s test.")
 	os.exit(0)
 end
 local out = { string.format("Top Proxies (Active: %s):", d.active_remarks or "?") }
@@ -232,10 +233,15 @@ handle_command() {
 }
 
 poll_updates() {
-	local offset=0 resp
+	local poll_sec="${1:-0}" offset=0 resp
 	[ -s "$OFFSET_FILE" ] && offset=$(cat "$OFFSET_FILE" 2>/dev/null)
-	resp=$(tg_curl \
-		"${API_BASE}/bot${BOT_TOKEN}/getUpdates?offset=${offset}&timeout=0&limit=10" 2>/dev/null)
+	if [ "$poll_sec" -gt 0 ] 2>/dev/null; then
+		resp=$(TG_CURL_MAX=$((poll_sec + 10)) tg_curl \
+			"${API_BASE}/bot${BOT_TOKEN}/getUpdates?offset=${offset}&timeout=${poll_sec}&limit=10" 2>/dev/null)
+	else
+		resp=$(tg_curl \
+			"${API_BASE}/bot${BOT_TOKEN}/getUpdates?offset=${offset}&timeout=0&limit=10" 2>/dev/null)
+	fi
 	[ -n "$resp" ] || return 0
 
 	printf '%s' "$resp" | TG_CHAT="$CHAT_ID" TG_OFF="$OFFSET_FILE" lua -e '
@@ -330,7 +336,7 @@ if w then w:close(); os.rename(sf .. ".tmp", sf) end
 			local tflag="${STATE_DIR}/temp_alert"
 			if [ ! -f "$tflag" ] || [ -n "$(find "$tflag" -mmin +30 2>/dev/null)" ]; then
 				touch "$tflag"
-				tg_send "$(printf "[%s Thermal Alert]\nModem SoC reached %dÃ‚Â°C (threshold %dÃ‚Â°C)" "$HOST" "$max_c" "$TEMP_TH")"
+				tg_send "$(printf "[%s Thermal Alert]\nModem SoC reached %d\302\260C (threshold %d\302\260C)" "$HOST" "$max_c" "$TEMP_TH")"
 			fi
 		fi
 	fi
@@ -482,8 +488,21 @@ case "${1:-status}" in
 		[ "$ENABLED" = "1" ] && [ -n "$BOT_TOKEN" ] && [ -n "$CHAT_ID" ] || exit 0
 		(
 			flock -n 9 || exit 0
-			poll_updates
 			check_alerts
+			# Long-poll for ~52s inside the 1-min cron window so commands get <1-2s replies
+			# without needing a permanent background daemon.
+			end_ts=$(( $(date +%s) + 52 ))
+			while :; do
+				now_ts=$(date +%s)
+				rem=$(( end_ts - now_ts ))
+				[ "$rem" -lt 3 ] && break
+				wait_s="$rem"
+				[ "$wait_s" -gt 20 ] && wait_s=20
+				poll_updates "$wait_s"
+				# Re-check if bot was disabled mid-window
+				[ "$(uci -q get x28_tgbot.main.enabled || echo 0)" = "1" ] || break
+				sleep 1
+			done
 		) 9>"$LOCK_FILE"
 		;;
 	--test)

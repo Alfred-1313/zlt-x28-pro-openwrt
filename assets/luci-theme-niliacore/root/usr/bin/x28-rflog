@@ -391,7 +391,7 @@ case "${1:-status}" in
 		wdev="$(detect_wan_dev)"
 		# Direct WAN latency (ICMP bypasses PassWall 2)
 		pms=$(/bin/ping -4 -c 3 -W 2 -I "$wdev" 1.1.1.1 2>/dev/null | awk -F'/' '/round-trip|rtt/ {printf "%.0f", $4}')
-		# Direct WAN download test via PassWall 2 DIRECT_GID (9912) Ã¢â‚¬â€ 100% bypasses proxy
+		# Direct WAN download test via PassWall 2 DIRECT_GID (9912) - 100% bypasses proxy
 		dl=$(measure_direct_dl_mbps)
 		with_lock run_rf_lua snapshot "${pms:-0}" "${dl:-0}"
 		;;

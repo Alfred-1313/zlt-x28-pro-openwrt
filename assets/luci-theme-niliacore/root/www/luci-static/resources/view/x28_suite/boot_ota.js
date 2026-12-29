@@ -116,13 +116,18 @@ return view.extend({
 			}, _('View on GitHub'))
 			: E('span', {});
 
+		var isEnBody = !/[\u0600-\u06FF]/.test(text);
 		dom.content(this._notesWrap, [
 			E('div', { class: 'nilia-ota-notes-head' }, [
 				E('span', { class: 'nilia-ota-notes-title' },
 					ver ? _('Release Notes — v%s').format(ver) : _('Release Notes')),
 				headRight
 			]),
-			E('div', { class: 'nilia-ota-notes-body' }, bodyChildren)
+			E('div', {
+				class: 'nilia-ota-notes-body',
+				dir: isEnBody ? 'ltr' : null,
+				style: isEnBody ? 'text-align:left' : null
+			}, bodyChildren)
 		]);
 	},
 
