@@ -50,6 +50,7 @@ EXEC_PATHS = {
     "usr/bin/x28-ledsched",
     "usr/bin/x28-iperfctl",
     "usr/bin/x28-wg-shunt",
+    "usr/bin/x28-routing",
     "www/cgi-bin/x28-lanspeed",
     "lib/netifd/proto/x28_mipc.sh",
     "sbin/x28-plmn-scan",

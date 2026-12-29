@@ -1,0 +1,259 @@
+#!/usr/bin/lua
+-- Restricted PassWall2 Xray shunt editor. No credentials or server addresses in responses.
+local json, uci, fs = require("luci.jsonc"), require("uci"), require("nixio.fs")
+local base = "/etc/config"
+local live = base .. "/passwall2"
+local tmp = "/tmp/x28-routing-work"
+local staged = base .. "/.x28-routing-new"
+local fields = {"remarks","network","domain_list","ip_list","port","inbound","protocol","source"}
+local function check(ok, code)
+    if not ok then error(code or "invalid", 0) end
+    return ok
+end
+local function read(p)
+    local f = assert(io.open(p, "rb"))
+    local s = f:read("*a")
+    f:close()
+    return s
+end
+local function write(p, s)
+    local f = assert(io.open(p, "wb"))
+    assert(f:write(s))
+    assert(f:close())
+end
+local function version()
+    local f = assert(io.popen("sha256sum " .. live))
+    local sum = (f:read("*l") or ""):match("^(%x+)")
+    f:close()
+    check(sum and #sum == 64, "io")
+    return sum
+end
+local function inspect(c)
+    local cfg = {nodes={}, profiles={}, enabled=false, selected=""}
+    local global, rows, profiles = nil, {}, {}
+    c:foreach("passwall2",nil,function(v)
+        local id = v[".name"]
+        if v[".type"] == "global" and not global then
+            global = id
+            cfg.enabled = v.enabled == "1"
+            cfg.selected = v.node or ""
+        elseif v[".type"] == "nodes" and v.protocol == "_shunt" then
+            profiles[id]=v
+            if v.type=="Xray" then
+                table.insert(cfg.profiles,{id=id, name=v.remarks or id,group=v.shunt_group or "",fallback=v.default_node or "_direct", chained=not not v.default_proxy_tag})
+            end
+        elseif v[".type"] == "nodes" and v.protocol and v.protocol:sub(1,1) ~= "_" then
+            table.insert(cfg.nodes,{id=id,name=v.remarks or id,kind=v.type or "",protocol=v.protocol})
+        elseif v[".type"] == "shunt_rules" then
+            table.insert(rows,v)
+        end
+    end)
+    check(global, "config")
+    for _,p in ipairs(cfg.profiles) do
+        local v=profiles[p.id]
+        p.shared=false
+        for other,peer in pairs(profiles) do
+            if other~=p.id and peer.shunt_group==v.shunt_group then p.shared=true end
+        end
+        p.rules={}
+        for _,r in ipairs(rows) do
+            if r.group==v.shunt_group then
+                local id=r[".name"]
+                local row={id=id,out=v[id] or "",chained=not not v[id.."_proxy_tag"]}
+                for _,k in ipairs(fields) do row[k]=r[k] or (k=="network" and "tcp,udp" or "") end
+                table.insert(p.rules,row)
+            end
+        end
+    end
+    return cfg,global
+end
+local function current()
+    local cfg=inspect(uci.cursor())
+    cfg.version=version()
+    cfg.pending=fs.access("/tmp/.uci/passwall2") and (fs.stat("/tmp/.uci/passwall2","size") or 0)>0 or false
+    return cfg
+end
+local function tokens(s,allowed)
+    for w in s:gmatch("%S+") do check(allowed[w]) end
+end
+local function ip(s)
+    if s:match("^geoip:[%w!_%-%.]+$") then return true end
+    if not s:match("^[%x:.]+/?%d*$") then return false end
+    local address,bits=s:match("^([^/]+)/(%d+)$")
+    address=address or s
+    if address:find("/",1,true) then return false end
+    local lib=require "luci.ip"
+    if address:find(":",1,true) then return (not bits or tonumber(bits)<=128) and lib.IPv6(address)~=nil end
+    if not address:match("^%d+%.%d+%.%d+%.%d+$") then return false end
+    for octet in address:gmatch("%d+") do if #octet>3 or tonumber(octet)>255 or octet:match("^0%d") then return false end end
+    return (not bits or tonumber(bits)<=32) and lib.IPv4(address)~=nil
+end
+local function domain(s)
+    if s:match("^geosite:[%w!@_%.%-]+$") then return true end
+    local t=s:gsub("^domain:",""):gsub("^full:","")
+    if s=="domain:full:"..t or #t>253 or not t:match("^[a-zA-Z0-9_%.%-]+$") or t:find("..",1,true)
+        or t:find("^%.") or t:find("%.$") or t:match("^[%d%.]+$") then return false end
+    for label in t:gmatch("[^.]+") do
+        if #label>63 or label:match("^%-") or label:match("%-$") then return false end
+    end
+    return true
+end
+local function valid(r, old)
+    for _,k in ipairs(fields) do
+        check(type(r[k])=="string" and not r[k]:find("[%z\1-\8\11\12\14-\31\127]"))
+        if k~="domain_list" and k~="ip_list" then check(not r[k]:find("[\r\n]")) end
+    end
+    check(r.remarks:match("%S") and #r.remarks<=160 and not r.remarks:find("[<>]"))
+    check(r.network=="tcp" or r.network=="udp" or r.network=="tcp,udp")
+    if r.port~="" then
+        check(r.port:match("^[%d,%-]+$") and not r.port:find(",,") and not r.port:find("^,") and not r.port:find(",$"))
+        for part in r.port:gmatch("[^,]+") do
+            local a,b=part:match("^(%d+)%-(%d+)$")
+            if not a then a=part:match("^%d+$"); b=a end
+            check(a and tonumber(a)>0 and tonumber(b)<=65535 and tonumber(a)<=tonumber(b))
+        end
+    end
+    tokens(r.inbound,{socks=true,tproxy=true})
+    tokens(r.protocol,{http=true,tls=true,quic=true,bittorrent=true})
+    for _,s in ipairs({r.source}) do for addr in s:gmatch("%S+") do check(ip(addr),"source") end end
+    local count=0
+    for _,k in ipairs({"domain_list","ip_list"}) do
+        local existing={}
+        for l in ((old and old[k]) or ""):gmatch("[^\r\n]+") do existing[l]=true end
+        for line in r[k]:gmatch("[^\r\n]+") do
+            if not line:match("^#") then
+                check(existing[line] or (k=="domain_list" and domain(line)) or (k=="ip_list" and ip(line)),k)
+                count=count+1
+            end
+        end
+    end
+    check(count>0,"empty")
+end
+local function byid(t,id)
+    for _,v in ipairs(t) do if v.id==id then return v end end
+end
+local function mutation(c,q)
+    local cfg,global=inspect(c)
+    local p=check(byid(cfg.profiles, q.id),"profile")
+    check(not p.shared,"shared")
+    check(type(q.rules)=="table" and #q.rules<=256)
+    local targets={_direct=true,_blackhole=true}
+    for _,n in ipairs(cfg.nodes) do targets[n.id]=true end
+    local function put(id,key,val)
+        local prev=c:get("passwall2",id,key) or ""
+        if prev==val then return end
+        if val=="" then check(c:delete("passwall2",id,key),"write")
+        else check(c:set("passwall2",id,key,val),"write") end
+    end
+    if q.fallback~=p.fallback then
+        check(not p.chained and targets[q.fallback],"fallback")
+        put(p.id,"default_node",q.fallback)
+    end
+    local ids,seen={},{}
+    for _,r in ipairs(q.rules) do
+        check(type(r)=="table" and type(r.id)=="string" and not seen[r.id])
+        local old=byid(p.rules,r.id)
+        check(old or (r.id:match("^rb_%x%x%x%x%x%x%x%x%x%x%x%x$") and not c:get("passwall2",r.id)),"id")
+        local dirty=not old
+        if old then for _,k in ipairs(fields) do if old[k]~=r[k] then dirty=true end end end
+        if dirty or (old and old.out~=r.out and r.out~="") then valid(r,old) end
+        check((old and old.out==r.out) or targets[r.out] or r.out=="_default" or r.out=="","out")
+        check(not old or not old.chained or old.out==r.out,"chain")
+        if not old then
+            check(c:set("passwall2",r.id,"shunt_rules"),"write")
+            put(r.id,"group",p.group)
+        end
+        if dirty then for _,k in ipairs(fields) do put(r.id,k,r[k]) end end
+        put(p.id,r.id,r.out)
+        table.insert(ids,r.id)
+        seen[r.id]=true
+    end
+    for _,r in ipairs(p.rules) do
+        if not seen[r.id] then
+            check(not r.chained,"chain")
+            put(p.id,r.id,"")
+            put(p.id,r.id.."_fakedns","")
+            check(c:delete("passwall2",r.id),"delete")
+        end
+    end
+    -- Place rules into their group's existing slots. All other sections keep their order.
+    local all,pos={},1
+    c:foreach("passwall2",nil,function(v)
+        local id=v[".name"]
+        if seen[id] then id=ids[pos]; pos=pos+1 end
+        table.insert(all,id)
+    end)
+    check(pos==#ids+1)
+    local order={}
+    c:foreach("passwall2",nil,function(v) table.insert(order,v[".name"]) end)
+    for idx,id in ipairs(all) do
+        if order[idx]~=id then
+            local j=idx+1
+            while order[j] and order[j]~=id do j=j+1 end
+            check(order[j] and c:reorder("passwall2",id,idx-1),"order")
+            table.insert(order,idx,table.remove(order,j))
+        end
+    end
+    put(global,"flush_set","1")
+    check(c:commit("passwall2"),"commit")
+    local saved=byid(inspect(uci.cursor(tmp,tmp.."/delta")).profiles,q.id)
+    check(saved and saved.fallback==q.fallback and #saved.rules==#q.rules,"verify")
+    for i,r in ipairs(q.rules) do
+        local v=saved.rules[i]
+        check(v.id==r.id and v.out==r.out,"verify")
+        for _,k in ipairs(fields) do check(r[k]==v[k],"verify") end
+    end
+end
+local function guard(q)
+    check(type(q)=="table" and type(q.version)=="string","invalid")
+    local cfg=current()
+    check(not cfg.pending,"pending")
+    check(q.version==cfg.version,"conflict")
+    return cfg
+end
+local function transact(cmd,q)
+    local cfg=guard(q)
+    if cmd=="restart" then
+        check(cfg.enabled and cfg.selected==q.id and byid(cfg.profiles,q.id),"inactive")
+        check(os.execute("/etc/init.d/passwall2 restart >/dev/null 2>&1")==0,"restart")
+        return {restarted=true}
+    end
+    check(cmd=="save" or cmd=="validate")
+    local before=read(live)
+    check(fs.mkdir(tmp.."/delta",448),"io")
+    write(tmp.."/passwall2",before)
+    mutation(uci.cursor(tmp,tmp.."/delta"),q)
+    if cmd=="validate" then return {valid=true} end
+    local after=read(tmp.."/passwall2")
+    guard(q)
+    check(before==read(live),"conflict")
+    -- Create the replacement on the same filesystem and make it private before the write.
+    check(not fs.lstat(staged),"locked")
+    local fd=check(require("nixio").open(staged,"w",384),"io")
+    fd:close()
+    write(staged,after)
+    check(read(staged)==after and read(live)==before,"conflict")
+    check(os.rename(staged,live),"io")
+    return current()
+end
+local function main()
+    local cmd=arg[1] or "list"
+    if cmd=="list" then return current() end
+    check(cmd=="validate" or cmd=="save" or cmd=="restart")
+    check(arg[2] and #arg[2]<54000,"size")
+    local request=json.parse(arg[2])
+    check(fs.mkdir(tmp,448),"locked")
+    local ok,res=pcall(transact,cmd,request)
+    fs.unlink(tmp.."/passwall2")
+    fs.unlink(tmp.."/delta/passwall2")
+    fs.rmdir(tmp.."/delta")
+    fs.rmdir(tmp)
+    if not ok then error(res,0) end
+    return res
+end
+local ok,res=pcall(main)
+if not ok then
+    local msg=tostring(res)
+    res={error=msg:match("^[a-z_]+$") and msg or "internal"}
+end
+print(json.stringify(res))

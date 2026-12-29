@@ -1,0 +1,122 @@
+// Local UI integration. Synthetic profiles only. Blocks outbound HTTP.
+const { chromium } = require('playwright-core');
+const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
+const base=path.resolve(__dirname,'../assets/luci-theme-niliacore/root/www');
+const js=fs.readFileSync(base+'/luci-static/resources/view/x28_suite/routing.js','utf8');
+const css=fs.readFileSync(base+'/luci-static/niliacore/css/x28-routing.css','utf8');
+const font=fs.readFileSync(base+'/luci-static/niliacore/fonts/vazirmatn-fa.woff2');
+const rule={network:'tcp,udp',out:'_direct',port:'',inbound:'',protocol:'',source:'',domain_list:'',ip_list:''};
+const data={enabled:true,selected:'profile',version:'version',nodes:[{id:'n1',name:'برلین',kind:'Xray',protocol:'VLESS'}],profiles:[
+ {id:'profile',name:'قوانین ایران',group:'IR',fallback:'n1',rules:[
+   {...rule,id:'Example',remarks:'سایت‌های داخلی',domain_list:'domain:example.org\nfull:bank.example',ip_list:'192.0.2.0/24'},
+   {...rule,id:'Block',remarks:'تبلیغات',out:'_blackhole',domain_list:'domain:ads.example',network:'tcp',port:'443'},
+   {...rule,id:'Proxy',remarks:'کار و آموزش',out:'n1',domain_list:'domain:work.example',inbound:'tproxy'},
+   {...rule,id:'Iran',remarks:'ایران',domain_list:'domain:ir\ngeosite:ir',ip_list:'geoip:ir'}
+ ]},
+ {id:'empty',name:'خالی',group:'LAB',rules:[],fallback:'_direct'}
+]};
+const logic=new Function('view','return (function(){'+js.slice(0,js.indexOf('return view.extend'))+'return {testRoute,cleanDest,cidr}})()')({});
+const p=data.profiles[0];
+assert.equal(logic.testRoute(p,'a.example.org','tcp','443').rule.id,'Example');
+assert.equal(logic.testRoute(p,'badexample.org','tcp','443').rule,undefined);
+assert.equal(logic.testRoute(p,'bank.example','tcp','80').rule.id,'Example');
+assert.equal(logic.testRoute(p,'www.bank.example','tcp','80').rule,undefined);
+assert.equal(logic.testRoute(p,'192.0.2.250','udp','53').rule.id,'Example');
+assert.equal(logic.testRoute(p,'198.51.100.7','udp','53').uncertain,true);
+assert.equal(logic.testRoute(p,'ads.example','tcp','443').out,'_blackhole');
+assert.equal(logic.testRoute(p,'ads.example','udp','443').rule,undefined);
+assert.equal(logic.testRoute(p,'ads.example','tcp','80').rule,undefined);
+assert.equal(logic.testRoute(p,'example.ir','tcp','443').rule.id,'Iran');
+assert.equal(logic.testRoute({...p,rules:[{...rule,ip_list:'2001:db8::/32',id:'v6'}]},'2001:db8:1::1','tcp','443').rule.id,'v6');
+for(const bad of ['10.0.0.300','::1/129','10.0.0.1/33','::2::','1/2','192.168.0.999'])assert.equal(logic.cidr(bad),null);
+assert.throws(()=>logic.cleanDest('https://wrong.example/path',false));
+assert.equal(logic.cleanDest(' site.example \nfull:a.example',false),'domain:site.example\nfull:a.example');
+console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network checks passed');
+(async()=>{
+ const browser=await chromium.launch({headless:true});
+ try {
+  const page=await browser.newPage({viewport:{width:1190,height:900}});
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  page.setDefaultTimeout(3800);
+  await page.route('**/*',r=>{
+    let u=new URL(r.request().url());
+    if(u.hostname!=='fixture.test')return r.abort();
+    if(u.pathname.endsWith('.css'))return r.fulfill({contentType:'text/css',body:u.pathname.endsWith('/x28-routing.css')?css:fs.readFileSync(base+u.pathname)});
+    if(u.pathname.endsWith('.woff2'))return r.fulfill({contentType:'font/woff2',body:font});
+    return r.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><html lang="fa" dir="rtl"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/luci-static/niliacore/css/cascade.css"><link rel="stylesheet" href="/luci-static/niliacore/css/niliacore.css"><body style="background:#111;margin:0;box-sizing:border-box"><main style="display:block;margin:0;padding:0;width:100%"></main></body></html>'});
+  });
+  await page.goto('https://fixture.test/');
+  await page.evaluate(async({js,data})=>{
+    window.calls=[];window.db=data;window.rejectSave=false;
+    var v=new Function('fs','view','L',js)({exec:async (file,args)=>{
+      if(file!='/usr/bin/x28-routing')throw Error('unexpected command');
+      let [cmd,param]=args;window.calls.push(cmd);
+      if(cmd==='save'){
+        if(window.rejectSave)return {code:0,stdout:'{"error":"conflict"}'};
+        let q=JSON.parse(param);Object.assign(data.profiles.find(p=>p.id===q.id),q);
+      }
+      return {code:0,stdout:JSON.stringify(cmd==='restart'?{restarted:true}:data)};
+    }},{extend:o=>o},{url:(...a)=>'/'+a.join('/')});
+    document.querySelector('main').append(v.render(await v.load()));
+  },{js,data});
+  const $=s=>page.locator(s), button=(name)=>page.getByRole('button',{name,exact:true}).first();
+  const click=async name=>button(name).click();
+  async function shot(name){
+    await page.evaluate(async()=>{await document.fonts.ready;await new Promise(done=>setTimeout(done,180))});
+    if(process.env.RB_SHOTS)await page.screenshot({path:path.join(process.env.RB_SHOTS,name+'.png'),fullPage:true});
+  }
+  async function fits(){assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
+  await $('.rb-row').first().waitFor();
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.rb-row')).display==='grid');
+  await fits();await shot('routing-desktop');
+  await $('.rb-search input').fill('ads.example');
+  assert.equal(await $('.rb-row').count(),1);
+  await $('.rb-search input').fill('');
+  await click('افزودن قانون');await click('دامنه و IP ایران');
+  assert.match(await $('textarea').first().inputValue(),/geosite:ir/);
+  await shot('routing-form');
+  assert(await $('dialog textarea').first().evaluate(a=>a.clientHeight>=115));
+  await $('dialog input').first().fill('آزمایشی');
+  await $('textarea').first().fill('https://invalid.example/');await click('افزودن');
+  assert(await $('.rb-error').isVisible());
+  await $('textarea').first().fill('news.example');
+  await $('textarea').last().fill('192.0.2.999');await click('افزودن');
+  assert(await $('.rb-error').isVisible());
+  await $('textarea').last().fill('2001:db8::/32');
+  await $('dialog select').first().selectOption('_blackhole');await click('افزودن');
+  assert.equal(await $('.rb-row').count(),5);
+  assert(await button('راه‌اندازی مجدد PassWall2').isDisabled());
+  await $('.rb-row').last().getByRole('button',{name:'اولویت بالاتر'}).click();
+  await click('ویرایش آزمایشی');
+  await $('dialog input').first().fill('خبر');await click('ثبت ویرایش');
+  assert.match(await $('.rb-row').nth(3).textContent(),/خبر/);
+  await click('عملیات بیشتر');await click('کپی قانون');await click('افزودن');
+  assert.equal(await $('.rb-row').count(),6);
+  await $('.rb-row').last().getByRole('button',{name:'عملیات بیشتر'}).click();
+  await click('حذف قانون');await click('حذف');assert.equal(await $('.rb-row').count(),5);
+  await click('خروجی‌ها');await page.getByLabel('خروجی پیش‌فرض',{exact:true}).selectOption('_direct');
+  await click('قوانین روتینگ');
+  await click('آزمایش مسیر');await $('dialog input').first().fill('news.example');await click('بررسی مسیر');
+  assert.match(await $('.rb-result').textContent(),/BLOCK/);await page.keyboard.press('Escape');
+  assert.deepEqual(await page.evaluate(()=>calls),['list']);
+  await page.evaluate(()=>window.rejectSave=true);await click('ذخیره');
+  assert.match(await $('.rb-notice').textContent(),/جای دیگری/);
+  assert.equal(await $('.rb-row').count(),5);
+  await page.evaluate(()=>window.rejectSave=false);await click('ذخیره');
+  assert.equal(await page.evaluate(()=>db.profiles[0].rules[3].domain_list),'domain:news.example');
+  assert.equal(await page.evaluate(()=>db.profiles[0].fallback),'_direct');
+  assert(await button('ذخیره').isDisabled());
+  await click('راه‌اندازی مجدد PassWall2');await click('انصراف');
+  assert.deepEqual(await page.evaluate(()=>calls),['list','save','save']);
+  await click('راه‌اندازی مجدد PassWall2');await click('راه‌اندازی مجدد');
+  assert.deepEqual(await page.evaluate(()=>calls),['list','save','save','restart']);
+  await page.setViewportSize({width:390,height:844});await fits();await shot('routing-mobile');
+  await click('ویرایش خبر');await fits();
+  assert(await page.evaluate(()=>document.querySelector('dialog').scrollWidth<=document.querySelector('dialog').clientWidth+2));
+  await click('انصراف');
+  await $('.rb-target select').selectOption('empty');assert.equal(await $('.rb-row').count(),0);
+  assert(await button('راه‌اندازی مجدد PassWall2').isDisabled());
+  assert.deepEqual(errors,[]);
+  console.log('UI desktop + mobile: search, validation, edit, sort, duplicate, delete, preview, conflict, save, cancel, mocked restart and inactive profile passed');
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

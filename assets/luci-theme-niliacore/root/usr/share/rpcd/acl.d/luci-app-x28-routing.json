@@ -1,0 +1,24 @@
+{
+  "luci-app-x28-routing": {
+    "description": "Manage Xray shunt routing rules on X28",
+    "read": {
+      "ubus": {
+        "file": [
+          "stat"
+        ]
+      }
+    },
+    "write": {
+      "file": {
+        "/usr/bin/x28-routing": [
+          "exec"
+        ]
+      },
+      "ubus": {
+        "file": [
+          "exec"
+        ]
+      }
+    }
+  }
+}
