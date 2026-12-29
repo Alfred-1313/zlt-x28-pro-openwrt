@@ -711,11 +711,13 @@
 		'Detecting…': 'در حال تشخیص…',
 		'Detected Chat ID:': 'شناسه چت شناسایی‌شده:',
 		'Enter your Bot Token from @BotFather first.': 'ابتدا توکن ربات دریافتی از @BotFather را وارد کنید.',
-		'Send /start to your bot in Telegram, then click Detect Chat ID to auto-fill it.': 'ابتدا دستور /start را به ربات خود در تلگرام بفرستید، سپس روی «تشخیص خودکار Chat ID» بزنید تا خودکار پر شود.',
-		'Send /start to your bot in Telegram, then click Detect Chat ID again.': 'دستور /start را به ربات خود در تلگرام ارسال کنید و دوباره روی «تشخیص خودکار Chat ID» بزنید.',
+		'Send /start to your bot in Telegram, then click Detect Chat ID to auto-fill it.': 'ابتدا دستور \u2066/start\u2069 را به ربات خود در تلگرام بفرستید، سپس روی «تشخیص خودکار Chat ID» بزنید تا خودکار پر شود.',
+		'Send /start to your bot in Telegram, then click Detect Chat ID again.': 'دستور \u2066/start\u2069 را به ربات خود در تلگرام ارسال کنید و دوباره روی «تشخیص خودکار Chat ID» بزنید.',
 		'No messages found yet. Open ': 'هنوز پیامی یافت نشد. ربات ',
-		' in Telegram, send /start, then click Detect Chat ID again.': ' را در تلگرام باز کنید، /start بفرستید و دوباره روی «تشخیص خودکار Chat ID» بزنید.',
-		'No messages found yet. Send /start to your bot in Telegram, then click Detect Chat ID again.': 'هنوز پیامی یافت نشد. دستور /start را به ربات خود در تلگرام بفرستید و دوباره روی «تشخیص خودکار Chat ID» بزنید.',
+		' in Telegram, send /start, then click Detect Chat ID again.': ' را در تلگرام باز کنید، \u2066/start\u2069 بفرستید و دوباره روی «تشخیص خودکار Chat ID» بزنید.',
+		'No messages found yet. Send /start to your bot in Telegram, then click Detect Chat ID again.': 'هنوز پیامی یافت نشد. دستور \u2066/start\u2069 را به ربات خود در تلگرام بفرستید و دوباره روی «تشخیص خودکار Chat ID» بزنید.',
+		'In': 'ورودی',
+		'Out': 'خروجی',
 		'Chat ID %s filled — click Save Settings to apply.': 'شناسه چت %s پر شد — برای اعمال، «ذخیره تنظیمات» را بزنید.',
 		'Detection failed: %s': 'تشخیص شناسه چت ناموفق بود: %s',
 		'Show your numeric Telegram Chat ID for initial setup': 'نمایش شناسه عددی چت تلگرام شما برای راه‌اندازی اولیه',
@@ -4569,7 +4571,7 @@
 
 		/* Interface traffic counter: 123.45 MB (12345 Pkts.) */
 		{
-			re: /^(\d+(?:\.\d+)?)\s*(TiB|GiB|MiB|KiB|TB|GB|MB|KB|B)\s*\((\d+)\s*Pkts\.?\)$/,
+			re: /^(\d+(?:\.\d+)?)\s*(TiB|GiB|MiB|KiB|TB|GB|MB|KB|B)\s*\((\d+)\s*(?:Pkts\.?|بسته)\)$/,
 			fn: function (_, v, u, pkts) {
 				return toFaDigits(v) + ' ' + (UNIT_FA[u] || u) + ' (' + toFaDigits(pkts) + ' بسته)';
 			}
@@ -4947,7 +4949,23 @@
 
 	var ISO_DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}(?:[T\s]+\d{2}:\d{2}(?::\d{2})?)?(?:\s*(?:UTC|GMT))?$/;
 	var LTR_INPUT_VAL_RE = /^(?:\/[\w./~:@+-]*|https?:\/\/\S+|#[0-9a-f]{3,8}|(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?|(?:[0-9a-f]{2}:){5}[0-9a-f]{2})$/i;
+	var LTR_TECH_CELL_RE = /(?:(?:[0-9a-f]{2}:){5}[0-9a-f]{2}|(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?(?::\d+)?|^\/[\w./:+-]*$|^overlayfs:|^\d+(?:\.\d+)?\s*(?:%|K|M|G|T|P|KP|MP|GP|KiB|MiB|GiB|TiB|KB|MB|GB|TB|B|ms|dBm|dB|MHz|GHz|Mbit\/s)\b|^(?:from\s+all|tcp\s+flags|udp\s+|ctstate\s+|icmp|0x[0-9a-f]+)|^[0-9][0-9a-zA-Z._-]*[.-][0-9a-zA-Z._:-]+|^[A-Za-z0-9_.-]+:\d+$|^[A-Za-z0-9_.-]+(?:\.{3}|…)$)/i;
 	var FA_LETTER_RE = /[\u0600-\u06FF]/;
+
+	function syncTechCellDir(parent, text) {
+		if (currentLang !== 'fa' || !parent || !parent.closest) return;
+		var cell = parent.closest('td, .td');
+		if (!cell || cell.querySelector('button, input, select, textarea, .btn, .cbi-button')) return;
+		var full = (cell.textContent || '').trim();
+		if (!full || full.length > 180) return;
+		if (FA_LETTER_RE.test(full)) {
+			if (cell.hasAttribute('data-nilia-ltr')) cell.removeAttribute('data-nilia-ltr');
+			return;
+		}
+		if (LTR_TECH_CELL_RE.test(full)) {
+			cell.setAttribute('data-nilia-ltr', '1');
+		}
+	}
 
 	function patchReadonlyDateInput(el) {
 		if (!el || el.tagName !== 'INPUT' || !el.readOnly || currentLang !== 'fa') return;
@@ -5108,6 +5126,9 @@
 				var numCell = parent.closest('.nilia-pw2b-num');
 				if (numCell) numCell.style.direction = 'rtl';
 			}
+			syncTechCellDir(parent, next);
+		} else {
+			syncTechCellDir(parent, val);
 		}
 	}
 

@@ -6339,9 +6339,18 @@ html[dir="rtl"] body[data-page*="passwall2"] textarea {
 }
 html[dir="rtl"] pre,
 html[dir="rtl"] .cbi-value-field pre,
-html[dir="rtl"] textarea[readonly],
-html[dir="rtl"] textarea#log_textarea,
-html[dir="rtl"] body[data-page*="log"] textarea {
+html[dir="rtl"] textarea:not([dir="auto"]) {
+    direction: ltr !important;
+    text-align: left !important;
+}
+html[dir="rtl"] td[data-nilia-ltr],
+html[dir="rtl"] .td[data-nilia-ltr] {
+    direction: ltr !important;
+    unicode-bidi: isolate !important;
+    text-align: right !important;
+}
+html[dir="rtl"] .proton-log-viewer,
+html[dir="rtl"] .proton-log-line {
     direction: ltr !important;
     text-align: left !important;
 }
