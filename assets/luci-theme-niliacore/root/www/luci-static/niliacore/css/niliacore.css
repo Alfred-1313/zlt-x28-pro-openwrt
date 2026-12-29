@@ -6346,6 +6346,24 @@ html[dir="rtl"] .proton-range-row {
     width: 100% !important;
     min-width: 0 !important;
 }
+.cbi-section-remove {
+    display: flex !important;
+    justify-content: flex-end !important;
+    align-items: center !important;
+    margin: 0 0 12px 0 !important;
+    float: none !important;
+}
+.cbi-section-remove > .cbi-button,
+.cbi-section-remove > .btn {
+    background: var(--nilia-danger-bg) !important;
+    border-color: var(--nilia-danger-border) !important;
+    color: var(--nilia-danger-fg) !important;
+}
+.cbi-section-remove > .cbi-button:hover,
+.cbi-section-remove > .btn:hover {
+    background: var(--nilia-danger-bg-hover) !important;
+    border-color: var(--nilia-danger-fg) !important;
+}
 #modal_overlay > .modal .right,
 #modal_overlay > .modal .cbi-page-actions {
     display: flex;
