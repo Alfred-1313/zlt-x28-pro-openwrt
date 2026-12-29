@@ -397,7 +397,7 @@ return view.extend({
 				var mac = String(bss.mac || '').toUpperCase();
 				if (!mac || selfMacs[mac]) continue;
 				wifiByMac[mac] = true;
-				var rawWName = (hints && hints.getHostnameByMACAddr(mac)) || '';
+				var rawWName = String((hints && hints.getHostnameByMACAddr(mac)) || '').replace(/\.lan$/i, '');
 				var wIp = (hints && hints.getIPAddrByMACAddr(mac)) || '';
 				var hasHost = !!(rawWName && rawWName !== wIp && rawWName.toUpperCase() !== mac && !/^fe80::/i.test(rawWName));
 				var cname = hasHost ? rawWName : tr('Wi-Fi Device', 'دستگاه وای‌فای');
@@ -422,7 +422,7 @@ return view.extend({
 				if (!lmac || wifiByMac[lmac] || selfMacs[lmac]) continue;
 				var lip = (lw && lw.ip) || (hints && hints.getIPAddrByMACAddr(lmac)) || '';
 				if (lip && selfIps[lip]) continue;
-				var hName = (hints && hints.getHostnameByMACAddr(lmac)) || '';
+				var hName = String((hints && hints.getHostnameByMACAddr(lmac)) || '').replace(/\.lan$/i, '');
 				if (/^fe80::/i.test(hName) || hName === lip || hName.toUpperCase() === lmac) hName = '';
 				var hasLHost = !!hName;
 				var portSub = (lw && lw.port) ? (lw.port + ' · ' + tr('Ethernet', 'اترنت')) : tr('Ethernet LAN', 'کابل اترنت LAN');
