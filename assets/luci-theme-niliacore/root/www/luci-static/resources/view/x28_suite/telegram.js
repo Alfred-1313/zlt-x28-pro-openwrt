@@ -85,6 +85,83 @@ return view.extend({
 		}, this));
 	},
 
+	_handleDetectChat: function() {
+		if (this._busy) return;
+		var tok = this._tokIn.value.trim();
+		if (!tok && !this._hasToken) {
+			this._toast(_('Enter your Bot Token from @BotFather first.'), 'warning', 4500);
+			return;
+		}
+		this._busy = true;
+		this._detectBtn.disabled = true;
+		this._detectBtn.textContent = _('Detecting…');
+		var args = ['--detect-chat', tok || '__KEEP__', this._apiIn.value.trim() || 'https://api.telegram.org'];
+		fs.exec('/usr/bin/x28-tgbot', args).then(L.bind(function(r) {
+			this._busy = false;
+			this._detectBtn.disabled = false;
+			this._detectBtn.textContent = _('Detect Chat ID');
+			var d = {};
+			try { d = JSON.parse((r && r.stdout) || '{}'); } catch (e) {}
+			this._renderDetectedChats(d);
+		}, this)).catch(L.bind(function(err) {
+			this._busy = false;
+			this._detectBtn.disabled = false;
+			this._detectBtn.textContent = _('Detect Chat ID');
+			this._toast(_('Detection failed: %s').format(err.message || err), 'danger', 5500);
+		}, this));
+	},
+
+	_renderDetectedChats: function(d) {
+		if (!this._detectBox) return;
+		while (this._detectBox.firstChild) this._detectBox.removeChild(this._detectBox.firstChild);
+		if (!d || !d.ok) {
+			this._toast((d && d.error) || _('Telegram API check failed.'), 'danger', 6000);
+			return;
+		}
+		var chats = d.chats || [];
+		if (!chats.length) {
+			var botUser = d.bot_username || '';
+			var msgNodes = [];
+			if (botUser) {
+				msgNodes.push(E('span', {}, _('No messages found yet. Open ')));
+				msgNodes.push(E('a', {
+					href: 'https://t.me/' + encodeURIComponent(botUser),
+					target: '_blank', rel: 'noopener noreferrer',
+					dir: 'ltr', style: 'unicode-bidi:isolate;font-weight:600;'
+				}, '@' + botUser));
+				msgNodes.push(E('span', {}, _(' in Telegram, send /start, then click Detect Chat ID again.')));
+			} else {
+				msgNodes.push(E('span', {}, _('No messages found yet. Send /start to your bot in Telegram, then click Detect Chat ID again.')));
+			}
+			this._detectBox.appendChild(E('div', { class: 'nilia-pw2b-stat-sub', style: 'margin-top:6px;' }, msgNodes));
+			this._toast(_('Send /start to your bot in Telegram, then click Detect Chat ID again.'), 'warning', 5500);
+			return;
+		}
+		this._chatIn.value = chats[0].id;
+		var chips = chats.map(L.bind(function(c) {
+			var label = c.id;
+			var meta = [];
+			if (c.name) meta.push(c.name);
+			if (c.username) meta.push('@' + c.username);
+			return E('button', {
+				type: 'button',
+				class: 'btn cbi-button cbi-button-neutral nilia-rf-act-btn',
+				style: 'display:inline-flex;align-items:center;gap:6px;',
+				click: L.bind(function() {
+					this._chatIn.value = c.id;
+					this._toast(_('Chat ID %s filled — click Save Settings to apply.').format(c.id), 'info', 4000);
+				}, this)
+			}, [
+				E('code', { dir: 'ltr', style: 'unicode-bidi:isolate;' }, label),
+				meta.length ? E('span', { class: 'nilia-pw2b-stat-sub' }, meta.join(' · ')) : ''
+			]);
+		}, this));
+		this._detectBox.appendChild(E('div', {
+			style: 'display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;'
+		}, [E('span', { class: 'nilia-pw2b-stat-sub' }, _('Detected Chat ID:'))].concat(chips)));
+		this._toast(_('Chat ID %s filled — click Save Settings to apply.').format(chats[0].id), 'info', 4500);
+	},
+
 	_handleSave: function() {
 		if (this._busy) return;
 		this._busy = true;
@@ -196,6 +273,15 @@ return view.extend({
 			click: L.bind(this._handleTest, this)
 		}, _('Send Test Alert'));
 
+		this._detectBtn = E('button', {
+			type: 'button',
+			class: 'btn cbi-button cbi-button-neutral nilia-rf-act-btn',
+			style: 'white-space:nowrap;flex-shrink:0;',
+			click: L.bind(this._handleDetectChat, this)
+		}, _('Detect Chat ID'));
+
+		this._detectBox = E('div', {});
+
 		var cmds = [
 			['/status', _('Uptime, RAM, SoC temperature, WAN IP & PassWall 2 status')],
 			['/signal', _('Live 5G/LTE RAT, Band, EARFCN, PCI, RSRP & RSRQ')],
@@ -204,6 +290,7 @@ return view.extend({
 			['/bench', _('Show latest Proxy Stability server ranking')],
 			['/bench_run', _('Start a 30s parallel Instagram/YouTube proxy benchmark')],
 			['/switch', _('Promote #1 lowest-loss server as Sticky Primary')],
+			['/id', _('Show your numeric Telegram Chat ID for initial setup')],
 			['/reboot_confirm', _('Safely reboot the modem remotely')]
 		];
 
@@ -226,7 +313,13 @@ return view.extend({
 				E('div', { class: 'nilia-suite-formgrid' }, [
 					E('label', { class: 'nilia-pw2b-autolabel nilia-suite-span2' }, [this._enChk, E('span', {}, _('Enable Telegram Bot & Instant Alerts (1-min cron tick)'))]),
 					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Bot Token (@BotFather)')), this._tokIn]),
-					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Allowed Chat ID')), this._chatIn]),
+					E('div', { class: 'nilia-suite-field' }, [
+						E('span', {}, _('Allowed Chat ID')),
+						E('div', { style: 'display:flex;gap:8px;align-items:center;' }, [this._chatIn, this._detectBtn]),
+						E('span', { class: 'nilia-pw2b-stat-sub', style: 'margin-top:4px;' },
+							_('Send /start to your bot in Telegram, then click Detect Chat ID to auto-fill it.')),
+						this._detectBox
+					]),
 					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Telegram API Base (optional Worker/Mirror)')), this._apiIn]),
 					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Thermal Alert Threshold (°C)')), this._thIn])
 				]),

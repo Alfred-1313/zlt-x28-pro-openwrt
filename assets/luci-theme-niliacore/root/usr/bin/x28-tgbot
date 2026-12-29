@@ -78,16 +78,20 @@ tg_curl() {
 	fi
 }
 
-tg_send() {
-	local text="$1" resp ok
-	[ -n "$BOT_TOKEN" ] && [ -n "$CHAT_ID" ] || return 1
+tg_send_to() {
+	local target_chat="$1" text="$2" resp ok
+	[ -n "$BOT_TOKEN" ] && [ -n "$target_chat" ] || return 1
 	resp=$(tg_curl \
 		-X POST "${API_BASE}/bot${BOT_TOKEN}/sendMessage" \
-		--data-urlencode "chat_id=${CHAT_ID}" \
+		--data-urlencode "chat_id=${target_chat}" \
 		--data-urlencode "text=${text}" \
 		-d "disable_web_page_preview=true" 2>/dev/null) || return 1
 	ok=$(printf '%s' "$resp" | jsonfilter -e '@.ok' 2>/dev/null)
 	[ "$ok" = "true" ]
+}
+
+tg_send() {
+	tg_send_to "$CHAT_ID" "$1"
 }
 
 build_status_text() {
@@ -202,8 +206,9 @@ handle_command() {
 	local cmd="$1"
 	case "$cmd" in
 		/start|/help)
-			tg_send "$(printf "%s Bot Commands:\n/status - System & PassWall 2\n/signal - 5G/LTE RF & Cell\n/quota - SIM Data & Top Devices\n/sms - Latest SIM SMS & OTPs\n/bench - Last Proxy Ranking\n/bench_run - Start 30s Proxy Test\n/switch - Pin #1 Best Proxy\n/reboot_confirm - Reboot Router" "$HOST")"
+			tg_send "$(printf "%s Bot Commands:\n/status - System & PassWall 2\n/signal - 5G/LTE RF & Cell\n/quota - SIM Data & Top Devices\n/sms - Latest SIM SMS & OTPs\n/bench - Last Proxy Ranking\n/bench_run - Start 30s Proxy Test\n/switch - Pin #1 Best Proxy\n/id - Show Your Chat ID\n/reboot_confirm - Reboot Router" "$HOST")"
 			;;
+		/id*)     tg_send "$(printf "Your Chat ID: %s\nRouter: %s" "$CHAT_ID" "$HOST")" ;;
 		/status*) tg_send "$(build_status_text)" ;;
 		/signal*) tg_send "$(build_signal_text)" ;;
 		/quota*)  tg_send "$(build_quota_text)" ;;
@@ -244,27 +249,68 @@ poll_updates() {
 	fi
 	[ -n "$resp" ] || return 0
 
-	printf '%s' "$resp" | TG_CHAT="$CHAT_ID" TG_OFF="$OFFSET_FILE" lua -e '
+	printf '%s' "$resp" | TG_CHAT="$CHAT_ID" TG_OFF="$OFFSET_FILE" TG_CACHE="${STATE_DIR}/detected_chats.json" lua -e '
 local jsonc = require("luci.jsonc")
 local allow = tostring(os.getenv("TG_CHAT") or "")
 local off_file = os.getenv("TG_OFF") or "/tmp/x28-tgbot/offset"
+local cache_file = os.getenv("TG_CACHE") or "/tmp/x28-tgbot/detected_chats.json"
 local d = jsonc.parse(io.read("*a") or "")
 if type(d) ~= "table" or not d.ok or type(d.result) ~= "table" then os.exit(0) end
 local max_id = nil
+local seen = {}
+local cached = {}
+local cf = io.open(cache_file, "r")
+if cf then
+	local parsed = jsonc.parse(cf:read("*a") or "")
+	cf:close()
+	if type(parsed) == "table" then
+		for _, c in ipairs(parsed) do
+			if type(c) == "table" and c.id then
+				seen[tostring(c.id)] = c
+			end
+		end
+	end
+end
 for _, u in ipairs(d.result) do
 	if u.update_id and (not max_id or u.update_id > max_id) then max_id = u.update_id end
-	local m = u.message
-	if type(m) == "table" and type(m.chat) == "table" and tostring(m.chat.id) == allow and type(m.text) == "string" then
-		local t = m.text:gsub("[\r\n]+", " "):gsub("^%s+", ""):gsub("%s+$", "")
-		if t:sub(1, 1) == "/" then print(t) end
+	local m = u.message or u.edited_message or u.channel_post
+	if type(m) == "table" and type(m.chat) == "table" and m.chat.id then
+		local cid = tostring(m.chat.id)
+		local name = m.chat.title or ((m.chat.first_name or "") .. ((m.chat.last_name and (" " .. m.chat.last_name)) or ""))
+		name = name:gsub("^%s+", ""):gsub("%s+$", "")
+		seen[cid] = {
+			id = cid,
+			name = name,
+			username = tostring(m.chat.username or ""),
+			chat_type = tostring(m.chat.type or "private"),
+			ts = tonumber(m.date) or os.time()
+		}
+		if type(m.text) == "string" then
+			local t = m.text:gsub("[\r\n]+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+			if allow ~= "" and cid == allow then
+				if t:sub(1, 1) == "/" then print("CMD\t" .. cid .. "\t" .. t) end
+			elseif allow == "" and (t == "/start" or t == "/id" or t:match("^/start@") or t:match("^/id@")) then
+				print("SHOWID\t" .. cid .. "\t" .. t)
+			end
+		end
 	end
+end
+for _, c in pairs(seen) do cached[#cached + 1] = c end
+table.sort(cached, function(a, b) return (a.ts or 0) > (b.ts or 0) end)
+if #cached > 0 then
+	local wf = io.open(cache_file, "w")
+	if wf then wf:write(jsonc.stringify(cached)); wf:close() end
 end
 if max_id then
 	local f = io.open(off_file, "w")
 	if f then f:write(tostring(max_id + 1)); f:close() end
 end
-' 2>/dev/null | while IFS= read -r line; do
-		[ -n "$line" ] && handle_command "$line"
+' 2>/dev/null | while IFS="$(printf '\t')" read -r kind rcid line; do
+		if [ "$kind" = "CMD" ] && [ -n "$line" ]; then
+			handle_command "$line"
+		elif [ "$kind" = "SHOWID" ] && [ -n "$rcid" ]; then
+			tg_send_to "$rcid" "$(printf "Your Telegram Chat ID: %s\n\nPaste this ID into LuCI -> Services -> Telegram & Alerts -> Allowed Chat ID and click Save Settings.\n(Remote commands stay locked until your Chat ID is saved.)" "$rcid")" || true
+		fi
 	done
 }
 
@@ -449,6 +495,81 @@ print(jsonc.stringify({
 '
 }
 
+cmd_detect_chat() {
+	load_cfg
+	local arg_tok="$1" arg_api="$2" tok api me_resp upd_resp ok_flag bot_user err_msg=""
+	tok="$BOT_TOKEN"
+	[ -n "$arg_tok" ] && [ "$arg_tok" != "__KEEP__" ] && tok="$arg_tok"
+	api="$API_BASE"
+	if [ -n "$arg_api" ]; then
+		arg_api="${arg_api%/}"
+		printf '%s\n' "$arg_api" | grep -Eq '^https://[^[:space:][:cntrl:]]+$' && api="$arg_api"
+	fi
+	if [ -z "$tok" ]; then
+		echo '{"ok":false,"chats":[],"error":"Enter your Bot Token from @BotFather first."}'
+		return 0
+	fi
+	me_resp=$(tg_curl "${api}/bot${tok}/getMe" 2>/dev/null)
+	if [ -n "$me_resp" ]; then
+		ok_flag=$(printf '%s' "$me_resp" | jsonfilter -e '@.ok' 2>/dev/null)
+		bot_user=$(printf '%s' "$me_resp" | jsonfilter -e '@.result.username' 2>/dev/null)
+	fi
+	if [ "$ok_flag" != "true" ]; then
+		echo '{"ok":false,"chats":[],"error":"Telegram API check failed (verify Bot Token and PassWall 2 active proxy node)."}'
+		return 0
+	fi
+	upd_resp=$(tg_curl "${api}/bot${tok}/getUpdates?limit=20&timeout=0" 2>/dev/null)
+	printf '%s' "$upd_resp" | TG_USER="$bot_user" TG_CACHE="${STATE_DIR}/detected_chats.json" TG_SAVED="$CHAT_ID" lua -e '
+local jsonc = require("luci.jsonc")
+local bot_user = os.getenv("TG_USER") or ""
+local cache_file = os.getenv("TG_CACHE") or "/tmp/x28-tgbot/detected_chats.json"
+local saved_cid = os.getenv("TG_SAVED") or ""
+local seen = {}
+local cf = io.open(cache_file, "r")
+if cf then
+	local parsed = jsonc.parse(cf:read("*a") or "")
+	cf:close()
+	if type(parsed) == "table" then
+		for _, c in ipairs(parsed) do
+			if type(c) == "table" and c.id then seen[tostring(c.id)] = c end
+		end
+	end
+end
+local d = jsonc.parse(io.read("*a") or "")
+if type(d) == "table" and d.ok and type(d.result) == "table" then
+	for _, u in ipairs(d.result) do
+		local m = u.message or u.edited_message or u.channel_post or (u.my_chat_member and u.my_chat_member)
+		if type(m) == "table" and type(m.chat) == "table" and m.chat.id then
+			local cid = tostring(m.chat.id)
+			local name = m.chat.title or ((m.chat.first_name or "") .. ((m.chat.last_name and (" " .. m.chat.last_name)) or ""))
+			name = name:gsub("^%s+", ""):gsub("%s+$", "")
+			seen[cid] = {
+				id = cid,
+				name = name,
+				username = tostring(m.chat.username or ""),
+				chat_type = tostring(m.chat.type or "private"),
+				ts = tonumber(m.date) or os.time()
+			}
+		end
+	end
+end
+local list = {}
+for _, c in pairs(seen) do list[#list + 1] = c end
+table.sort(list, function(a, b) return (a.ts or 0) > (b.ts or 0) end)
+if #list > 0 then
+	local wf = io.open(cache_file, "w")
+	if wf then wf:write(jsonc.stringify(list)); wf:close() end
+elseif saved_cid ~= "" then
+	list[1] = { id = saved_cid, name = "", username = "", chat_type = "saved", ts = 0 }
+end
+print(jsonc.stringify({
+	ok = true,
+	bot_username = bot_user,
+	chats = list
+}))
+'
+}
+
 cmd_status() {
 	load_cfg
 	pw2_info
@@ -483,14 +604,17 @@ case "${1:-status}" in
 	--check)
 		cmd_check
 		;;
+	--detect-chat)
+		cmd_detect_chat "$2" "$3"
+		;;
 	--tick)
 		load_cfg
-		[ "$ENABLED" = "1" ] && [ -n "$BOT_TOKEN" ] && [ -n "$CHAT_ID" ] || exit 0
+		[ "$ENABLED" = "1" ] && [ -n "$BOT_TOKEN" ] || exit 0
 		(
 			flock -n 9 || exit 0
-			# Answer any queued commands immediately before running periodic alert checks
+			# Answer any queued commands (or /start & /id during initial setup) immediately
 			poll_updates 0
-			check_alerts
+			[ -n "$CHAT_ID" ] && check_alerts
 			# Long-poll for ~56s inside the 1-min cron window so commands get <1-2s replies
 			# with minimal handoff gap and zero permanent background daemon.
 			end_ts=$(( $(date +%s) + 56 ))
