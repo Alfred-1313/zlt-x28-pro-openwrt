@@ -2,6 +2,12 @@
 
 All notable changes to **NiliaCore X28 Pro Suite** for **ZLT X28** & **ZLT X28 PRO** (OpenWrt 23.05.5) are documented in this file.
 
+## [v1.2.4] - 2026-12-30
+
+### Panel sign-in
+- Identify the native LuCI sign-in form and restore the password field type when submitting a revealed password. Leave password saving to the browser.
+- Provide a per-device HTTPS certificate helper for a single LAN IP, offline tests and a Persian guide. The download contains no device certificates or private keys.
+
 ## [v1.2.3] - 2026-12-30
 
 ### PassWall2 dashboard

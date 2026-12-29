@@ -303,7 +303,7 @@ html, body.login-page { background-color: #0c0d0f; }
 		</div>
 		{% endif %}
 
-		<form class="login-form" method="post" action="{{ dispatcher.build_url(...ctx.request_path) }}">
+		<form id="luci-login" name="luci-login" class="login-form" autocomplete="on" method="post" action="{{ dispatcher.build_url(...ctx.request_path) }}">
 			<div class="form-group">
 				<label for="luci_username">{{ _('Username') }}</label>
 				<div class="login-input-wrap">
@@ -329,7 +329,7 @@ html, body.login-page { background-color: #0c0d0f; }
 						</svg>
 					</span>
 					<input type="password" id="luci_password" name="luci_password"
-						autocomplete="current-password" autofocus />
+						autocomplete="current-password" autocapitalize="off" spellcheck="false" autofocus />
 					<button class="login-password-toggle" type="button" aria-label="{{ _('Show password') }}" aria-pressed="false" data-nilia-tip="{{ _('Show password') }}">
 						<svg viewBox="0 0 24 24" focusable="false" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
 							<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />
@@ -525,6 +525,17 @@ html, body.login-page { background-color: #0c0d0f; }
   if (!form) return;
 
   function freezeLogin() {
+    // Return a revealed field to its normal type before the native form POST.
+    var field = form.elements.namedItem('luci_password');
+    if (field && field.type === 'text') {
+      field.type = 'password';
+      var eye = form.querySelector('.login-password-toggle');
+      if (eye) {
+        eye.setAttribute('aria-pressed', 'false');
+        eye.setAttribute('aria-label', {{ sprintf('%J', _('Show password')) }});
+        eye.setAttribute('data-nilia-tip', eye.getAttribute('aria-label'));
+      }
+    }
     if (submitBtn) {
       submitBtn.classList.add('is-submitting');
       var lbl = submitBtn.querySelector('.login-submit-label, span');
@@ -535,7 +546,6 @@ html, body.login-page { background-color: #0c0d0f; }
 
   form.addEventListener('submit', freezeLogin);
   var submitBtn = form.querySelector('button[type="submit"], input[type="submit"]');
-  if (submitBtn) submitBtn.addEventListener('click', freezeLogin);
 })();
 </script>
 <script src="{{ media }}/js/login-particles.js"></script>
