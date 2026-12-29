@@ -387,20 +387,63 @@ if w then w:close(); os.rename(sf .. ".tmp", sf) end
 		fi
 	fi
 
-	# 4. New unknown DHCP device joined LAN/Wi-Fi
-	if [ "$ALERT_CLIENT" = "1" ] && [ -r /tmp/dhcp.leases ]; then
-		local kfile="/etc/x28-known-clients"
-		if [ ! -f "$kfile" ]; then
-			awk '{print tolower($2)}' /tmp/dhcp.leases | sort -u > "$kfile"
-		else
-			while read -r _exp mac ip name _rest; do
-				lm=$(echo "$mac" | tr 'A-Z' 'a-z')
-				[ -n "$lm" ] || continue
-				if ! grep -qxF "$lm" "$kfile" 2>/dev/null; then
-					echo "$lm" >> "$kfile"
-					tg_send "$(printf "[%s New Device Joined]\nHost: %s\nIP: %s\nMAC: %s" "$HOST" "${name:-unknown}" "$ip" "$mac")"
-				fi
-			done < /tmp/dhcp.leases
+	# 4. New unknown DHCP device joined Main LAN + Guest Wi-Fi device join alerts
+	if [ "$ALERT_CLIENT" = "1" ]; then
+		if [ -r /tmp/dhcp.leases ]; then
+			local kfile="/etc/x28-known-clients"
+			if [ ! -f "$kfile" ]; then
+				awk '$3 !~ /^192\.168\.79\./ {print tolower($2)}' /tmp/dhcp.leases | sort -u > "$kfile"
+			else
+				while read -r _exp mac ip name _rest; do
+					case "$ip" in 192.168.79.*) continue ;; esac
+					lm=$(echo "$mac" | tr 'A-Z' 'a-z')
+					[ -n "$lm" ] || continue
+					if ! grep -qxF "$lm" "$kfile" 2>/dev/null; then
+						echo "$lm" >> "$kfile"
+						tg_send "$(printf "[%s New Device Joined]\nHost: %s\nIP: %s\nMAC: %s" "$HOST" "${name:-unknown}" "$ip" "$mac")"
+					fi
+				done < /tmp/dhcp.leases
+			fi
+		fi
+
+		# 4b. Guest Wi-Fi join notifications (alerts whenever a device joins Guest Wi-Fi, even if known on LAN)
+		if [ -x /usr/bin/x28-guestwifi ]; then
+			local gfile="${STATE_DIR}/guest_active"
+			/usr/bin/x28-guestwifi --status 2>/dev/null | GFILE="$gfile" lua -e '
+local jsonc = require("luci.jsonc")
+local gf = os.getenv("GFILE")
+local d = jsonc.parse(io.read("*a") or "")
+if type(d) ~= "table" or not d.enabled then
+	local wf = io.open(gf, "w"); if wf then wf:close() end
+	os.exit(0)
+end
+local prev = {}
+local f = io.open(gf, "r")
+if f then
+	for l in f:lines() do prev[l:lower()] = true end
+	f:close()
+end
+local ssid = tostring(d.ssid or "Guest")
+local cur = {}
+for _, c in ipairs(d.clients or {}) do
+	local mac = tostring(c.mac or ""):upper()
+	if mac ~= "" then
+		local lm = mac:lower()
+		cur[lm] = true
+		if not prev[lm] then
+			print(ssid .. "\t" .. tostring(c.host or c.ip or "unknown") .. "\t" .. tostring(c.ip or "-") .. "\t" .. mac)
+		end
+	end
+end
+local wf = io.open(gf .. ".tmp", "w")
+if wf then
+	for lm, _ in pairs(cur) do wf:write(lm, "\n") end
+	wf:close()
+	os.rename(gf .. ".tmp", gf)
+end
+' 2>/dev/null | while IFS="$(printf '\t')" read -r g_ssid g_host g_ip g_mac; do
+				[ -n "$g_mac" ] && tg_send "$(printf "[%s Guest Wi-Fi Joined]\nSSID: %s\nHost: %s\nIP: %s\nMAC: %s" "$HOST" "$g_ssid" "$g_host" "$g_ip" "$g_mac")"
+			done
 		fi
 	fi
 
