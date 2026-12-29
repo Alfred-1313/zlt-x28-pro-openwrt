@@ -700,6 +700,90 @@
 		'Guest Wi-Fi Settings': 'تنظیمات وای‌فای مهمان',
 		'Guest Wi-Fi active (%s · %d devices)': 'وای‌فای مهمان فعال است (%s · %d دستگاه)',
 		'Guest Wi-Fi is currently disabled.': 'وای‌فای مهمان در حال حاضر غیرفعال است.',
+		'Click to enlarge Guest Wi-Fi QR': 'برای بزرگ‌نمایی کد QR وای‌فای مهمان کلیک کنید',
+		'Scan with your phone camera to join Guest Wi-Fi.': 'برای اتصال به وای‌فای مهمان با دوربین گوشی اسکن کنید.',
+		'%d devices': '%d دستگاه',
+		'LED Night Schedule (Auto Turn Off)': 'زمان‌بندی خاموشی خودکار چراغ‌های LED (حالت شب)',
+		'LEDs Off (Night Mode)': 'چراغ‌ها خاموش (حالت شب)',
+		'LEDs Active': 'چراغ‌ها روشن',
+		'Scheduled Off: %s → %s': 'خاموشی زمان‌بندی‌شده: %s تا %s',
+		'LED schedule is disabled (always on).': 'زمان‌بندی چراغ‌ها غیرفعال است (همیشه روشن).',
+		'Turn Off LEDs Now': 'خاموش کردن چراغ‌ها',
+		'Restore LEDs Now': 'روشن کردن چراغ‌ها',
+		'All front-panel LEDs turned off.': 'تمام چراغ‌های پنل جلوی مودم خاموش شدند.',
+		'Front-panel LEDs restored.': 'چراغ‌های پنل جلوی مودم به حالت عادی بازگشتند.',
+		'Automatically turn off modem LEDs on schedule (cron-backed, zero RAM overhead)': 'خاموش کردن خودکار چراغ‌های مودم طبق زمان‌بندی (مبتنی بر Cron، بدون مصرف رم)',
+		'Turn Off Time': 'ساعت خاموش شدن',
+		'Turn On Time': 'ساعت روشن شدن',
+		'Also turn off LCD backlight during night hours': 'نور پس‌زمینه نمایشگر LCD نیز در ساعات شب خاموش شود',
+		'Save LED Schedule': 'ذخیره زمان‌بندی LED',
+		'LED night schedule saved and applied.': 'زمان‌بندی شبانه چراغ‌های LED ذخیره و اعمال شد.',
+		'Failed to apply LED schedule.': 'اعمال زمان‌بندی LED ناموفق بود.',
+		'LED control failed: %s': 'خطا در کنترل چراغ‌های LED: %s',
+		'Simple Manager': 'مدیریت ساده',
+		'Raw Crontab (Advanced)': 'ویرایشگر پیشرفته Crontab',
+		'Manage automated router maintenance, backups, updates, and custom cron jobs.': 'مدیریت وظایف خودکار نگهداری مودم، پشتیبان‌گیری، بروزرسانی‌ها و زمان‌بندی‌های سفارشی.',
+		'Toggle any background task on or off, edit schedules with simple presets, or run maintenance jobs immediately.': 'هر وظیفه پس‌زمینه را با یک کلیک فعال یا غیرفعال کنید، زمان‌بندی آن را ساده تغییر دهید یا فوراً اجرا کنید.',
+		'Add Task': 'افزودن وظیفه',
+		'Add Scheduled Task': 'افزودن وظیفه زمان‌بندی‌شده',
+		'Edit Scheduled Task': 'ویرایش وظیفه زمان‌بندی‌شده',
+		'Task': 'وظیفه',
+		'Run Now': 'اجرا اکنون',
+		'Running…': 'در حال اجرا…',
+		'Schedule Preset': 'الگوی زمان‌بندی',
+		'Every N minutes': 'هر چند دقیقه یک‌بار',
+		'Hourly': 'ساعتی',
+		'Daily at specific time': 'روزانه در ساعت مشخص',
+		'Weekly on specific day & time': 'هفتگی در روز و ساعت مشخص',
+		'Custom cron expression': 'عبارت دلخواه Cron',
+		'Every 1 minute': 'هر ۱ دقیقه',
+		'Every %s minutes': 'هر %s دقیقه',
+		'Every %s hours at :%s': 'هر %s ساعت در دقیقه :%s',
+		'Hourly at :%s': 'هر ساعت در دقیقه :%s',
+		'Daily at %s:%s': 'روزانه ساعت %s:%s',
+		'Daily at %s:%s & %s:%s': 'روزانه ساعت %s:%s و %s:%s',
+		'Every %s at %s:%s': 'هر %s ساعت %s:%s',
+		'Minute of Hour (0–59)': 'دقیقه ساعت (۰ تا ۵۹)',
+		'Day of Week': 'روز هفته',
+		'Time (24-hour)': 'ساعت (۲۴ ساعته)',
+		'Cron Expression (min hr dom mon dow)': 'عبارت Cron (دقیقه ساعت روز ماه روزهفته)',
+		'Schedule preview:': 'پیش‌نمایش زمان‌بندی:',
+		'Scheduled tasks saved and cron reloaded.': 'وظایف زمان‌بندی‌شده ذخیره و سرویس Cron بارگذاری مجدد شد.',
+		'Task enabled.': 'وظیفه فعال شد.',
+		'Task disabled.': 'وظیفه غیرفعال شد.',
+		'Scheduled task removed.': 'وظیفه زمان‌بندی‌شده حذف شد.',
+		'Scheduled task updated.': 'وظیفه زمان‌بندی‌شده بروزرسانی شد.',
+		'New scheduled task added.': 'وظیفه زمان‌بندی‌شده جدید اضافه شد.',
+		'Invalid cron schedule (must have 5 valid fields).': 'زمان‌بندی Cron نامعتبر است (باید ۵ بخش معتبر داشته باشد).',
+		'Command cannot be empty.': 'دستور اجرا نمی‌تواند خالی باشد.',
+		'%s completed successfully.': '%s با موفقیت اجرا شد.',
+		'%s finished with exit code %d.': '%s با کد خروجی %d پایان یافت.',
+		'Run failed: %s': 'اجرا ناموفق بود: %s',
+		'No scheduled tasks defined yet. Click Add Task to create one.': 'هنوز وظیفه زمان‌بندی‌شده‌ای تعریف نشده است. برای ایجاد، «افزودن وظیفه» را بزنید.',
+		'Direct editor for /etc/crontabs/root (format: minute hour day month weekday command).': 'ویرایشگر مستقیم فایل \u2066/etc/crontabs/root\u2069 (قالب: دقیقه ساعت روز ماه روزهفته دستور).',
+		'PassWall 2 Health Watchdog': 'نگهبان سلامت PassWall 2',
+		'Monitors proxy health and auto-falls back to direct WAN if the proxy drops, then recovers automatically.': 'سلامت پروکسی را پایش می‌کند و در صورت قطعی به اینترنت مستقیم سوئیچ کرده و پس از رفع مشکل بازیابی می‌کند.',
+		'RAM & Log Hygiene': 'بهینه‌سازی رم و پاکسازی گزارش‌ها',
+		'Caps runaway logs, cleans opkg cache, and reclaims kernel memory when available RAM drops low.': 'حجم گزارش‌ها را کنترل می‌کند، کش opkg را پاک می‌کند و هنگام کاهش رم حافظه را آزاد می‌سازد.',
+		'Weekly Config Backup': 'پشتیبان‌گیری هفتگی تنظیمات',
+		'Saves a rotating router configuration backup in /root/backups/ (keeps latest 3 archives).': 'بکاپ دوره‌ای از تنظیمات مودم در \u2066/root/backups/\u2069 ذخیره می‌کند (نگهداری ۳ نسخه آخر).',
+		'Scheduled Health Reboot': 'راه‌اندازی مجدد زمان‌بندی‌شده',
+		'Periodic modem reboot with anti-loop uptime guard (safe even without RTC clock sync).': 'راه‌اندازی مجدد دوره‌ای مودم با محافظ ضدحلقه (ایمن حتی بدون همگام‌سازی ساعت).',
+		'PassWall 2 GeoIP & Subscriptions': 'بروزرسانی GeoIP و اشتراک PassWall 2',
+		'Refreshes PassWall 2 GeoIP/GeoSite databases and proxy subscriptions automatically.': 'پایگاه‌های داده GeoIP/GeoSite و لینک‌های اشتراک PassWall 2 را خودکار بروزرسانی می‌کند.',
+		'Smart AdBlock-Fast Refresh': 'بروزرسانی هوشمند فیلترهای تبلیغ‌شکن',
+		'Updates ad & tracker blocklists (HaGeZi, PersianBlocker) and syncs PassWall 2 DNS.': 'فهرست‌های مسدودسازی تبلیغات (HaGeZi و PersianBlocker) را بروزرسانی و با DNS همگام می‌کند.',
+		'SIM Data Quota Sampling': 'نمونه‌برداری مصرف حجم سیم‌کارت',
+		'Records monthly cellular usage and top LAN device traffic samples.': 'مصرف ماهانه اینترنت سیم‌کارت و ترافیک دستگاه‌های پرمصرف شبکه را ثبت می‌کند.',
+		'5G/LTE RF Signal Logger': 'ثبت تاریخچه سیگنال 5G/LTE',
+		'Logs cellular RSRP/RSRQ/Band/PCI history for the RF Advisor chart.': 'تاریخچه RSRP/RSRQ، باند و PCI را برای نمودار مشاور آنتن ثبت می‌کند.',
+		'Telegram Bot & Instant Alerts': 'ربات تلگرام و هشدارهای آنی',
+		'Polls Telegram commands and forwards SIM OTP SMS & router health alerts.': 'دستورات تلگرام را بررسی کرده و پیامک‌های کد تایید و هشدارهای مودم را ارسال می‌کند.',
+		'Turns front-panel LEDs and LCD backlight off or on according to your night schedule.': 'چراغ‌های پنل جلو و نور نمایشگر LCD را طبق زمان‌بندی شبانه خاموش یا روشن می‌کند.',
+		'Sends scheduled Wake on LAN magic packets to LAN devices.': 'بسته‌های Wake on LAN را طبق زمان‌بندی برای دستگاه‌های شبکه ارسال می‌کند.',
+		'Custom Task': 'وظیفه سفارشی',
+		'LED Settings': 'تنظیمات LED',
+		'Save Changes': 'ذخیره تغییرات',
 		'Firmware update': 'بروزرسانی فریم‌ور',
 		'Animation used on the LuCI login page. The color follows the selected NiliaCore accent color.': 'انیمیشن استفاده‌شده در صفحه ورود پنل. رنگ آن از رنگ اصلی انتخابی NiliaCore پیروی می‌کند.',
 		'On the login page, show the router name instead of "NiliaCore" and an optional uploaded logo. SVG or small PNG (≤ 200 KB) recommended.': 'در صفحه ورود، نام مودم به‌جای «NiliaCore» به همراه لوگوی اختیاری نمایش داده می‌شود. فرمت SVG یا PNG کم‌حجم (حداکثر ۲۰۰ کیلوبایت) پیشنهاد می‌شود.',
@@ -718,6 +802,9 @@
 		'No messages found yet. Send /start to your bot in Telegram, then click Detect Chat ID again.': 'هنوز پیامی یافت نشد. دستور \u2066/start\u2069 را به ربات خود در تلگرام بفرستید و دوباره روی «تشخیص خودکار Chat ID» بزنید.',
 		'In': 'ورودی',
 		'Out': 'خروجی',
+		'Sort Order: Newest First': 'ترتیب نمایش: جدیدترین در بالا',
+		'Sort Order: Oldest First': 'ترتیب نمایش: قدیمی‌ترین در بالا',
+		'Toggle log sort order': 'تغییر ترتیب نمایش گزارش‌ها',
 		'Chat ID %s filled — click Save Settings to apply.': 'شناسه چت %s پر شد — برای اعمال، «ذخیره تنظیمات» را بزنید.',
 		'Detection failed: %s': 'تشخیص شناسه چت ناموفق بود: %s',
 		'Show your numeric Telegram Chat ID for initial setup': 'نمایش شناسه عددی چت تلگرام شما برای راه‌اندازی اولیه',
@@ -4955,15 +5042,25 @@
 	function syncTechCellDir(parent, text) {
 		if (currentLang !== 'fa' || !parent || !parent.closest) return;
 		var cell = parent.closest('td, .td');
-		if (!cell || cell.querySelector('button, input, select, textarea, .btn, .cbi-button')) return;
-		var full = (cell.textContent || '').trim();
-		if (!full || full.length > 180) return;
-		if (FA_LETTER_RE.test(full)) {
-			if (cell.hasAttribute('data-nilia-ltr')) cell.removeAttribute('data-nilia-ltr');
+		if (cell) {
+			if (cell.querySelector('button, input, select, textarea, .btn, .cbi-button')) return;
+			var full = (cell.textContent || '').trim();
+			if (!full || full.length > 180) return;
+			if (FA_LETTER_RE.test(full)) {
+				if (cell.hasAttribute('data-nilia-ltr')) cell.removeAttribute('data-nilia-ltr');
+				return;
+			}
+			if (LTR_TECH_CELL_RE.test(full)) {
+				cell.setAttribute('data-nilia-ltr', '1');
+			}
 			return;
 		}
-		if (LTR_TECH_CELL_RE.test(full)) {
-			cell.setAttribute('data-nilia-ltr', '1');
+		if (parent.closest('#modal_overlay, #view')) {
+			var t = (parent.textContent || '').trim();
+			if (t && t.length <= 160 && !FA_LETTER_RE.test(t) && /^\/[\w./:+-]+$/.test(t)) {
+				parent.setAttribute('dir', 'ltr');
+				parent.style.unicodeBidi = 'isolate';
+			}
 		}
 	}
 

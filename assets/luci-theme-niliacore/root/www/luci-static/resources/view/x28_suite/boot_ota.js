@@ -126,6 +126,7 @@ return view.extend({
 			E('div', {
 				class: 'nilia-ota-notes-body',
 				dir: isEnBody ? 'ltr' : null,
+				'data-nilia-no-i18n': isEnBody ? '1' : null,
 				style: isEnBody ? 'text-align:left' : null
 			}, bodyChildren)
 		]);

@@ -144,12 +144,42 @@ print(jsonc.stringify({
 ' 2>/dev/null
 }
 
+kick_guest_clients() {
+	local vif
+	# Deauthenticate all connected clients on br-guest VIFs (ra1, rai1, etc.)
+	for vif in /sys/class/net/br-guest/brif/*; do
+		[ -e "$vif" ] || continue
+		vif=$(basename "$vif")
+		command -v iwpriv >/dev/null 2>&1 && iwpriv "$vif" set DisConnectAllSta=1 >/dev/null 2>&1 || true
+		ip link set "$vif" down >/dev/null 2>&1 || true
+	done
+	# Fallback explicit mt_wifi guest VIF names in case bridge port was not yet listed
+	for vif in ra1 rai1; do
+		if [ -d "/sys/class/net/$vif" ]; then
+			command -v iwpriv >/dev/null 2>&1 && iwpriv "$vif" set DisConnectAllSta=1 >/dev/null 2>&1 || true
+		fi
+	done
+	# Flush guest ARP entries and purge stale guest DHCP leases so kicked devices drop immediately
+	ip neigh flush dev br-guest >/dev/null 2>&1 || true
+	if [ -f /tmp/dhcp.leases ]; then
+		grep -v " ${GUEST_SUBNET}\." /tmp/dhcp.leases > /tmp/dhcp.leases.tmp 2>/dev/null || true
+		mv -f /tmp/dhcp.leases.tmp /tmp/dhcp.leases 2>/dev/null || true
+	fi
+}
+
 cmd_apply() {
 	local en="${1:-0}" ssid="$2" pass="$3" band="${4:-2g}" lim="${5:-0}" use_pw2="${6:-1}"
+	local old_pass old_ssid cred_changed=0
 	case "$en" in 0|1) ;; *) en=0 ;; esac
 	case "$band" in 2g|5g|both) ;; *) band="2g" ;; esac
 	case "$use_pw2" in 0|1) ;; *) use_pw2=1 ;; esac
 	echo "$lim" | grep -Eq '^[0-9]+$' || lim=0
+
+	old_pass=$(uci -q get wireless.guest_2g.key 2>/dev/null || uci -q get wireless.guest_5g.key 2>/dev/null || echo "")
+	old_ssid=$(uci -q get wireless.guest_2g.ssid 2>/dev/null || uci -q get wireless.guest_5g.ssid 2>/dev/null || echo "")
+	if [ "$en" = "0" ] || [ "$pass" != "$old_pass" ] || [ "$ssid" != "$old_ssid" ]; then
+		cred_changed=1
+	fi
 
 	if [ "$en" = "1" ]; then
 		[ -n "$ssid" ] || { echo '{"ok":false,"error":"Guest SSID cannot be empty."}' >&2; exit 1; }
@@ -258,8 +288,13 @@ cmd_apply() {
 	fi
 	uci -q commit wireless
 
+	# If Guest Wi-Fi was disabled or its password/SSID changed, actively kick all connected guests
+	if [ "$cred_changed" = "1" ]; then
+		kick_guest_clients
+	fi
+
 	/etc/init.d/network reload >/dev/null 2>&1 || true
-	/etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
+	/etc/init.d/dnsmasq restart >/dev/null 2>&1 || /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
 	/etc/init.d/firewall reload >/dev/null 2>&1 || true
 	wifi reload >/dev/null 2>&1 || true
 	sleep 2

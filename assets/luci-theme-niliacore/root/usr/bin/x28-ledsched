@@ -1,0 +1,146 @@
+#!/bin/sh
+# X28 Scheduled LED Off (Night Mode) Controller
+# Controls ZLT X28 / X28 Pro front-panel LEDs (/sbin/x28-leds & /dev/tz_gpio_leds)
+# and optional LCD backlight (/sys/class/leds/lcd-backlight) via zero-RAM cron jobs.
+# Usage: x28-ledsched [--status | --off | --on | --check | --apply <0|1> <HH:MM> <HH:MM> [include_lcd]]
+
+CRON_FILE="/etc/crontabs/root"
+STATE_FLAG="/tmp/x28-leds-night"
+LCD_BRI_FILE="/sys/class/leds/lcd-backlight/brightness"
+LCD_SAVED="/tmp/x28-lcd-bri"
+
+load_cfg() {
+	ENABLED=$(uci -q get x28_ledsched.main.enabled 2>/dev/null || echo 0)
+	OFF_TIME=$(uci -q get x28_ledsched.main.off_time 2>/dev/null || echo "23:00")
+	ON_TIME=$(uci -q get x28_ledsched.main.on_time 2>/dev/null || echo "07:00")
+	INC_LCD=$(uci -q get x28_ledsched.main.include_backlight 2>/dev/null || echo 1)
+}
+
+valid_hhmm() {
+	echo "$1" | grep -Eq '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+}
+
+in_off_window() {
+	local off_t="$1" on_t="$2" cur_m off_m on_m
+	cur_m=$(date +%H:%M | awk -F: '{print $1*60 + $2}')
+	off_m=$(echo "$off_t" | awk -F: '{print $1*60 + $2}')
+	on_m=$(echo "$on_t" | awk -F: '{print $1*60 + $2}')
+	[ "$off_m" = "$on_m" ] && return 1
+	if [ "$off_m" -lt "$on_m" ]; then
+		[ "$cur_m" -ge "$off_m" ] && [ "$cur_m" -lt "$on_m" ]
+	else
+		[ "$cur_m" -ge "$off_m" ] || [ "$cur_m" -lt "$on_m" ]
+	fi
+}
+
+do_leds_off() {
+	load_cfg
+	[ -x /etc/init.d/x28-leds ] && /etc/init.d/x28-leds stop >/dev/null 2>&1 || true
+	[ -x /sbin/x28-leds ] && /sbin/x28-leds off >/dev/null 2>&1 || true
+	for d in /sys/class/leds/led*; do
+		[ -w "$d/brightness" ] && echo 0 > "$d/brightness" 2>/dev/null || true
+	done
+	if [ "$INC_LCD" = "1" ] && [ -w "$LCD_BRI_FILE" ]; then
+		local cur_bri
+		cur_bri=$(cat "$LCD_BRI_FILE" 2>/dev/null || echo 102)
+		[ "${cur_bri:-0}" -gt 0 ] 2>/dev/null && echo "$cur_bri" > "$LCD_SAVED"
+		echo 0 > "$LCD_BRI_FILE" 2>/dev/null || true
+	fi
+	touch "$STATE_FLAG"
+}
+
+do_leds_on() {
+	rm -f "$STATE_FLAG"
+	if [ -w "$LCD_BRI_FILE" ]; then
+		local saved_bri
+		saved_bri=$(cat "$LCD_SAVED" 2>/dev/null || echo 102)
+		[ "${saved_bri:-0}" -gt 0 ] 2>/dev/null || saved_bri=102
+		echo "$saved_bri" > "$LCD_BRI_FILE" 2>/dev/null || true
+	fi
+	[ -x /etc/init.d/x28-leds ] && /etc/init.d/x28-leds start >/dev/null 2>&1 || true
+	[ -x /sbin/x28-leds ] && /sbin/x28-leds once >/dev/null 2>&1 || true
+}
+
+sync_cron() {
+	local en="$1" off_t="$2" on_t="$3"
+	mkdir -p /etc/crontabs
+	touch "$CRON_FILE"
+	grep -v "x28-ledsched" "$CRON_FILE" > "${CRON_FILE}.tmp" 2>/dev/null || true
+	if [ "$en" = "1" ]; then
+		local off_h off_m on_h on_m
+		off_h=$(echo "$off_t" | cut -d: -f1 | sed 's/^0\([0-9]\)/\1/')
+		off_m=$(echo "$off_t" | cut -d: -f2 | sed 's/^0\([0-9]\)/\1/')
+		on_h=$(echo "$on_t" | cut -d: -f1 | sed 's/^0\([0-9]\)/\1/')
+		on_m=$(echo "$on_t" | cut -d: -f2 | sed 's/^0\([0-9]\)/\1/')
+		cat >> "${CRON_FILE}.tmp" <<EOF
+# LED Night Schedule (x28-ledsched): turn LEDs off at ${off_t} and restore at ${on_t}
+${off_m} ${off_h} * * * /usr/bin/x28-ledsched --off >/dev/null 2>&1
+${on_m} ${on_h} * * * /usr/bin/x28-ledsched --on >/dev/null 2>&1
+EOF
+	fi
+	mv -f "${CRON_FILE}.tmp" "$CRON_FILE"
+	/etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1 || true
+}
+
+cmd_status() {
+	load_cfg
+	local off_now=0
+	[ -f "$STATE_FLAG" ] && off_now=1
+	LED_EN="$ENABLED" LED_OFF_T="$OFF_TIME" LED_ON_T="$ON_TIME" \
+	LED_LCD="$INC_LCD" LED_NOW="$off_now" lua -e '
+local jsonc = require("luci.jsonc")
+print(jsonc.stringify({
+	enabled = os.getenv("LED_EN") == "1",
+	off_time = os.getenv("LED_OFF_T") or "23:00",
+	on_time = os.getenv("LED_ON_T") or "07:00",
+	include_backlight = os.getenv("LED_LCD") == "1",
+	leds_off = os.getenv("LED_NOW") == "1"
+}))
+'
+}
+
+cmd_apply() {
+	local en="${1:-0}" off_t="${2:-23:00}" on_t="${3:-07:00}" inc_lcd="${4:-1}"
+	case "$en" in 0|1) ;; *) en=0 ;; esac
+	case "$inc_lcd" in 0|1) ;; *) inc_lcd=1 ;; esac
+	if ! valid_hhmm "$off_t" || ! valid_hhmm "$on_t"; then
+		echo '{"ok":false,"error":"Invalid time format (use HH:MM, 24-hour)."}' >&2
+		exit 1
+	fi
+	if [ "$en" = "1" ] && [ "$off_t" = "$on_t" ]; then
+		echo '{"ok":false,"error":"Turn Off time and Turn On time cannot be identical."}' >&2
+		exit 1
+	fi
+	uci -q set x28_ledsched.main=settings
+	uci -q set "x28_ledsched.main.enabled=$en"
+	uci -q set "x28_ledsched.main.off_time=$off_t"
+	uci -q set "x28_ledsched.main.on_time=$on_t"
+	uci -q set "x28_ledsched.main.include_backlight=$inc_lcd"
+	uci -q commit x28_ledsched
+
+	sync_cron "$en" "$off_t" "$on_t"
+	if [ "$en" = "1" ]; then
+		if in_off_window "$off_t" "$on_t"; then
+			do_leds_off
+		else
+			do_leds_on
+		fi
+	elif [ -f "$STATE_FLAG" ]; then
+		do_leds_on
+	fi
+	cmd_status
+}
+
+case "${1:-status}" in
+	--status|status) cmd_status ;;
+	--off) do_leds_off; cmd_status ;;
+	--on) do_leds_on; cmd_status ;;
+	--check)
+		load_cfg
+		if [ "$ENABLED" = "1" ]; then
+			if in_off_window "$OFF_TIME" "$ON_TIME"; then do_leds_off; else do_leds_on; fi
+		fi
+		;;
+	--apply) shift; cmd_apply "$@" ;;
+	*) echo "Usage: $0 [--status | --off | --on | --check | --apply <0|1> <HH:MM> <HH:MM> [0|1]]" >&2; exit 1 ;;
+esac

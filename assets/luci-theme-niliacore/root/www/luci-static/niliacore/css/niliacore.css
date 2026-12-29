@@ -1656,6 +1656,7 @@ body[data-page="admin-status-processes"] #view > .table .cbi-section-actions > d
     color: var(--nilia-accent);
     background: var(--nilia-accent-soft);
     border-color: var(--nilia-border-accent-soft);
+    box-shadow: none !important;
 }
 
 /* Services -> Messages (x28-telephony) Responsive Input Grid & Composer */
@@ -6303,6 +6304,26 @@ html[dir="rtl"] .cbi-progressbar[title]::after {
 html[dir="rtl"] .nilia-ota-notes-ul {
     padding-right: 20px;
     padding-left: 0;
+}
+html[dir="rtl"] .nilia-ota-notes-body[dir="ltr"] .nilia-ota-notes-ul {
+    padding-left: 20px !important;
+    padding-right: 0 !important;
+}
+html[dir="rtl"] .proton-scale-controls,
+html[dir="rtl"] .proton-range-row {
+    direction: ltr !important;
+}
+#modal_overlay > .modal .right,
+#modal_overlay > .modal .cbi-page-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: flex-end;
+    align-items: center;
+}
+#modal_overlay > .modal .right > .btn,
+#modal_overlay > .modal .right > .cbi-button {
+    margin: 0 !important;
 }
 
 /* Login card header, input icons & password reveal toggle in RTL */

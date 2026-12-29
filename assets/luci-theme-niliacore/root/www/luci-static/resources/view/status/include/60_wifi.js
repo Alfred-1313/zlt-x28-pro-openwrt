@@ -4,6 +4,8 @@
 'require network';
 'require uci';
 'require fs';
+'require ui';
+'require x28-qr';
 'require rpc';
 
 function format_radio_label(radioDev) {
@@ -216,16 +218,85 @@ return baseclass.extend({
 			table.appendChild(this.renderbox(radios[i], networks.filter(function(net) { return net.getWifiDeviceName() == radios[i].getName(); }), guestInfo));
 		if (!table.lastElementChild) return null;
 
-		var guestBar = E('div', { class: 'nilia-pw2b-topbar', style: 'margin-top:10px;' }, [
-			E('span', { class: 'nilia-pw2b-stat-sub' },
-				(guestInfo && guestInfo.enabled)
-					? _('Guest Wi-Fi active (%s · %d devices)').format('\u2066' + (guestInfo.ssid || 'Guest') + '\u2069', (guestInfo.clients || []).length)
-					: _('Guest Wi-Fi is currently disabled.')),
-			E('a', {
-				class: 'btn cbi-button cbi-button-neutral nilia-rf-act-btn',
-				href: L.url('admin', 'network', 'guestwifi')
-			}, _('Guest Wi-Fi Settings'))
-		]);
+		var guestBar;
+		if (guestInfo && guestInfo.enabled) {
+			var gSsid = guestInfo.ssid || 'Guest';
+			var gPass = guestInfo.password || '';
+			var gCount = (guestInfo.clients || []).length;
+			var qrMini = gPass ? x28_qr.wifiSvg(gSsid, gPass, 'nilia-qr-svg') : null;
+			if (qrMini) {
+				qrMini.style.width = '72px';
+				qrMini.style.height = '72px';
+				qrMini.style.borderRadius = '8px';
+				qrMini.style.border = '1px solid var(--nilia-border-subtle)';
+				qrMini.style.background = '#ffffff';
+				qrMini.style.padding = '3px';
+				qrMini.style.flexShrink = '0';
+				qrMini.style.cursor = 'pointer';
+				qrMini.setAttribute('title', _('Click to enlarge Guest Wi-Fi QR'));
+				qrMini.addEventListener('click', function() {
+					var bigQr = x28_qr.wifiSvg(gSsid, gPass, 'nilia-qr-svg');
+					if (bigQr) { bigQr.style.width = '220px'; bigQr.style.height = '220px'; }
+					ui.showModal(_('Guest Wi-Fi QR Code'), [
+						E('div', { style: 'display:flex;flex-direction:column;align-items:center;gap:10px;padding:8px 0;' }, [
+							E('div', { style: 'background:#fff;padding:10px;border-radius:12px;border:1px solid var(--nilia-border-subtle);' }, bigQr || ''),
+							E('strong', { dir: 'ltr', style: 'unicode-bidi:isolate;font-size:15px;' }, gSsid),
+							E('code', { class: 'nilia-qr-pass', dir: 'ltr', style: 'unicode-bidi:isolate;' }, gPass),
+							E('div', { class: 'nilia-pw2b-stat-sub' }, _('Scan with your phone camera to join Guest Wi-Fi.'))
+						]),
+						E('div', { class: 'right' }, [
+							E('button', { type: 'button', class: 'btn cbi-button cbi-button-neutral', click: ui.hideModal }, _('Close'))
+						])
+					]);
+				});
+			}
+			guestBar = E('div', {
+				class: 'nilia-pw2b-topbar',
+				style: 'margin-top:12px;padding:12px 14px;border:1px solid var(--nilia-border-subtle);border-radius:12px;background:var(--nilia-surface-card);gap:14px;'
+			}, [
+				E('div', { style: 'display:flex;align-items:center;gap:12px;flex-wrap:wrap;' }, [
+					qrMini || '',
+					E('div', { style: 'display:flex;flex-direction:column;gap:4px;' }, [
+						E('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;' }, [
+							E('strong', { dir: 'ltr', style: 'unicode-bidi:isolate;' }, gSsid),
+							E('span', { class: 'nilia-pw2b-badge nilia-pw2b-accent' }, _('Guest')),
+							E('span', { class: 'nilia-pw2b-stat-sub' }, _('%d devices').format(gCount))
+						]),
+						gPass ? E('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;' }, [
+							E('span', { class: 'nilia-pw2b-stat-sub' }, _('Password:')),
+							E('code', { class: 'nilia-qr-pass', dir: 'ltr', style: 'unicode-bidi:isolate;padding:2px 8px;' }, gPass)
+						]) : ''
+					])
+				]),
+				E('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;' }, [
+					gPass ? E('button', {
+						type: 'button',
+						class: 'btn cbi-button cbi-button-neutral nilia-rf-act-btn',
+						click: function() {
+							var copyOk = function() {
+								var n = ui.addNotification(null, E('p', _('Guest Wi-Fi password copied.')), 'info');
+								if (n) window.setTimeout(function() { if (n.parentNode) n.parentNode.removeChild(n); }, 3500);
+							};
+							if (navigator.clipboard && navigator.clipboard.writeText) {
+								navigator.clipboard.writeText(gPass).then(copyOk).catch(function() {});
+							}
+						}
+					}, _('Copy Password')) : '',
+					E('a', {
+						class: 'btn cbi-button cbi-button-neutral nilia-rf-act-btn',
+						href: L.url('admin', 'network', 'guestwifi')
+					}, _('Guest Wi-Fi Settings'))
+				])
+			]);
+		} else {
+			guestBar = E('div', { class: 'nilia-pw2b-topbar', style: 'margin-top:10px;' }, [
+				E('span', { class: 'nilia-pw2b-stat-sub' }, _('Guest Wi-Fi is currently disabled.')),
+				E('a', {
+					class: 'btn cbi-button cbi-button-neutral nilia-rf-act-btn',
+					href: L.url('admin', 'network', 'guestwifi')
+				}, _('Guest Wi-Fi Settings'))
+			]);
+		}
 
 		var assoclist = E('table', { 'class': 'table assoclist' }, [
 			E('tr', { 'class': 'tr table-titles' }, [

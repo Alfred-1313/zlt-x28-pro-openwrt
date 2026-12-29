@@ -11,7 +11,12 @@
 				"/usr/bin/x28-bootguard": [ "exec" ],
 				"/usr/bin/x28-ota": [ "exec" ],
 				"/usr/bin/x28-wol-sched": [ "exec" ],
-				"/usr/bin/x28-safemode": [ "exec" ]
+				"/usr/bin/x28-safemode": [ "exec" ],
+				"/usr/bin/x28-ledsched": [ "exec" ],
+				"/usr/bin/x28-backup-rotate": [ "exec" ],
+				"/usr/bin/x28-maint": [ "exec" ],
+				"/usr/bin/x28-adblock-update": [ "exec" ],
+				"/usr/bin/x28-pw2-daily-update": [ "exec" ]
 			},
 			"ubus": {
 				"file": [ "exec" ]
