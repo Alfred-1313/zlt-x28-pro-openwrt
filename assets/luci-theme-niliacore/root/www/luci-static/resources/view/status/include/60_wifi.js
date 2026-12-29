@@ -236,18 +236,18 @@ return baseclass.extend({
 				qrMini.setAttribute('title', _('Click to enlarge Guest Wi-Fi QR'));
 				qrMini.addEventListener('click', function() {
 					var bigQr = x28_qr.wifiSvg(gSsid, gPass, 'nilia-qr-svg');
-					if (bigQr) { bigQr.style.width = '220px'; bigQr.style.height = '220px'; }
+					if (bigQr) { bigQr.style.width = '210px'; bigQr.style.height = '210px'; bigQr.style.borderRadius = '8px'; }
 					ui.showModal(_('Guest Wi-Fi QR Code'), [
-						E('div', { style: 'display:flex;flex-direction:column;align-items:center;gap:10px;padding:8px 0;' }, [
-							E('div', { style: 'background:#fff;padding:10px;border-radius:12px;border:1px solid var(--nilia-border-subtle);' }, bigQr || ''),
+						E('div', { style: 'display:flex;flex-direction:column;align-items:center;gap:8px;padding:4px 0;' }, [
+							bigQr || '',
 							E('strong', { dir: 'ltr', style: 'unicode-bidi:isolate;font-size:15px;' }, gSsid),
 							E('code', { class: 'nilia-qr-pass', dir: 'ltr', style: 'unicode-bidi:isolate;' }, gPass),
-							E('div', { class: 'nilia-pw2b-stat-sub' }, _('Scan with your phone camera to join Guest Wi-Fi.'))
+							E('div', { class: 'nilia-pw2b-stat-sub', style: 'text-align:center;' }, _('Scan with your phone camera to join Guest Wi-Fi.'))
 						]),
 						E('div', { class: 'right' }, [
 							E('button', { type: 'button', class: 'btn cbi-button cbi-button-neutral', click: ui.hideModal }, _('Close'))
 						])
-					]);
+					], 'nilia-qr-modal');
 				});
 			}
 			guestBar = E('div', {

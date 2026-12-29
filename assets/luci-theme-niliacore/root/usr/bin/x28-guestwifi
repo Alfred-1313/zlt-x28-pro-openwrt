@@ -64,17 +64,33 @@ local key = uci:get("wireless", "guest_2g", "key") or uci:get("wireless", "guest
 local lim = tonumber(uci:get("network", "guest", "x28_guest_limit_mbps") or "0") or 0
 local use_pw2 = (uci:get("network", "guest", "x28_guest_passwall") or "1") ~= "0"
 
--- Gather live bridge MACs + ARP states on br-guest
+-- Gather live bridge MACs + ARP states on br-guest (strictly live-connected clients only)
 local br_macs = {}
 local bp = io.popen("brctl showmacs br-guest 2>/dev/null", "r")
 if bp then
 	for line in bp:lines() do
-		local port, mac, is_local = line:match("^%s*(%d+)%s+([0-9a-fA-F:]+)%s+(%a+)")
-		if mac and is_local == "no" then
+		local port, mac, is_local, age = line:match("^%s*(%d+)%s+([0-9a-fA-F:]+)%s+(%a+)%s+([%d%.]+)")
+		if mac and is_local == "no" and (tonumber(age) or 999) < 90 then
 			br_macs[mac:upper()] = true
 		end
 	end
 	bp:close()
+end
+
+-- Also check iwinfo assoclist on br-guest wireless ports (non-blocking, safe)
+local ap_if = io.popen("ls /sys/class/net/br-guest/brif/ 2>/dev/null", "r")
+if ap_if then
+	for vif in ap_if:lines() do
+		local ip2 = io.popen("iwinfo " .. vif .. " assoclist 2>/dev/null", "r")
+		if ip2 then
+			for l2 in ip2:lines() do
+				local m2 = l2:match("^([0-9a-fA-F:]+)%s+")
+				if m2 and #m2 == 17 then br_macs[m2:upper()] = true end
+			end
+			ip2:close()
+		end
+	end
+	ap_if:close()
 end
 
 local arp_state = {}
@@ -89,45 +105,43 @@ if ap then
 	ap:close()
 end
 
-local by_mac = {}
-local clients = {}
+-- Use /tmp/dhcp.leases strictly to resolve hostname & IP for currently connected MACs
+local leases = {}
 local lf = io.open("/tmp/dhcp.leases", "r")
 if lf then
 	for line in lf:lines() do
 		local _, mac, ip, name = line:match("^(%S+)%s+(%S+)%s+(%S+)%s+(%S+)")
 		if ip and ip:sub(1, 11) == "192.168.79." and mac then
-			local um = mac:upper()
-			local st = (arp_state[um] and arp_state[um].state) or ""
-			local active = br_macs[um] or (st == "REACHABLE" or st == "DELAY" or st == "PROBE")
-			local entry = {
-				mac = um,
-				ip = ip,
-				host = (name and name ~= "*") and name or ip,
-				active = active and true or false
-			}
-			by_mac[um] = entry
-			clients[#clients + 1] = entry
+			leases[mac:upper()] = { ip = ip, host = (name and name ~= "*") and name or ip }
 		end
 	end
 	lf:close()
 end
 
--- Include any live br-guest MAC not yet in dhcp.leases (e.g. static IP or freshly joined)
-for um, _ in pairs(br_macs) do
-	if not by_mac[um] then
-		local a = arp_state[um]
-		local ip = (a and a.ip) or "—"
-		clients[#clients + 1] = {
-			mac = um,
-			ip = ip,
-			host = (ip ~= "—") and ip or um,
-			active = true
-		}
+-- Merge strictly active clients (present in br-guest FDB/assoclist or REACHABLE/DELAY/PROBE ARP)
+local active_macs = {}
+for um, _ in pairs(br_macs) do active_macs[um] = true end
+for um, a in pairs(arp_state) do
+	if a.state == "REACHABLE" or a.state == "DELAY" or a.state == "PROBE" then
+		active_macs[um] = true
 	end
 end
 
+local clients = {}
+for um, _ in pairs(active_macs) do
+	local ls = leases[um]
+	local a = arp_state[um]
+	local ip = (ls and ls.ip) or (a and a.ip) or "—"
+	local host = (ls and ls.host) or ((ip ~= "—") and ip or um)
+	clients[#clients + 1] = {
+		mac = um,
+		ip = ip,
+		host = host,
+		active = true
+	}
+end
+
 table.sort(clients, function(a, b)
-	if a.active ~= b.active then return a.active end
 	return (a.ip or "") < (b.ip or "")
 end)
 
@@ -159,8 +173,9 @@ kick_guest_clients() {
 			command -v iwpriv >/dev/null 2>&1 && iwpriv "$vif" set DisConnectAllSta=1 >/dev/null 2>&1 || true
 		fi
 	done
-	# Flush guest ARP entries and purge stale guest DHCP leases so kicked devices drop immediately
+	# Flush guest ARP entries and stop dnsmasq BEFORE purging guest leases (so dnsmasq doesn't flush stale RAM leases back)
 	ip neigh flush dev br-guest >/dev/null 2>&1 || true
+	/etc/init.d/dnsmasq stop >/dev/null 2>&1 || true
 	if [ -f /tmp/dhcp.leases ]; then
 		grep -v " ${GUEST_SUBNET}\." /tmp/dhcp.leases > /tmp/dhcp.leases.tmp 2>/dev/null || true
 		mv -f /tmp/dhcp.leases.tmp /tmp/dhcp.leases 2>/dev/null || true
@@ -294,10 +309,11 @@ cmd_apply() {
 	fi
 
 	/etc/init.d/network reload >/dev/null 2>&1 || true
-	/etc/init.d/dnsmasq restart >/dev/null 2>&1 || /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
+	/etc/init.d/dnsmasq start >/dev/null 2>&1 || /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
 	/etc/init.d/firewall reload >/dev/null 2>&1 || true
 	wifi reload >/dev/null 2>&1 || true
 	sleep 2
+	command -v brctl >/dev/null 2>&1 && brctl setageing br-guest 30 2>/dev/null || true
 	[ "$en" = "1" ] && apply_tc_limit "$lim" || apply_tc_limit 0
 	[ "$en" = "1" ] && apply_pw2_policy "$use_pw2" || apply_pw2_policy 1
 
@@ -310,6 +326,9 @@ cmd_reapply_tc() {
 	lim=$(uci -q get network.guest.x28_guest_limit_mbps 2>/dev/null || echo 0)
 	use_pw2=$(uci -q get network.guest.x28_guest_passwall 2>/dev/null || echo 1)
 	echo "$lim" | grep -Eq '^[0-9]+$' || lim=0
+	if [ "$auto" = "1" ]; then
+		command -v brctl >/dev/null 2>&1 && brctl setageing br-guest 30 2>/dev/null || true
+	fi
 	if [ "$auto" = "1" ] && [ "$lim" -gt 0 ]; then
 		apply_tc_limit "$lim"
 	else
