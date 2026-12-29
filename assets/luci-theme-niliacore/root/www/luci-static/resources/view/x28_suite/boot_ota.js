@@ -116,7 +116,8 @@ return view.extend({
 			}, _('View on GitHub'))
 			: E('span', {});
 
-		var isEnBody = !/[\u0600-\u06FF]/.test(text);
+		var faCount = (text.match(/[\u0600-\u06FF]/g) || []).length;
+		var isEnBody = faCount < 25;
 		dom.content(this._notesWrap, [
 			E('div', { class: 'nilia-ota-notes-head' }, [
 				E('span', { class: 'nilia-ota-notes-title' },
