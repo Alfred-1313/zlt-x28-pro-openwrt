@@ -51,6 +51,7 @@ EXEC_PATHS = {
     "lib/netifd/proto/x28_mipc.sh",
     "sbin/x28-plmn-scan",
     "sbin/x28-modem-status",
+    "sbin/x28-autotune",
 }
 
 

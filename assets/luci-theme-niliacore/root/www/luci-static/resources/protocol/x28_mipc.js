@@ -106,69 +106,247 @@ return network.registerProtocol('x28_mipc', {
   };
   modemStatus.cache = null;
   option = section.taboption('carrier', form.DummyValue, 'x28status', _('Modem status'));
-  option.rawhtml = true;
-  option.load = function() {
-   return modemStatus().then(L.bind(function(st) {
-    var esc = function(v) { return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;'); };
-    var rat = { lte: '4G', lte_ca: '4G with carrier aggregation', endc: '4G + 5G (EN-DC)', nr: '5G', other: 'other' };
-    var text = st.info.map(function(f) { return f[0] == 'rat' ? 'network: %s'.format(rat[f[1]] || f[1]) : '%s: %s'.format(f[0], f[1] || '-'); });
-    if (st.nrsig) text.push('5G signal: RSRP %s dBm, RSRQ %s dB'.format(st.nrsig[1], st.nrsig[2]));
-    st.cells.forEach(function(c) {
-     text.push('%s: %s %s, band %s, %s'.format(c.serving ? 'serving cell' : (c.nr ? '5G cell' : 'cell'), c.nr ? 'NR-ARFCN:PCI' : 'EARFCN:PCI', c.id, c.band,
-      c.rsrp == '?' ? 'no measurement' : 'RSRP %s dBm, RSRQ %s dB'.format(c.rsrp, c.rsrq)));
-    });
-    this.status = '<pre>' + esc(text.join('\n') || _('Modem status unavailable')) + '</pre>';
-   }, this));
+  option.renderWidget = function() {
+   var wrap = E('div', { 'class': 'nilia-modem-card' }, [
+    E('div', { 'class': 'nilia-modem-loading' }, _('Reading live modem telemetry...'))
+   ]);
+   modemStatus().then(function(st) {
+    while (wrap.firstChild) wrap.removeChild(wrap.firstChild);
+    var ratMap = { lte: '4G LTE', lte_ca: '4G+ (CA)', endc: '4G + 5G (EN-DC)', nr: '5G NR', other: _('Other') };
+    var infoMap = {};
+    st.info.forEach(function(f) { infoMap[f[0]] = f[1] || '-'; });
+    if (!st.info.length && !st.cells.length) {
+     wrap.appendChild(E('div', { 'class': 'nilia-modem-loading' }, _('Modem status unavailable')));
+     return;
+    }
+    var regMap = { home: _('Home'), roaming: _('Roaming'), searching: _('Searching'), denied: _('Denied') };
+    var lockVal = infoMap.lock || 'off';
+    var items = [
+     [_('Operator'), infoMap.operator || '-'],
+     [_('Network'), ratMap[infoMap.rat] || infoMap.rat || '-'],
+     [_('Registration'), regMap[infoMap.registration] || infoMap.registration || '-'],
+     [_('APN'), infoMap.apn || '-'],
+     [_('Selection'), infoMap.selection === 'manual' ? _('Manual') : _('Automatic')],
+     [_('Cell lock'), lockVal === 'off' ? _('Off') : lockVal]
+    ];
+    if (st.nrsig) {
+     items.push([_('5G Signal'), 'RSRP %s dBm · RSRQ %s dB'.format(st.nrsig[1], st.nrsig[2])]);
+    }
+    var grid = E('div', { 'class': 'nilia-modem-grid' }, items.map(function(it) {
+     return E('div', { 'class': 'nilia-modem-kv' }, [
+      E('span', { 'class': 'nilia-modem-k' }, it[0]),
+      E('span', { 'class': 'nilia-modem-v' }, String(it[1]))
+     ]);
+    }));
+    wrap.appendChild(grid);
+
+    if (st.cells.length) {
+     var rsrpClass = function(v) {
+      var n = parseFloat(v);
+      if (isNaN(n)) return 'nilia-rf-pill';
+      if (n >= -90) return 'nilia-rf-pill is-good';
+      if (n >= -105) return 'nilia-rf-pill is-warn';
+      return 'nilia-rf-pill is-bad';
+     };
+     var cellRows = st.cells.map(function(c) {
+      var roleLabel = c.serving ? _('Serving') : (c.nr ? _('5G NR') : _('Neighbor'));
+      var roleCls = c.serving ? 'nilia-cell-role is-serving' : (c.nr ? 'nilia-cell-role is-nr' : 'nilia-cell-role');
+      return E('tr', { 'class': 'tr' }, [
+       E('td', { 'class': 'td' }, E('span', { 'class': roleCls }, roleLabel)),
+       E('td', { 'class': 'td nilia-cl-mono', 'dir': 'ltr' }, c.id || '-'),
+       E('td', { 'class': 'td nilia-cl-mono', 'dir': 'ltr' }, c.nr ? ('n' + c.band) : ('B' + c.band)),
+       E('td', { 'class': 'td', 'dir': 'ltr' }, c.rsrp == '?' ? '-' : E('span', { 'class': rsrpClass(c.rsrp) }, c.rsrp + ' dBm')),
+       E('td', { 'class': 'td nilia-cl-mono', 'dir': 'ltr' }, c.rsrq == '?' ? '-' : (c.rsrq + ' dB'))
+      ]);
+     });
+     wrap.appendChild(E('div', { 'class': 'nilia-modem-cells-wrap' }, [
+      E('table', { 'class': 'table nilia-cl-table nilia-modem-cells' }, [
+       E('thead', {}, E('tr', { 'class': 'tr table-titles' }, [
+        E('th', { 'class': 'th' }, _('Role')),
+        E('th', { 'class': 'th' }, _('EARFCN:PCI')),
+        E('th', { 'class': 'th' }, _('Band')),
+        E('th', { 'class': 'th' }, 'RSRP'),
+        E('th', { 'class': 'th' }, 'RSRQ')
+       ])),
+       E('tbody', {}, cellRows)
+      ])
+     ]));
+    }
+   });
+   return wrap;
   };
-  option.cfgvalue = function() { return this.status; };
-  // Auto-tune (x28-autotune): resets the settings below, tries automatic, 4G only and each seen 4G band, keeps the most bandwidth.
-  // Results and state are read as files: read-only users may see them, only writers may run x28-autotune (ACL).
+  // Auto-tune (x28-autotune): preserves roaming setting, tests automatic, 4G only and seen 4G bands directly over cellular,
+  // shows a ranked results table and lets the user apply & lock the best or any tested candidate (or restore previous settings).
   var tuneRead = function(file) {
    return fs.read(file).catch(function() { return ''; }).then(function(text) { return { stdout: text || '' }; });
   };
-  // fs.exec resolves on a non-zero exit too; x28-autotune says why on stderr (e.g. uncommitted network changes).
-  var tuneExec = function(arg) {
-   return fs.exec('/sbin/x28-autotune', [arg]).then(function(res) {
+  var tuneExec = function() {
+   var args = Array.prototype.slice.call(arguments);
+   return fs.exec('/sbin/x28-autotune', args).then(function(res) {
     if (res.code) throw new Error((res.stderr || '').trim() || 'exit code %d'.format(res.code));
     return res;
    });
   };
-  var tuneRows = function(res, full) {
-   return (res.stdout || '').split('\n').filter(function(l) { return l; }).map(function(l) {
+  var tuneLast = function() {
+   return fs.exec('/sbin/x28-autotune', ['--last']).then(function(res) {
+    if (res && res.stdout && res.stdout.trim()) return res;
+    return tuneRead('/tmp/x28-autotune');
+   }).catch(function() { return tuneRead('/tmp/x28-autotune'); });
+  };
+  var parseTune = function(res) {
+   var out = { rows: [], best: '', fastest: '' };
+   ((res && res.stdout) || '').split('\n').filter(function(l) { return l.trim(); }).forEach(function(l) {
     var f = l.split('\t');
-    if (f[0] == 'best') return _('Kept: %s').format(f[1] || _('automatic (no configuration reached the speed-test servers)'));
-    // The last field is "<sample>/<sample>", or why there are none: refused (the network refused the SIM), no connection.
-    if (f[5] && f[5].indexOf('/') < 0) return '%s: %s'.format(f[0], f[5] == 'refused' ? _('refused this SIM') : _('no connection'));
-    return full ? '%s: %s Mbit/s (samples %s), %s, RSRP %s, CA %s'.format(f[0], f[1], f[5] || '-', f[2], f[3], f[4] || '-') : '%s: %s Mbit/s, CA %s'.format(f[0], f[1], f[4] || '-');
-   }).join('\n');
+    if (f[0] === 'best') { out.best = f[1] || ''; return; }
+    if (f[0] === 'fastest') { out.fastest = f[1] || ''; return; }
+    var speedNum = parseFloat(f[1]);
+    var err = (f[5] && f[5].indexOf('/') < 0) ? f[5] : '';
+    out.rows.push({
+     label: f[0] || '',
+     speed: isNaN(speedNum) ? 0 : speedNum,
+     speedStr: f[1] || '0.0',
+     rat: f[2] || '-',
+     rsrp: f[3] || '-',
+     ca: f[4] || '-',
+     samples: f[5] || '-',
+     error: err
+    });
+   });
+   if (!out.fastest && out.rows.length) {
+    var top = null;
+    out.rows.forEach(function(r) { if (r.speed > 0 && (!top || r.speed > top.speed)) top = r; });
+    if (top) out.fastest = top.label;
+   }
+   return out;
+  };
+  var buildTuneTable = function(parsed, onLock, running) {
+   if (!parsed.rows.length) {
+    return E('div', { 'class': 'nilia-tune-empty' },
+     running ? _('Testing direct cellular speed on each configuration...') : _('No auto-tune results recorded yet.'));
+   }
+   var tbody = E('tbody', {}, parsed.rows.map(function(r) {
+    var badges = [];
+    if (parsed.best && r.label === parsed.best) {
+     badges.push(E('span', { 'class': 'nilia-tune-badge is-active' }, _('Applied')));
+    }
+    if (parsed.fastest && r.label === parsed.fastest && r.label !== parsed.best) {
+     badges.push(E('span', { 'class': 'nilia-tune-badge is-fast' }, _('Fastest')));
+    }
+    var speedCell = r.error
+     ? E('span', { 'class': 'nilia-tune-err' }, r.error === 'refused' ? _('refused this SIM') : _('no connection'))
+     : E('span', { 'class': 'nilia-cl-mono', 'dir': 'ltr' }, r.speedStr + ' Mbit/s');
+    var actCell = E('td', { 'class': 'td nilia-cl-actions-col' });
+    if (!running && typeof onLock === 'function' && (!r.error || r.label === 'automatic')) {
+     var isCur = parsed.best && r.label === parsed.best;
+     var btn = E('button', {
+      type: 'button',
+      class: isCur ? 'btn cbi-button cbi-button-neutral nilia-tune-lock' : 'btn cbi-button cbi-button-apply nilia-tune-lock',
+      disabled: isCur ? 'disabled' : null,
+      click: function() { onLock(r.label, btn); }
+     }, isCur ? _('Locked') : _('Apply & Lock'));
+     actCell.appendChild(btn);
+    } else {
+     actCell.textContent = '-';
+    }
+    return E('tr', { 'class': 'tr' }, [
+     E('td', { 'class': 'td' }, [
+      E('span', { 'class': 'nilia-tune-label', 'dir': 'ltr' }, r.label),
+      badges.length ? E('span', { 'class': 'nilia-tune-badges' }, badges) : ''
+     ]),
+     E('td', { 'class': 'td' }, speedCell),
+     E('td', { 'class': 'td nilia-cl-mono', 'dir': 'ltr' }, r.rsrp !== '-' ? (r.rsrp + ' dBm') : '-'),
+     E('td', { 'class': 'td nilia-cl-mono', 'dir': 'ltr' }, r.ca || '-'),
+     actCell
+    ]);
+   }));
+   return E('table', { 'class': 'table nilia-cl-table nilia-tune-table' }, [
+    E('thead', {}, E('tr', { 'class': 'tr table-titles' }, [
+     E('th', { 'class': 'th' }, _('Configuration')),
+     E('th', { 'class': 'th' }, _('Speed')),
+     E('th', { 'class': 'th' }, 'RSRP'),
+     E('th', { 'class': 'th' }, 'CA'),
+     E('th', { 'class': 'th nilia-cl-actions-col' }, _('Action'))
+    ])),
+    tbody
+   ]);
+  };
+  var applyCandidateWithFeedback = function(label, btn) {
+   if (btn) { btn.disabled = true; btn.textContent = _('Applying...'); }
+   return tuneExec('--apply', label).then(function() {
+    ui.addNotification(null, E('p', _('Locked carrier settings to "%s". Reloading...').format(label)), 'info');
+    window.setTimeout(function() { window.location.reload(); }, 900);
+   }).catch(function(e) {
+    if (btn) { btn.disabled = false; btn.textContent = _('Apply & Lock'); }
+    ui.addNotification(null, E('p', _('Could not apply candidate: %s').format(e.message || e)), 'danger');
+   });
   };
   option = section.taboption('carrier', form.Button, 'autotune', _('Auto-tune'),
-   _('Resets the settings below (roaming on, automatic operator, mode and bands, no cell lock), then searches for networks and tries each one this SIM may use (a virtual or roaming SIM may be allowed on several), and on the best of them 4G only and locks to pairs and single 4G bands the modem sees (a pair keeps carrier aggregation possible, a single band does not). It measures the download bandwidth of each twice and keeps the one with the most; a network, lock or mode other than automatic is kept only when it beats automatic by 15% or more. Takes up to about 30 minutes; the connection drops at every step and each step downloads twice for 8 s from the nearest speedtest.net servers (on a fast link that is about 200 MB per step).'));
+   _('Tests automatic mode, 4G only, and seen 4G band combinations directly over the cellular link (bypassing proxy/VPN) while keeping your current roaming setting. After testing, displays a ranked speed table so you can apply and lock the winning band or restore your previous settings.'));
   option.inputtitle = _('Auto-tune');
   option.inputstyle = 'apply';
   option.onclick = function() {
-   var log = E('pre', {}, _('Resetting and waiting for the first connection...'));
+   var box = E('div', { 'class': 'nilia-tune-modal-body' }, [
+    E('div', { 'class': 'nilia-tune-status' }, _('Resetting and waiting for the first connection...'))
+   ]);
    var stopped = false;
+   var showFinishedModal = function(parsed) {
+    var summaryText = parsed.best
+     ? _('Auto-tune finished. Currently applied: %s. You can lock any tested configuration below or restore your previous settings.').format(parsed.best)
+     : _('Auto-tune finished, but no speed-test server responded. You can restore your previous settings.');
+    var actions = [];
+    if (parsed.fastest && parsed.fastest !== parsed.best) {
+     actions.push(E('button', {
+      'class': 'btn cbi-button-apply',
+      'click': function(ev) { applyCandidateWithFeedback(parsed.fastest, ev.currentTarget); }
+     }, _('Apply & Lock Fastest (%s)').format(parsed.fastest)));
+    }
+    actions.push(E('button', {
+     'class': 'btn cbi-button-neutral',
+     'click': function() {
+      tuneExec('--restore').then(function() { window.location.reload(); }).catch(function(e) {
+       ui.addNotification(null, E('p', _('Could not restore: %s').format(e.message || e)), 'danger');
+      });
+     }
+    }, _('Restore Previous')));
+    actions.push(E('button', {
+     'class': 'btn cbi-button-positive',
+     'click': function() { window.location.reload(); }
+    }, _('Confirm & Save')));
+    ui.showModal(_('Auto-tune Results'), [
+     E('p', { 'class': 'nilia-tune-summary' }, summaryText),
+     buildTuneTable(parsed, applyCandidateWithFeedback, false),
+     E('div', { 'class': 'right' }, actions)
+    ]);
+   };
    var poll = function() {
     return tuneRead('/tmp/x28-autotune').then(function(res) {
-     log.textContent = tuneRows(res, true) || _('Resetting and waiting for the first connection...');
-     return tuneRead('/tmp/x28-autotune.state');
-    }).then(function(res) {
+     var parsed = parseTune(res);
+     while (box.firstChild) box.removeChild(box.firstChild);
+     box.appendChild(buildTuneTable(parsed, null, true));
+     return tuneRead('/tmp/x28-autotune.state').then(function(stRes) {
+      return { state: (stRes.stdout || '').trim(), parsed: parsed };
+     });
+    }).then(function(info) {
      if (stopped) return;
-     if ((res.stdout || '').trim() !== 'running') { window.location.reload(); return; }
+     if (info.state !== 'running') {
+      showFinishedModal(info.parsed);
+      return;
+     }
      return new Promise(function(resolve) { window.setTimeout(resolve, 5000); }).then(poll);
     });
    };
    return new Promise(function(resolve) {
     ui.showModal(_('Auto-tune'), [
-     E('p', _('This resets your Carrier settings, turns roaming on (roaming may cost money) and drops the connection several times. The previous settings can be restored afterwards.')),
+     E('p', _('This tests your cellular bands directly (keeping your current roaming setting) and briefly drops the connection at each step. When finished, you will see the ranked speed results and can confirm, lock any tested band, or restore your previous settings.')),
      E('div', { 'class': 'right' }, [
-      E('button', { 'class': 'btn', 'click': function() { ui.hideModal(); resolve(); } }, _('Cancel')), ' ',
+      E('button', { 'class': 'btn', 'click': function() { ui.hideModal(); resolve(); } }, _('Cancel')),
       E('button', { 'class': 'btn cbi-button-apply', 'click': function() {
-       ui.showModal(_('Auto-tune running'), [log, E('div', { 'class': 'right' }, E('button', { 'class': 'btn cbi-button-negative', 'click': function() {
-        stopped = true;
-        tuneExec('--stop').catch(function(e) { window.alert(_('Could not restore: %s').format(e.message || e)); }).finally(function() { window.location.reload(); });
-       } }, _('Stop and restore')))]);
+       ui.showModal(_('Auto-tune running'), [box, E('div', { 'class': 'right' }, [
+        E('button', { 'class': 'btn cbi-button-negative', 'click': function() {
+         stopped = true;
+         tuneExec('--stop').catch(function(e) { ui.addNotification(null, E('p', _('Could not restore: %s').format(e.message || e)), 'danger'); }).finally(function() { window.location.reload(); });
+        } }, _('Stop and restore'))
+       ])]);
        tuneExec('--start').then(poll).catch(function(e) {
         ui.hideModal();
         ui.addNotification(null, E('p', _('Auto-tune could not be started: %s').format(e.message || e)), 'danger');
@@ -178,19 +356,29 @@ return network.registerProtocol('x28_mipc', {
     ]);
    });
   };
-  option = section.taboption('carrier', form.Button, 'autotune_restore', _('Before auto-tune'),
-   _('Puts back the Carrier settings that were in place before the last auto-tune.'));
-  option.inputtitle = _('Restore');
-  option.load = function() {
-   return tuneRead('/tmp/x28-autotune').then(L.bind(function(res) {
-    var rows = tuneRows(res, false);
-    if (rows) this.description = _('Puts back the Carrier settings that were in place before the last auto-tune. Its results:') + '\n' + rows;
-   }, this)).catch(function() {});
-  };
-  option.onclick = function() {
-   return tuneExec('--restore').then(function() { window.location.reload(); }).catch(function(e) {
-    ui.addNotification(null, E('p', _('Could not restore: %s').format(e.message || e)), 'danger');
+  option = section.taboption('carrier', form.DummyValue, 'autotune_restore', _('Before auto-tune'),
+   _('Puts back the Carrier settings that were in place before the last auto-tune, or lets you apply any tested band from the last run.'));
+  option.renderWidget = function() {
+   var wrap = E('div', { 'class': 'nilia-tune-history' });
+   var restoreBtn = E('button', {
+    type: 'button',
+    class: 'btn cbi-button cbi-button-neutral',
+    click: function() {
+     restoreBtn.disabled = true;
+     tuneExec('--restore').then(function() { window.location.reload(); }).catch(function(e) {
+      restoreBtn.disabled = false;
+      ui.addNotification(null, E('p', _('Could not restore: %s').format(e.message || e)), 'danger');
+     });
+    }
+   }, _('Restore'));
+   wrap.appendChild(E('div', { 'class': 'nilia-tune-hist-bar' }, [restoreBtn]));
+   tuneLast().then(function(res) {
+    var parsed = parseTune(res);
+    if (parsed.rows.length) {
+     wrap.appendChild(buildTuneTable(parsed, applyCandidateWithFeedback, false));
+    }
    });
+   return wrap;
   };
   option = section.taboption('carrier', form.Flag, 'roaming', _('Allow roaming'),
    _('Connect while registered on a partner network. Off by default, like the vendor setting.'));

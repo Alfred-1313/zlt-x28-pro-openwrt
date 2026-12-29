@@ -1,0 +1,313 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Auto-tune (#599 + NiliaCore Suite enhancements):
+# - Preserves the user's roaming preference (default 0 / off — never forces roaming=1).
+# - Only runs the multi-minute PLMN cross-operator scan when roaming=1; on home SIMs (roaming=0)
+#   tests automatic, 4G only, and seen 4G band pairs/singles directly (~3x faster).
+# - Measures download bandwidth directly via the cellular L3 device (--interface) so PassWall 2 / VPN
+#   never skews carrier speed measurements.
+# - Persists tested candidates & results so the LuCI Carrier modal can show a ranked table and let
+#   the user 1-click Apply & Lock the winner or any tested band/mode, or Restore previous settings.
+
+OUT=${X28_AUTOTUNE_FILE:-/tmp/x28-autotune}
+STATE=$OUT.state
+PID=$OUT.pid
+CANDS=$OUT.candidates
+LAST=${X28_AUTOTUNE_LAST:-/etc/x28-autotune.last}
+LAST_CANDS=${X28_AUTOTUNE_LAST_CANDS:-/etc/x28-autotune.candidates}
+BAK=${X28_AUTOTUNE_BAK:-/etc/x28-autotune.bak}
+RUN=${X28_AUTOTUNE_RUN:-/etc/x28-autotune.running}
+URLS='https://speed.cloudflare.com/__down?bytes=25000000 http://speedtest.tele2.net/10MB.zip'
+CARRIER='roaming plmn celllock netmode lteband_mode lteband_list nrband_mode nrband_list'
+
+# Nearest speedtest.net servers for this connection (ordered by distance to caller's IP).
+SERVERS='https://www.speedtest.net/api/js/servers?engine=js&limit=4'
+servers() {
+	tr ',' '\n' | sed -n 's/.*"host": *"\([A-Za-z0-9.-]*:[0-9]*\)".*/\1/p' | head -n 4 |
+		awk '{ u = "http://" $1 "/download?size=100000000"; print u; print u }'
+}
+
+iface() { uci -q show network | sed -n "s/^network\.\([^.]*\)\.proto='x28_mipc'$/\1/p" | head -n 1; }
+
+ifdev() { ifstatus "$IF" 2>/dev/null | jsonfilter -e '@.l3_device' 2>/dev/null | head -n 1; }
+
+# Candidates are "label<TAB>netmode<TAB>lteband_mode<TAB>bands<TAB>plmn", "-" for no bands or automatic operator.
+candidates() {
+	printf 'automatic\tauto\tnone\t-\t-\n4G only\t4g\tnone\t-\t-\n'
+	awk -F'\t' '($1 == "serving" || $1 == "cell") && $3 ~ /^[0-9]+$/ && $4 ~ /^-?[0-9.]+$/ {
+		if (!($3 in best) || $4 + 0 > best[$3]) best[$3] = $4 + 0 }
+		END {
+			for (n = 0; n < 3; n++) { k = ""; for (x in best) if (k == "" || best[x] > best[k]) k = x; if (k == "") break; b[n + 1] = k; delete best[k] }
+			for (i = 1; i <= n; i++) for (j = i + 1; j <= n; j++) printf "4G bands %s+%s\tauto\tallow\t%s %s\t-\n", b[i], b[j], b[i], b[j]
+			for (i = 1; i <= n; i++) printf "4G band %s\tauto\tallow\t%s\t-\n", b[i], b[i] }'
+}
+
+operators() {
+	awk -F'\t' '$1 ~ /^[0-9][0-9][0-9][0-9][0-9][0-9]?$/ && $4 != 3 && ($3 == 7 || $3 == 12 || $3 == 13) && !seen[$1]++ {
+		printf "network %s\tauto\tnone\t-\t%s\n", ($2 == "" || $2 == $1) ? $1 : $2 " (" $1 ")", $1 }'
+}
+
+# Label of the highest Mbit/s, requiring >=15% gain over automatic to override automatic.
+best() {
+	awk -F'\t' '$1 == "best" || $1 == "fastest" { next } $1 == "automatic" { a = $2 + 0 } $2 + 0 > m { m = $2 + 0; l = $1 }
+		END { if (l == "") exit; if (l != "automatic" && m < a * 1.15) l = "automatic"; print l }'
+}
+
+# Raw fastest label regardless of 15% margin (so user can inspect and manually lock it if desired).
+fastest() {
+	awk -F'\t' '$1 == "best" || $1 == "fastest" { next } $2 + 0 > m { m = $2 + 0; l = $1 } END { if (l != "") print l }'
+}
+
+save() {
+	local o v
+	for o in $CARRIER; do
+		case "$o" in
+			*_list) for v in $(uci -q get "network.$IF.$o"); do echo "add_list network.$IF.$o=$v"; done ;;
+			*) v="$(uci -q get "network.$IF.$o")" && echo "set network.$IF.$o=$v" ;;
+		esac
+	done
+}
+
+clear_carrier() { local o; for o in $CARRIER; do uci -q delete "network.$IF.$o"; done; }
+
+# apply <netmode> <lteband_mode> <bands|-> <plmn|->: preserves user's roaming preference (default 0).
+apply() {
+	local b roam="${ROAM_PREF:-0}"
+	clear_carrier
+	uci set "network.$IF.roaming=$roam"; uci set "network.$IF.netmode=$1"
+	uci set "network.$IF.lteband_mode=$2"; uci set "network.$IF.nrband_mode=none"
+	for b in $3; do [ "$b" = - ] || uci add_list "network.$IF.lteband_list=$b"; done
+	[ "${4:--}" = - ] || uci set "network.$IF.plmn=$4"
+	uci commit network
+	ifup "$IF"
+}
+
+wait_up() {
+	local i try
+	for try in 1 2; do
+		i=0
+		sleep 5
+		until [ "$(ifstatus "$IF" 2>/dev/null | jsonfilter -e '@.up')" = true ] &&
+			{ [ "$(uci -q get "network.$IF.iptype")" = 2 ] || [ -n "$(ifstatus "$IF" 2>/dev/null | jsonfilter -e '@["ipv4-address"][0].address' -e '@.data.x28_passthrough_ip')" ]; }; do
+			[ "$i" -ge 115 ] && return 1
+			case "$(ifstatus "$IF" 2>/dev/null | jsonfilter -e '@.errors[*].code')" in *OPERATOR_FAILED*) return 2 ;; esac
+			sleep 1; i=$((i + 1))
+		done
+		sleep 5
+		mipc_wan_cli --data_call_get 2>/dev/null | grep -q '"CID"' && return 0
+		logger -t x28-autotune "no bearer on the modem although $IF is up; reconnecting"
+		ifup "$IF"
+	done
+	return 1
+}
+
+# Download bandwidth in Mbit/s bound directly to cellular L3 device (bypasses proxy/VPN).
+measure() {
+	local u dev
+	dev="$(ifdev)"
+	for u in $URLS; do
+		if [ -n "$dev" ]; then
+			curl -s --interface "$dev" -o /dev/null -m 8 -w '%{speed_download}\n' "$u" 2>/dev/null &
+		else
+			curl -s -o /dev/null -m 8 -w '%{speed_download}\n' "$u" 2>/dev/null &
+		fi
+	done | awk '{ s += $1 } END { printf "%.1f\n", s * 8 / 1000000 }'
+}
+
+net() {
+	awk -F'\t' '$1 == "rat" { r = $2 } $1 == "serving" && !s { s = $4 }
+		$1 == "ca" && split($2, a, " ") { c = a[1] "x " substr(a[4], 2) " MHz" }
+		END { printf "%s\t%s\t%s\n", r ? r : "-", s ? s : "-", c ? c : "-" }'
+}
+
+try() {
+	local label mode lte bands plmn r1 r2 res note
+	while IFS='	' read -r label mode lte bands plmn; do
+		[ -n "$label" ] || continue
+		[ "$(cat "$STATE" 2>/dev/null)" = running ] || return 1
+		printf '%s\t%s\t%s\t%s\t%s\n' "$label" "$mode" "$lte" "$bands" "$plmn" >> "$CANDS"
+		apply "$mode" "$lte" "$bands" "$plmn"
+		wait_up
+		case $? in
+			0) r1="$(measure)"; r2="$(measure)"; note="$r1/$r2" ;;
+			2) r1=0 r2=0 note=refused ;;
+			*) r1=0 r2=0 note='no connection' ;;
+		esac
+		res="$(awk -v a="$r1" -v b="$r2" 'BEGIN { printf "%.1f", (a + b) / 2 }')"
+		printf '%s\t%s\t%s\t%s\n' "$label" "$res" "$(/sbin/x28-modem-status 2>/dev/null | net)" "$note" >> "$OUT"
+	done <<EOF
+$1
+EOF
+}
+
+pick() {
+	win="$(best < "$OUT")"
+	IFS='	' read -r label mode lte bands plmn <<EOF
+$(echo "$1" | awk -F'\t' -v l="${win:-automatic}" '$1 == l')
+EOF
+}
+
+persist_results() {
+	[ -s "$OUT" ] && cp "$OUT" "$LAST" 2>/dev/null || true
+	[ -s "$CANDS" ] && cp "$CANDS" "$LAST_CANDS" 2>/dev/null || true
+}
+
+run() {
+	local all stage label mode lte bands plmn win fast s pre dev
+	[ "$(cat /tmp/x28-plmn-scan.state 2>/dev/null)" = running ] && { echo 'a network search is running' >&2; return 1; }
+	stopped() { [ "$(cat "$STATE" 2>/dev/null)" != running ]; }
+	stopped && return 1
+	ROAM_PREF="$(uci -q get "network.$IF.roaming")"
+	[ "$ROAM_PREF" = "1" ] || ROAM_PREF="0"
+	[ -f "$BAK" ] || save > "$BAK"
+	: > "$RUN"
+	stopped && return 1
+	: > "$OUT"
+	: > "$CANDS"
+	apply auto none - -
+	wait_up || true
+	dev="$(ifdev)"
+	if [ -z "$CUSTOM" ]; then
+		if [ -n "$dev" ]; then
+			s="$(curl -s --interface "$dev" -m 10 "$SERVERS" 2>/dev/null | servers)"
+		else
+			s="$(curl -s -m 10 "$SERVERS" 2>/dev/null | servers)"
+		fi
+		[ -n "$s" ] && URLS=$s
+	fi
+	logger -t x28-autotune "roaming=$ROAM_PREF dev=${dev:-default} measuring with: $(echo "$URLS" | sed 's|^[a-z]*://||; s|/.*||' | sort -u | tr '\n' ' ')"
+	# Stage 1: scan partner PLMNs only if roaming is enabled; otherwise skip the 3-minute scan and test home directly.
+	s=""
+	if [ "$ROAM_PREF" = "1" ]; then
+		s="$(/sbin/x28-plmn-scan 2>/dev/null | operators)"
+		[ "$(echo "$s" | grep -c .)" -gt 1 ] || s=""
+	fi
+	all="$(printf 'automatic\tauto\tnone\t-\t-\n%s' "$s")"
+	try "$all" || return 1
+	# Stage 2: modes and bands on the best network so far.
+	pick "$all"
+	[ "$plmn" = - ] || { apply auto none - "$plmn"; wait_up || true; }
+	[ "$plmn" = - ] && pre="" || pre="$label, "
+	stage="$(/sbin/x28-modem-status 2>/dev/null | candidates | awk -F'\t' -v p="$plmn" -v n="$pre" \
+		'$1 != "automatic" { printf "%s%s\t%s\t%s\t%s\t%s\n", n, $1, $2, $3, $4, p }')"
+	try "$stage" || return 1
+	all="$all
+$stage"
+	pick "$all"
+	fast="$(fastest < "$OUT")"
+	apply "$mode" "$lte" "$bands" "$plmn"
+	wait_up || { label=automatic; apply auto none - -; }
+	printf 'best\t%s\n' "${win:+$label}" >> "$OUT"
+	[ -n "$fast" ] && printf 'fastest\t%s\n' "$fast" >> "$OUT"
+	persist_results
+	[ -n "$win" ] && win="most bandwidth" || win="no configuration moved any data"
+	logger -t x28-autotune "kept $label ($win; fastest=${fast:-none})"
+	rm -f "$RUN"
+}
+
+apply_candidate() {
+	local want="$1" src line label mode lte bands plmn
+	[ -n "$want" ] || { echo 'candidate label required' >&2; return 1; }
+	uncommitted && return 1
+	src=""
+	[ -s "$CANDS" ] && src="$CANDS"
+	[ -z "$src" ] && [ -s "$LAST_CANDS" ] && src="$LAST_CANDS"
+	[ -n "$src" ] || { echo 'no auto-tune candidate table available' >&2; return 1; }
+	line="$(awk -F'\t' -v w="$want" '$1 == w { print; exit }' "$src")"
+	[ -n "$line" ] || { echo "candidate not found: $want" >&2; return 1; }
+	ROAM_PREF="$(uci -q get "network.$IF.roaming")"
+	[ "$ROAM_PREF" = "1" ] || ROAM_PREF="0"
+	IFS='	' read -r label mode lte bands plmn <<EOF
+$line
+EOF
+	apply "$mode" "$lte" "$bands" "$plmn"
+	# Update the recorded "best" marker in both active and persisted logs so UI reflects user's locked choice.
+	for f in "$OUT" "$LAST"; do
+		[ -s "$f" ] || continue
+		awk -F'\t' -v l="$label" '$1 != "best" { print } END { printf "best\t%s\n", l }' "$f" > "$f.tmp" && mv -f "$f.tmp" "$f"
+	done
+	logger -t x28-autotune "user locked candidate: $label (mode=$mode lte=$lte bands=$bands plmn=$plmn roaming=$ROAM_PREF)"
+}
+
+uncommitted() {
+	[ -z "$(uci changes network 2>/dev/null)" ] && return 1
+	echo 'the network config has uncommitted changes; save or revert them first' >&2
+}
+
+restore() {
+	[ -f "$BAK" ] || { echo 'no settings saved by auto-tune' >&2; return 1; }
+	uncommitted && return 1
+	clear_carrier
+	uci -q batch < "$BAK"
+	uci commit network
+	rm -f "$RUN"
+	ifup "$IF"
+}
+
+stop() {
+	local p c d n m
+	echo failed > "$STATE"
+	p="$(cat "$PID" 2>/dev/null)"
+	if [ -n "$p" ] && grep -q x28-autotune "/proc/$p/cmdline" 2>/dev/null; then
+		c= n=$p
+		while [ -n "$n" ]; do
+			m=
+			for d in /proc/[0-9]*; do
+				case " $n " in *" $(cut -d' ' -f4 "$d/stat" 2>/dev/null) "*) m="$m ${d#/proc/}" ;; esac
+			done
+			c="$c$m"; n=${m# }
+		done
+		kill "$p" $c 2>/dev/null
+	fi
+	restore
+}
+
+selftest() {
+	got=$(printf 'rat\tlte_ca\nserving\t1500:496\t3\t-82.0\t-10.0\ncell\t1500:134\t3\t-89.0\t-17.5\ncell\t2850:105\t7\t-110.0\t-18.5\ncell\t300:1\t1\t-95.5\t-12\nnrcell\t650000:134\tn78\t?\t?\ncell\t9:9\t?\t?\t?\n' | candidates | tr '\t\n' '|;')
+	want='automatic|auto|none|-|-;4G only|4g|none|-|-;4G bands 3+1|auto|allow|3 1|-;4G bands 3+7|auto|allow|3 7|-;4G bands 1+7|auto|allow|1 7|-;4G band 3|auto|allow|3|-;4G band 1|auto|allow|1|-;4G band 7|auto|allow|7|-;'
+	[ "$got" = "$want" ] || { echo "candidates got $got"; return 1; }
+	got=$(printf '43235\tIrancell\t7\t1\n43211\t43211\t7\t2\n43211\t43211\t7\t2\n43299\tX\t2\t1\n43298\tY\t7\t3\n' | operators | tr '\t\n' '|;')
+	[ "$got" = 'network Irancell (43235)|auto|none|-|43235;network 43211|auto|none|-|43211;' ] || { echo "operators got $got"; return 1; }
+	got=$(printf 'automatic\t12.5\tlte\t-82\n4G only\t12.5\tlte\t-82\n4G band 3\t31.0\tlte_ca\t-90\n' | best)
+	[ "$got" = '4G band 3' ] || { echo "best got $got"; return 1; }
+	got=$(printf 'automatic\t50.0\n4G only\t55.0\n' | best)
+	[ "$got" = automatic ] || { echo "best under margin got $got"; return 1; }
+	got=$(printf 'automatic\t50.0\n4G only\t55.0\n' | fastest)
+	[ "$got" = '4G only' ] || { echo "fastest got $got"; return 1; }
+	got=$(curl() { printf '%s\n' 1250000; }; ifdev() { echo; }; URLS='a b'; measure)
+	[ "$got" = 20.0 ] || { echo "measure got $got"; return 1; }
+	echo "selftest ok"
+}
+
+[ "$1" = selftest ] && { selftest; exit; }
+IF=$(iface)
+[ -n "$IF" ] || { echo 'no x28_mipc interface' >&2; exit 1; }
+u="$(uci -q get "network.$IF.autotune_url")" && URLS=$u CUSTOM=1
+
+case "$1" in
+	--last)
+		if [ -s "$OUT" ]; then cat "$OUT"
+		elif [ -s "$LAST" ]; then cat "$LAST"
+		fi
+		;;
+	--candidates)
+		if [ -s "$CANDS" ]; then cat "$CANDS"
+		elif [ -s "$LAST_CANDS" ]; then cat "$LAST_CANDS"
+		fi
+		;;
+	--state) cat "$STATE" 2>/dev/null || echo idle ;;
+	--start)
+		[ "$(cat "$STATE" 2>/dev/null)" = running ] && exit 0
+		uncommitted && exit 1
+		echo running > "$STATE"
+		[ -e "$RUN" ] || rm -f "$BAK"
+		rm -f "$PID"; : > "$OUT"; : > "$CANDS"
+		( r=failed; "$0" run >/dev/null 2>&1 && r=done; [ "$(cat "$STATE")" = running ] && echo "$r" > "$STATE" ) >/dev/null 2>&1 &
+		;;
+	--apply) shift; apply_candidate "$1" ;;
+	--stop) [ "$(cat "$STATE" 2>/dev/null)" = running ] || exit 0; stop ;;
+	--restore) if [ "$(cat "$STATE" 2>/dev/null)" = running ]; then stop; else restore; fi ;;
+	--boot) [ -e "$RUN" ] || exit 0; logger -t x28-autotune "a run was cut short; restoring the settings from before it"; restore ;;
+	run) echo $$ > "$PID"; run ;;
+	*) echo "usage: $0 --start|--state|--last|--candidates|--apply <label>|--stop|--restore|--boot|selftest" >&2; exit 1 ;;
+esac

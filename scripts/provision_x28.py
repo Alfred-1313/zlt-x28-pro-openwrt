@@ -202,7 +202,7 @@ def _normalize_tarinfo(ti: tarfile.TarInfo) -> tarfile.TarInfo:
     ti.gname = "root"
     if ti.isdir():
         ti.mode = 0o755
-    elif ti.name in {"etc/init.d/x28-bwlimit", "etc/hotplug.d/iface/96-x28-guestwifi", "usr/libexec/x28-procstat", "usr/bin/x28-adblock-update", "usr/bin/x28-pw2-adblock-sync", "usr/bin/x28-pw2-daily-update", "usr/bin/x28-pw2-bench", "usr/bin/x28-pw2-balancer-sync", "usr/bin/x28-backup-rotate", "usr/bin/x28-balance", "usr/bin/x28-diag", "usr/bin/x28-quota", "usr/bin/x28-rflog", "usr/bin/x28-tgbot", "usr/bin/x28-guestwifi", "usr/bin/x28-bootguard", "usr/bin/x28-ota", "usr/bin/x28-wol-sched", "usr/bin/x28-safemode", "usr/bin/x28-shecan-rescue", "usr/bin/x28-ledsched", "lib/netifd/proto/x28_mipc.sh", "sbin/x28-plmn-scan", "sbin/x28-modem-status"}:
+    elif ti.name in {"etc/init.d/x28-bwlimit", "etc/hotplug.d/iface/96-x28-guestwifi", "usr/libexec/x28-procstat", "usr/bin/x28-adblock-update", "usr/bin/x28-pw2-adblock-sync", "usr/bin/x28-pw2-daily-update", "usr/bin/x28-pw2-bench", "usr/bin/x28-pw2-balancer-sync", "usr/bin/x28-backup-rotate", "usr/bin/x28-balance", "usr/bin/x28-diag", "usr/bin/x28-quota", "usr/bin/x28-rflog", "usr/bin/x28-tgbot", "usr/bin/x28-guestwifi", "usr/bin/x28-bootguard", "usr/bin/x28-ota", "usr/bin/x28-wol-sched", "usr/bin/x28-safemode", "usr/bin/x28-shecan-rescue", "usr/bin/x28-ledsched", "lib/netifd/proto/x28_mipc.sh", "sbin/x28-plmn-scan", "sbin/x28-modem-status", "sbin/x28-autotune"}:
         ti.mode = 0o755
     elif ti.name in {"etc/config/niliacore", "etc/config/x28_tgbot"}:
         ti.mode = 0o600
@@ -672,8 +672,9 @@ chmod +x /etc/init.d/x28-sysinfo
 # Set root / LuCI / SSH password
 printf '%s\\n%s\\n' {q(cfg["root_pass"])} {q(cfg["root_pass"])} | passwd root >/dev/null 2>&1
 
-# Cellular WAN: IPv4 only (iptype=1 for x28_mipc) + optional APN + Multi-Core RPS Packet Steering
+# Cellular WAN: IPv4 only (iptype=1 for x28_mipc) + Roaming OFF by default + optional APN + Multi-Core RPS Packet Steering
 uci set network.wan.iptype='1'
+uci set network.wan.roaming='0'
 {apn_block}
 uci set network.globals=globals
 uci set network.globals.packet_steering='1'
@@ -930,8 +931,8 @@ add_adb_list 'HaGeZi - Native Tracker (Apple)' 'https://raw.githubusercontent.co
 
 echo "[6/9] Deploying custom guards, Bandwidth Limits & QoS UI, Watchcat, Statistics, ttyd & UPnP..."
 tar -xzf /tmp/x28-core-bundle.tar.gz -C /
-sed -i 's/\\r$//' /usr/libexec/x28-procstat /etc/init.d/x28-bwlimit /etc/hotplug.d/iface/96-x28-guestwifi /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /usr/bin/x28-balance /usr/bin/x28-bootguard /usr/bin/x28-diag /usr/bin/x28-guestwifi /usr/bin/x28-ota /usr/bin/x28-pw2-balancer-sync /usr/bin/x28-pw2-bench /usr/bin/x28-quota /usr/bin/x28-rflog /usr/bin/x28-tgbot /usr/bin/x28-wol-sched /usr/bin/x28-safemode /usr/bin/x28-shecan-rescue /usr/bin/x28-ledsched /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan /sbin/x28-modem-status 2>/dev/null || true
-chmod 755 /etc/init.d/x28-bwlimit /usr/libexec/x28-procstat /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /usr/bin/x28-balance /usr/bin/x28-bootguard /usr/bin/x28-diag /usr/bin/x28-guestwifi /usr/bin/x28-ota /usr/bin/x28-pw2-balancer-sync /usr/bin/x28-pw2-bench /usr/bin/x28-quota /usr/bin/x28-rflog /usr/bin/x28-tgbot /usr/bin/x28-wol-sched /usr/bin/x28-safemode /usr/bin/x28-shecan-rescue /usr/bin/x28-ledsched /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan
+sed -i 's/\\r$//' /usr/libexec/x28-procstat /etc/init.d/x28-bwlimit /etc/hotplug.d/iface/96-x28-guestwifi /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /usr/bin/x28-balance /usr/bin/x28-bootguard /usr/bin/x28-diag /usr/bin/x28-guestwifi /usr/bin/x28-ota /usr/bin/x28-pw2-balancer-sync /usr/bin/x28-pw2-bench /usr/bin/x28-quota /usr/bin/x28-rflog /usr/bin/x28-tgbot /usr/bin/x28-wol-sched /usr/bin/x28-safemode /usr/bin/x28-shecan-rescue /usr/bin/x28-ledsched /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan /sbin/x28-modem-status /sbin/x28-autotune 2>/dev/null || true
+chmod 755 /etc/init.d/x28-bwlimit /usr/libexec/x28-procstat /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /usr/bin/x28-balance /usr/bin/x28-bootguard /usr/bin/x28-diag /usr/bin/x28-guestwifi /usr/bin/x28-ota /usr/bin/x28-pw2-balancer-sync /usr/bin/x28-pw2-bench /usr/bin/x28-quota /usr/bin/x28-rflog /usr/bin/x28-tgbot /usr/bin/x28-wol-sched /usr/bin/x28-safemode /usr/bin/x28-shecan-rescue /usr/bin/x28-ledsched /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan /sbin/x28-autotune
 [ -f /sbin/x28-modem-status ] && chmod 755 /sbin/x28-modem-status || true
 [ -f /etc/hotplug.d/iface/96-x28-guestwifi ] && chmod 755 /etc/hotplug.d/iface/96-x28-guestwifi || true
 
@@ -1486,8 +1487,8 @@ uci commit luci
 if opkg list-installed | grep -q '^luci-theme-proton2025 '; then
   opkg remove luci-theme-proton2025 >/dev/null 2>&1 || true
   tar -xzf /tmp/x28-core-bundle.tar.gz -C / 2>/dev/null || true
-  sed -i 's/\\r$//' /usr/libexec/x28-procstat /etc/init.d/x28-bwlimit /etc/hotplug.d/iface/96-x28-guestwifi /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /usr/bin/x28-balance /usr/bin/x28-bootguard /usr/bin/x28-diag /usr/bin/x28-guestwifi /usr/bin/x28-ota /usr/bin/x28-pw2-balancer-sync /usr/bin/x28-pw2-bench /usr/bin/x28-quota /usr/bin/x28-rflog /usr/bin/x28-tgbot /usr/bin/x28-wol-sched /usr/bin/x28-safemode /usr/bin/x28-shecan-rescue /usr/bin/x28-ledsched /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan /sbin/x28-modem-status 2>/dev/null || true
-  chmod 755 /etc/init.d/x28-bwlimit /etc/hotplug.d/iface/96-x28-guestwifi /usr/libexec/x28-procstat /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /usr/bin/x28-balance /usr/bin/x28-bootguard /usr/bin/x28-diag /usr/bin/x28-guestwifi /usr/bin/x28-ota /usr/bin/x28-pw2-balancer-sync /usr/bin/x28-pw2-bench /usr/bin/x28-quota /usr/bin/x28-rflog /usr/bin/x28-tgbot /usr/bin/x28-wol-sched /usr/bin/x28-safemode /usr/bin/x28-shecan-rescue /usr/bin/x28-ledsched /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan /sbin/x28-modem-status 2>/dev/null || true
+  sed -i 's/\\r$//' /usr/libexec/x28-procstat /etc/init.d/x28-bwlimit /etc/hotplug.d/iface/96-x28-guestwifi /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /usr/bin/x28-balance /usr/bin/x28-bootguard /usr/bin/x28-diag /usr/bin/x28-guestwifi /usr/bin/x28-ota /usr/bin/x28-pw2-balancer-sync /usr/bin/x28-pw2-bench /usr/bin/x28-quota /usr/bin/x28-rflog /usr/bin/x28-tgbot /usr/bin/x28-wol-sched /usr/bin/x28-safemode /usr/bin/x28-shecan-rescue /usr/bin/x28-ledsched /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan /sbin/x28-modem-status /sbin/x28-autotune 2>/dev/null || true
+  chmod 755 /etc/init.d/x28-bwlimit /etc/hotplug.d/iface/96-x28-guestwifi /usr/libexec/x28-procstat /usr/bin/x28-adblock-update /usr/bin/x28-pw2-adblock-sync /usr/bin/x28-pw2-daily-update /usr/bin/x28-backup-rotate /usr/bin/x28-balance /usr/bin/x28-bootguard /usr/bin/x28-diag /usr/bin/x28-guestwifi /usr/bin/x28-ota /usr/bin/x28-pw2-balancer-sync /usr/bin/x28-pw2-bench /usr/bin/x28-quota /usr/bin/x28-rflog /usr/bin/x28-tgbot /usr/bin/x28-wol-sched /usr/bin/x28-safemode /usr/bin/x28-shecan-rescue /usr/bin/x28-ledsched /lib/netifd/proto/x28_mipc.sh /sbin/x28-plmn-scan /sbin/x28-modem-status /sbin/x28-autotune 2>/dev/null || true
 fi
 rm -rf /www/luci-static/proton2025 /usr/share/ucode/luci/template/themes/proton2025 /etc/config/proton2025 /usr/libexec/proton2025-locale
 rm -f /tmp/x28-core-bundle.tar.gz
@@ -1620,7 +1621,8 @@ for p in \
   /www/luci-static/resources/view/x28-telephony/messages.js \
   /lib/netifd/proto/x28_mipc.sh \
   /sbin/x28-plmn-scan \
-  /sbin/x28-modem-status; do
+  /sbin/x28-modem-status \
+  /sbin/x28-autotune; do
   grep -qxF "$p" /etc/sysupgrade.conf 2>/dev/null || echo "$p" >> /etc/sysupgrade.conf
 done
 
