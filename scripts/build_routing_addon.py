@@ -1,4 +1,4 @@
-"""Build only the five routing files for existing NiliaCore panels."""
+"""Build only the PassWall2 dashboard files for existing NiliaCore panels."""
 import gzip
 import hashlib
 import io
@@ -13,12 +13,14 @@ FILES = (
     "usr/share/rpcd/acl.d/luci-app-x28-routing.json",
     "www/luci-static/resources/view/x28_suite/routing.js",
     "www/luci-static/niliacore/css/x28-routing.css",
+    "www/luci-static/resources/x28/passwall.js",
+    "usr/share/ucode/luci/template/themes/niliacore/footer.ut",
 )
 
 
 def build(output):
     output.mkdir(exist_ok=True, parents=True)
-    archive = output / "x28-routing-1.0.1.tar.gz"
+    archive = output / "x28-passwall2-1.1.0.tar.gz"
     raw = io.BytesIO()
     with tarfile.open(fileobj=raw, mode="w", format=tarfile.USTAR_FORMAT) as tar:
         for name in FILES:

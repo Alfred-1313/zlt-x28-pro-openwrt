@@ -79,5 +79,24 @@
 })();
 </script>
 
+<script>
+(function() {
+    'use strict';
+    if (!/^admin-services-passwall2(?:-|$)/.test(document.body.dataset.page || '')) return;
+    var started = false;
+    function attach() {
+        if (started || !window.L || !L.require) return;
+        started = true;
+        L.require('x28.passwall').then(function(panel) {
+            return panel.mount();
+        }).catch(function() {
+            // No original form is hidden until the replacement is ready.
+            console.warn('PassWall2 is using its original interface.');
+        });
+    }
+    document.addEventListener('luci-loaded', attach, { once:true });
+    window.addEventListener('load', function() { setTimeout(attach, 650); }, { once:true });
+})();
+</script>
 </body>
 </html>

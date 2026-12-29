@@ -2,7 +2,7 @@
 const { chromium } = require('playwright-core');
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
 const base=path.resolve(__dirname,'../assets/luci-theme-niliacore/root/www');
-const js=fs.readFileSync(base+'/luci-static/resources/view/x28_suite/routing.js','utf8');
+const js=fs.readFileSync(base+'/luci-static/resources/x28/passwall.js','utf8');
 const css=fs.readFileSync(base+'/luci-static/niliacore/css/x28-routing.css','utf8');
 const font=fs.readFileSync(base+'/luci-static/niliacore/fonts/vazirmatn-fa.woff2');
 const rule={network:'tcp,udp',out:'_direct',port:'',inbound:'',protocol:'',source:'',domain_list:'',ip_list:''};
@@ -15,7 +15,7 @@ const data={enabled:true,selected:'profile',version:'version',nodes:[{id:'n1',na
  ]},
  {id:'empty',name:'خالی',group:'LAB',rules:[],fallback:'_direct'}
 ]};
-const logic=new Function('view','return (function(){'+js.slice(0,js.indexOf('return view.extend'))+'return {testRoute,cleanDest,cidr}})()')({});
+const logic=new Function('view','return (function(){'+js.slice(0,js.indexOf('return baseclass.extend'))+'return {testRoute,cleanDest,cidr}})()')({});
 const p=data.profiles[0];
 assert.equal(logic.testRoute(p,'a.example.org','tcp','443').rule.id,'Example');
 assert.equal(logic.testRoute(p,'badexample.org','tcp','443').rule,undefined);
@@ -41,23 +41,25 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   await page.route('**/*',r=>{
     let u=new URL(r.request().url());
     if(u.hostname!=='fixture.test')return r.abort();
+    if(u.pathname.endsWith('/index_status'))return r.fulfill({json:{global_status:true}});
     if(u.pathname.endsWith('.css'))return r.fulfill({contentType:'text/css',body:u.pathname.endsWith('/x28-routing.css')?css:fs.readFileSync(base+u.pathname)});
     if(u.pathname.endsWith('.woff2'))return r.fulfill({contentType:'font/woff2',body:font});
-    return r.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><html lang="fa" dir="rtl"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/luci-static/niliacore/css/cascade.css"><link rel="stylesheet" href="/luci-static/niliacore/css/niliacore.css"><body style="background:#111;margin:0;box-sizing:border-box"><main style="display:block;margin:0;padding:0;width:100%"></main></body></html>'});
+    return r.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><html lang="fa" dir="rtl"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/luci-static/niliacore/css/cascade.css"><link rel="stylesheet" href="/luci-static/niliacore/css/niliacore.css"><body data-page="admin-services-passwall2-settings" style="background:#111;margin:0;box-sizing:border-box"><main id="maincontent" style="display:block;margin:0;padding:0;width:100%"><form id="native"><input value="keep"></form></main></body></html>'});
   });
   await page.goto('https://fixture.test/');
   await page.evaluate(async({js,data})=>{
     window.calls=[];window.db=data;window.rejectSave=false;
-    var v=new Function('fs','view','L',js)({exec:async (file,args)=>{
+    var v=new Function('fs','baseclass','L',js)({exec:async (file,args)=>{
       if(file!='/usr/bin/x28-routing')throw Error('unexpected command');
       let [cmd,param]=args;window.calls.push(cmd);
+      if(cmd==='switch'){let q=JSON.parse(param);data.enabled=q.enabled;data.selected=q.id;}
       if(cmd==='save'){
         if(window.rejectSave)return {code:0,stdout:'{"error":"conflict"}'};
         let q=JSON.parse(param);Object.assign(data.profiles.find(p=>p.id===q.id),q);
       }
       return {code:0,stdout:JSON.stringify(cmd==='restart'?{restarted:true}:data)};
     }},{extend:o=>o},{url:(...a)=>'/'+a.join('/')});
-    document.querySelector('main').append(v.render(await v.load()));
+    window.panel=v;await v.mount();
   },{js,data});
   const $=s=>page.locator(s), button=(name)=>page.getByRole('button',{name,exact:true}).first();
   const click=async name=>button(name).click();
@@ -68,13 +70,26 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   async function fits(){assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
   await $('.rb-row').first().waitFor();
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.rb-row')).display==='grid');
-  await fits();await shot('routing-desktop');
+  await fits();await shot('pw2-desktop');
+  assert(!await $('#native').isVisible());assert.equal(await $('#native input').inputValue(),'keep');
+  assert.equal(await $('.pw-live').textContent(),'هسته در حال اجراست');
+  await click('فیلتر مستقیم');assert.equal(await $('.rb-row').count(),2);
+  await click('فیلتر مسدود');assert.equal(await $('.rb-row').count(),1);
+  await click('فیلتر همهٔ قوانین');
+  await click('مستقیم');await click('انصراف');await click('مسدود');
+  await $('dialog input').first().fill('استثنا');
+  await $('dialog textarea').first().fill('exception.example');
+  await click('افزودن');assert.equal(await $('.pw-dest').first().inputValue(),'_blackhole');
+  await $('.pw-dest').first().selectOption('_direct');
+  assert.equal(await $('.pw-dest').first().inputValue(),'_direct');
+  await click('لغو تغییرات');await click('تأیید');
+  assert.equal(await $('.rb-row').count(),4);
   await $('.rb-search input').fill('ads.example');
   assert.equal(await $('.rb-row').count(),1);
   await $('.rb-search input').fill('');
   await click('افزودن قانون');await click('دامنه و IP ایران');
   assert.match(await $('textarea').first().inputValue(),/geosite:ir/);
-  await shot('routing-form');
+  await shot('pw2-form');
   assert(await $('dialog textarea').first().evaluate(a=>a.clientHeight>=115));
   await $('dialog input').first().fill('آزمایشی');
   await $('textarea').first().fill('https://invalid.example/');await click('افزودن');
@@ -110,12 +125,36 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   assert.deepEqual(await page.evaluate(()=>calls),['list','save','save']);
   await click('راه‌اندازی مجدد PassWall2');await click('راه‌اندازی مجدد');
   assert.deepEqual(await page.evaluate(()=>calls),['list','save','save','restart']);
-  await page.setViewportSize({width:390,height:844});await fits();await shot('routing-mobile');
+  await page.setViewportSize({width:390,height:844});await fits();await shot('pw2-mobile');
   await click('ویرایش خبر');await fits();
   assert(await page.evaluate(()=>document.querySelector('dialog').scrollWidth<=document.querySelector('dialog').clientWidth+2));
   await click('انصراف');
-  await $('.rb-target select').selectOption('empty');assert.equal(await $('.rb-row').count(),0);
-  assert(await button('راه‌اندازی مجدد PassWall2').isDisabled());
+  await $('.pw-choices select').first().selectOption('empty');assert.equal(await $('.rb-row').count(),0);
+  assert(!await button('راه‌اندازی مجدد PassWall2').isVisible());
+  await click('فعال‌سازی پروفایل');await click('انصراف');
+  assert.equal(await page.evaluate(()=>db.selected),'profile');
+  await click('فعال‌سازی پروفایل');await click('فعال‌سازی');
+  assert.equal(await page.evaluate(()=>db.selected),'empty');
+  await click('خاموش کردن');await $('dialog .rb-primary').click();
+  assert.equal(await page.evaluate(()=>db.enabled),false);
+  await page.evaluate(async()=>{
+    document.querySelector('#pw-rebecca').remove();
+    document.querySelector('main').className='';
+    document.body.dataset.page='admin-services-passwall2-node_list';
+    await panel.mount()
+  });
+  assert(await $('#native').isVisible());assert(await $('.pw-native').isVisible());
+  await page.evaluate(async()=>{
+    document.querySelector('.pw-native').remove();
+    document.body.dataset.page='admin-services-passwall2-settings';
+    history.replaceState(null,'','?classic=dns');
+    const form=document.getElementById('native');
+    form.insertAdjacentHTML('beforeend','<ul class="cbi-tabmenu"><li class="cbi-tab" data-tab="Main"><a>Main</a></li><li class="cbi-tab-disabled" data-tab="DNS"><a>نام دامنه</a></li></ul>');
+    const t=form.querySelector('[data-tab=DNS]');
+    t.firstChild.onclick=()=>{t.className='cbi-tab'};
+    await panel.mount()
+  });
+  assert(await $('.cbi-tabmenu [data-tab=DNS]').evaluate(t=>t.className==='cbi-tab'));
   assert.deepEqual(errors,[]);
   console.log('UI desktop + mobile: search, validation, edit, sort, duplicate, delete, preview, conflict, save, cancel, mocked restart and inactive profile passed');
  }finally{await browser.close()}

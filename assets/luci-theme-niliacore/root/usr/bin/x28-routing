@@ -211,35 +211,75 @@ local function guard(q)
     check(q.version==cfg.version,"conflict")
     return cfg
 end
+-- Changing the main switch is a separate, explicitly confirmed action.
+-- Never select a plain node here: that would bypass the shunt's rules.
+local function switch(c,q)
+    local cfg,global=inspect(c)
+    check(type(q.enabled)=="boolean","invalid")
+    check(byid(cfg.profiles,q.id),"profile")
+    if q.enabled then
+        check(c:set("passwall2",global,"node",q.id),"write")
+    else
+        check(cfg.selected==q.id,"inactive")
+    end
+    check(c:set("passwall2",global,"enabled",q.enabled and "1" or "0"),"write")
+    check(c:commit("passwall2"),"commit")
+    local saved=inspect(uci.cursor(tmp,tmp.."/delta"))
+    check(saved.selected==q.id and saved.enabled==q.enabled,"verify")
+end
+
+local function replace(s)
+    check(not fs.lstat(staged),"locked")
+    local fd=check(require("nixio").open(staged,"w","0600"),"io")
+    fd:close()
+    write(staged,s)
+    check(read(staged)==s,"io")
+end
+
+local function restart()
+    return os.execute("/etc/init.d/passwall2 restart >/dev/null 2>&1")==0
+end
+
 local function transact(cmd,q)
     local cfg=guard(q)
     if cmd=="restart" then
         check(cfg.enabled and cfg.selected==q.id and byid(cfg.profiles,q.id),"inactive")
-        check(os.execute("/etc/init.d/passwall2 restart >/dev/null 2>&1")==0,"restart")
+        check(restart(),"restart")
         return {restarted=true}
     end
-    check(cmd=="save" or cmd=="validate")
+    check(cmd=="save" or cmd=="validate" or cmd=="switch")
     local before=read(live)
     check(fs.mkdir(tmp.."/delta","0700"),"io")
     write(tmp.."/passwall2",before)
-    mutation(uci.cursor(tmp,tmp.."/delta"),q)
+    local c=uci.cursor(tmp,tmp.."/delta")
+    if cmd=="switch" then switch(c,q) else mutation(c,q) end
     if cmd=="validate" then return {valid=true} end
     local after=read(tmp.."/passwall2")
     guard(q)
     check(before==read(live),"conflict")
     -- Create the replacement on the same filesystem and make it private before the write.
-    check(not fs.lstat(staged),"locked")
-    local fd=check(require("nixio").open(staged,"w","0600"),"io")
-    fd:close()
-    write(staged,after)
-    check(read(staged)==after and read(live)==before,"conflict")
-    check(os.rename(staged,live),"io")
+    local ok,reason=pcall(function()
+        replace(after)
+        check(read(live)==before,"conflict")
+        check(os.rename(staged,live),"io")
+        if cmd=="switch" and not restart() then
+            check(read(live)==after,"conflict")
+            replace(before)
+            check(os.rename(staged,live),"io")
+            check(restart(),"restart")
+            error("reverted",0)
+        end
+    end)
+    if not ok then
+        if reason~="locked" then fs.unlink(staged) end
+        error(reason,0)
+    end
     return current()
 end
 local function main()
     local cmd=arg[1] or "list"
     if cmd=="list" then return current() end
-    check(cmd=="validate" or cmd=="save" or cmd=="restart")
+    check(cmd=="validate" or cmd=="save" or cmd=="restart" or cmd=="switch")
     check(arg[2] and #arg[2]<54000,"size")
     local request=json.parse(arg[2])
     check(fs.mkdir(tmp,"0700"),"locked")
