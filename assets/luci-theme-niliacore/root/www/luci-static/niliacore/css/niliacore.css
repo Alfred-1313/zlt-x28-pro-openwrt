@@ -4503,7 +4503,78 @@ html.proton-menu-side #menubar-inner {
     font-weight: 600 !important;
 }
 
-/* Network -> Interfaces: Crisp Single-Row Icon Buttons & Protect Core lan/wan/wan6 from Accidental Delete */
+/* Network -> Interfaces: Crisp Single-Row Icon Buttons, Live Status Headers, Readable Typography & Core/Guest Protection */
+body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row > td {
+    padding: 12px 16px !important;
+    vertical-align: middle !important;
+}
+body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row > td:nth-child(2) {
+    font-family: var(--nilia-font-sans) !important;
+    font-size: 13.5px !important;
+    font-weight: 500 !important;
+    line-height: 1.95 !important;
+    letter-spacing: 0 !important;
+    color: var(--nilia-fg) !important;
+    font-variant-numeric: tabular-nums !important;
+}
+body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row > td:nth-child(2) strong {
+    color: var(--nilia-fg-muted) !important;
+    font-weight: 600 !important;
+    font-size: 12.5px !important;
+    margin-inline-end: 4px !important;
+}
+body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row > td:nth-child(2) .nilia-iface-err-line {
+    color: var(--nilia-danger-fg) !important;
+    font-weight: 600 !important;
+}
+body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row > td:nth-child(2) .nilia-iface-err-line strong {
+    color: var(--nilia-danger-fg) !important;
+}
+body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row .ifacebox-head {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 8px !important;
+    padding: 8px 12px !important;
+    font-family: var(--nilia-font-sans) !important;
+    font-size: 14px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.01em !important;
+}
+body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row .ifacebox-body {
+    padding: 12px 16px !important;
+    font-family: var(--nilia-font-sans) !important;
+    font-size: 12.5px !important;
+    font-weight: 500 !important;
+    color: var(--nilia-fg-secondary) !important;
+}
+body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row[data-nilia-iface-live] .ifacebox-head::before {
+    content: "" !important;
+    width: 8px !important;
+    height: 8px !important;
+    border-radius: 50% !important;
+    background: currentColor !important;
+    flex-shrink: 0 !important;
+    opacity: 0.9 !important;
+}
+body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row[data-nilia-iface-live="up"] .ifacebox-head {
+    background: var(--nilia-iface-lan-bg) !important;
+    border-color: var(--nilia-iface-lan-border) !important;
+    color: var(--nilia-iface-lan-fg) !important;
+    text-shadow: none !important;
+}
+body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row[data-nilia-iface-live="error"] .ifacebox-head {
+    background: var(--nilia-iface-wan-bg) !important;
+    border-color: var(--nilia-iface-wan-border) !important;
+    color: var(--nilia-iface-wan-fg) !important;
+    text-shadow: none !important;
+}
+body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row[data-nilia-iface-live="down"] .ifacebox-head {
+    background: var(--nilia-iface-neutral-bg) !important;
+    border-color: var(--nilia-iface-neutral-border) !important;
+    color: var(--nilia-fg-muted) !important;
+    text-shadow: none !important;
+}
 body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row .cbi-section-actions {
     width: auto !important;
     min-width: 128px !important;
@@ -4529,11 +4600,33 @@ body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row .cbi
     border-radius: var(--nilia-radius-sm) !important;
     color: var(--nilia-fg-secondary) !important;
 }
+body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row .cbi-section-actions > div > button.cbi-button-edit {
+    order: 1 !important;
+    border-color: var(--nilia-border-accent-soft) !important;
+    color: var(--nilia-accent) !important;
+    background: var(--nilia-accent-soft) !important;
+}
+body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row .cbi-section-actions > div > button.reconnect {
+    order: 2 !important;
+}
+body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row .cbi-section-actions > div > button.down,
+body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row .cbi-section-actions > div > button.up {
+    order: 3 !important;
+}
+body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row .cbi-section-actions > div > button.cbi-button-remove {
+    order: 4 !important;
+}
 body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row .cbi-section-actions > div > button.cbi-button:hover {
     background: var(--nilia-accent-soft) !important;
     border-color: var(--nilia-border-accent-soft) !important;
     color: var(--nilia-accent) !important;
 }
+body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row .cbi-section-actions > div > button.cbi-button-edit:hover {
+    background: var(--nilia-accent) !important;
+    border-color: var(--nilia-accent) !important;
+    color: var(--nilia-on-accent) !important;
+}
+body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row .cbi-section-actions > div > button.down:hover,
 body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row .cbi-section-actions > div > button.cbi-button-remove:hover {
     background: var(--nilia-danger-bg) !important;
     border-color: var(--nilia-danger-border) !important;
@@ -4541,7 +4634,11 @@ body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row .cbi
 }
 body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row#cbi-network-lan > .cbi-section-actions > div > button.cbi-button-remove,
 body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row#cbi-network-wan > .cbi-section-actions > div > button.cbi-button-remove,
-body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row#cbi-network-wan6 > .cbi-section-actions > div > button.cbi-button-remove {
+body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row#cbi-network-wan6 > .cbi-section-actions > div > button.cbi-button-remove,
+body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row#cbi-network-guest > .cbi-section-actions > div > button.cbi-button-remove,
+body[data-page="admin-network-network"] #cbi-network .cbi-section-table-row#cbi-network-br_guest_dev > .cbi-section-actions > div > button.cbi-button-remove,
+body[data-page="admin-network-wireless"] #cbi-wireless tr#cbi-wireless-guest_2g button.remove,
+body[data-page="admin-network-wireless"] #cbi-wireless tr#cbi-wireless-guest_5g button.remove {
     display: none !important;
 }
 

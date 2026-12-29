@@ -627,7 +627,38 @@
         }
     }
 
-    /* Make Realtime Graphs -> Connections table scroll container keyboard-accessible */
+        /* Make Realtime Graphs -> Connections table scroll container keyboard-accessible */
+    function upgradeInterfaceStatusHeaders() {
+        var page = (document.body && document.body.dataset && document.body.dataset.page) || '';
+        if (page !== 'admin-network-network') return;
+        var rows = document.querySelectorAll('#cbi-network .cbi-section-table-row[data-sid]');
+        for (var i = 0; i < rows.length; i++) {
+            var row = rows[i];
+            if (!row.querySelector('.ifacebox-head')) continue;
+            var infoTd = row.querySelector('td:nth-child(2)');
+            var text = infoTd ? (infoTd.textContent || '') : '';
+            var hasErr = /\b(Error:|Unsupported protocol|Not present)\b|(خطا:|پروتکل پشتیبانی|وجود ندارد)/i.test(text);
+            var hasUp = /\b(Uptime:|IPv4:|IPv6:)\b|(مدت روشن بودن:|آی‌پی ۴:|آی‌پی ۶:)/i.test(text);
+            var isDisabled = /\b(Interface is disabled|Not connected)\b|(رابط غیرفعال|متصل نیست)/i.test(text);
+            var state = hasErr ? 'error' : ((hasUp && !isDisabled) ? 'up' : 'down');
+            if (row.getAttribute('data-nilia-iface-live') !== state) {
+                row.setAttribute('data-nilia-iface-live', state);
+            }
+            if (infoTd) {
+                var spans = infoTd.querySelectorAll('span');
+                for (var j = 0; j < spans.length; j++) {
+                    var st = spans[j].textContent || '';
+                    var isErrLine = /^\s*(Error:|خطا:)/i.test(st);
+                    if (isErrLine && !spans[j].classList.contains('nilia-iface-err-line')) {
+                        spans[j].classList.add('nilia-iface-err-line');
+                    } else if (!isErrLine && spans[j].classList.contains('nilia-iface-err-line')) {
+                        spans[j].classList.remove('nilia-iface-err-line');
+                    }
+                }
+            }
+        }
+    }
+
     function enhanceConnectionsScroll() {
         var page = (document.body && document.body.dataset && document.body.dataset.page) || '';
         if (page !== 'admin-status-realtime-connections') return;
@@ -707,6 +738,7 @@
                     sanitizeTooltips(document);
                     syncSpaSectionHeading();
                     protectVendorMounts();
+                    upgradeInterfaceStatusHeaders();
                     enhanceConnectionsScroll();
                     enhanceScrollableTables();
                 });
@@ -725,12 +757,14 @@
         sanitizeTooltips(document);
         syncSpaSectionHeading();
         protectVendorMounts();
+        upgradeInterfaceStatusHeaders();
         enhanceConnectionsScroll();
         enhanceScrollableTables();
         observeDynamicDom();
 
         var onSpa = function () {
             hideTooltip();
+            upgradeInterfaceStatusHeaders();
             enhanceConnectionsScroll();
             enhanceScrollableTables();
             setTimeout(function () {
@@ -740,6 +774,7 @@
                 upgradePollIndicator(document);
                 sanitizeTooltips(document);
                 protectVendorMounts();
+                upgradeInterfaceStatusHeaders();
                 enhanceConnectionsScroll();
                 enhanceScrollableTables();
             }, 60);
@@ -760,6 +795,7 @@
                 sanitizeTooltips(document);
                 syncSpaSectionHeading();
                 protectVendorMounts();
+                upgradeInterfaceStatusHeaders();
                 enhanceConnectionsScroll();
                 enhanceScrollableTables();
                 fixPlaceholderColspans();
