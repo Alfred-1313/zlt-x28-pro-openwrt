@@ -308,6 +308,7 @@ return view.extend({
 		var sensResp = res[3] || {};
 		var sensors  = Array.isArray(sensResp) ? sensResp : (Array.isArray(sensResp.sensors) ? sensResp.sensors : []);
 		var cpuStat  = (sensResp && sensResp.cpu && typeof sensResp.cpu.percent === 'number') ? sensResp.cpu : null;
+		var liveWired = Array.isArray(sensResp.wired) ? sensResp.wired : null;
 		var netDevs  = res[4] || {};
 		var swPorts  = Array.isArray(res[5]) ? res[5] : [];
 		var nets     = Array.isArray(res[6]) ? res[6] : [];
@@ -403,26 +404,26 @@ return view.extend({
 				});
 			}
 		}
-		var macHints = (hints && typeof hints.getMACHints === 'function') ? hints.getMACHints(false) : [];
-		if (Array.isArray(macHints)) {
-			for (var mi = 0; mi < macHints.length; mi++) {
-				var entry = macHints[mi];
-				var mmac = String(entry[0] || '').toUpperCase();
-				if (!mmac || wifiByMac[mmac] || selfMacs[mmac]) continue;
-				var mip = (hints && hints.getIPAddrByMACAddr(mmac)) || '';
-				// Skip router-owned IPs and bare IPv6 link-local interface entries without IPv4
-				if (!mip || selfIps[mip]) continue;
-				var rawName = entry[1] || '';
-				if (/^fe80::/i.test(rawName) || rawName === mip || rawName.toUpperCase() === mmac) rawName = '';
-				var hasLanHost = !!rawName;
+		// Strictly live wired Ethernet clients from kernel bridge FDB + non-FAILED ARP (never stale DHCP leases!)
+		if (Array.isArray(liveWired)) {
+			for (var li = 0; li < liveWired.length; li++) {
+				var lw = liveWired[li];
+				var lmac = String((lw && lw.mac) || '').toUpperCase();
+				if (!lmac || wifiByMac[lmac] || selfMacs[lmac]) continue;
+				var lip = (lw && lw.ip) || (hints && hints.getIPAddrByMACAddr(lmac)) || '';
+				if (lip && selfIps[lip]) continue;
+				var hName = (hints && hints.getHostnameByMACAddr(lmac)) || '';
+				if (/^fe80::/i.test(hName) || hName === lip || hName.toUpperCase() === lmac) hName = '';
+				var hasLHost = !!hName;
+				var portSub = (lw && lw.port) ? (lw.port + ' · ' + tr('Ethernet', 'اترنت')) : tr('Ethernet LAN', 'کابل اترنت LAN');
 				clientList.push({
-					name: hasLanHost ? rawName : tr('LAN Device', 'دستگاه اترنت'),
-					localizedName: !hasLanHost,
-					mac: mmac,
+					name: hasLHost ? hName : tr('LAN Device', 'دستگاه اترنت'),
+					localizedName: !hasLHost,
+					mac: lmac,
 					kind: 'lan',
-					sub: tr('Ethernet LAN', 'کابل اترنت LAN'),
-					topStat: mip,
-					subStat: mmac.slice(-8)
+					sub: portSub,
+					topStat: lip || tr('Wired', 'سیمی'),
+					subStat: lmac.slice(-8)
 				});
 			}
 		}
