@@ -6,10 +6,83 @@
 return view.extend({
 	_busy: false,
 
+	_toast: function(msg, type, ms) {
+		var n = ui.addNotification(null, E('p', msg), type || 'info');
+		if (n && ms !== 0) {
+			window.setTimeout(function() {
+				if (n && n.parentNode) n.parentNode.removeChild(n);
+			}, ms || 4500);
+		}
+		return n;
+	},
+
 	load: function() {
 		return fs.exec('/usr/bin/x28-tgbot', ['--status']).then(function(r) {
 			try { return JSON.parse((r && r.stdout) || '{}'); } catch (e) { return {}; }
 		}).catch(function() { return {}; });
+	},
+
+	_renderRouteState: function(info) {
+		if (!this._routeBadge || !this._routeMeta) return;
+		info = info || {};
+		if (info.checked) {
+			if (info.ok) {
+				this._routeBadge.className = 'nilia-pw2b-badge nilia-pw2b-ok';
+				this._routeBadge.textContent = info.bot_username
+					? ('@' + info.bot_username + ' · ' + _('Connected'))
+					: _('Telegram API Reachable');
+				var via = (info.route === 'passwall2-tproxy' || info.route === 'passwall2-socks5')
+					? _('Routed via PassWall 2')
+					: _('Direct WAN');
+				this._routeMeta.textContent = via + (info.pw2_node ? (' · ' + info.pw2_node) : '');
+			} else {
+				this._routeBadge.className = 'nilia-pw2b-badge nilia-pw2b-bad';
+				this._routeBadge.textContent = _('Telegram API Unreachable');
+				this._routeMeta.textContent = info.error || _('Enable PassWall 2 with Localhost Proxy to bypass Telegram filtering.');
+			}
+			return;
+		}
+		if (info.pw2_running && info.pw2_localhost_proxy) {
+			this._routeBadge.className = 'nilia-pw2b-badge nilia-pw2b-ok';
+			this._routeBadge.textContent = _('PassWall 2 Tunnel Ready');
+			this._routeMeta.textContent = _('Router Telegram traffic routes through PassWall 2') + (info.pw2_node ? (' (' + info.pw2_node + ')') : '');
+		} else if (info.pw2_running) {
+			this._routeBadge.className = 'nilia-pw2b-badge nilia-pw2b-warn';
+			this._routeBadge.textContent = _('PassWall 2 Localhost Proxy Off');
+			this._routeMeta.textContent = _('Enable Localhost Proxy in PassWall 2 so router Telegram traffic bypasses filtering.');
+		} else {
+			this._routeBadge.className = 'nilia-pw2b-badge nilia-pw2b-warn';
+			this._routeBadge.textContent = _('PassWall 2 Stopped');
+			this._routeMeta.textContent = _('In filtered regions, enable PassWall 2 or set a custom HTTPS API mirror.');
+		}
+	},
+
+	_handleCheck: function() {
+		if (this._busy) return;
+		this._busy = true;
+		this._checkBtn.disabled = true;
+		this._checkBtn.textContent = _('Checking…');
+		fs.exec('/usr/bin/x28-tgbot', ['--check']).then(L.bind(function(r) {
+			this._busy = false;
+			this._checkBtn.disabled = false;
+			this._checkBtn.textContent = _('Check Connection (PassWall 2)');
+			var d = {};
+			try { d = JSON.parse((r && r.stdout) || '{}'); } catch (e) {}
+			d.checked = true;
+			this._renderRouteState(d);
+			if (d.ok) {
+				this._toast(d.bot_username
+					? _('Telegram Bot @%s is reachable via PassWall 2!').format(d.bot_username)
+					: _('Telegram API is reachable!'), 'info', 4500);
+			} else {
+				this._toast(d.error || _('Telegram API check failed.'), 'danger', 6000);
+			}
+		}, this)).catch(L.bind(function(err) {
+			this._busy = false;
+			this._checkBtn.disabled = false;
+			this._checkBtn.textContent = _('Check Connection (PassWall 2)');
+			this._toast(_('Check failed: %s').format(err.message || err), 'danger', 5500);
+		}, this));
 	},
 
 	_handleSave: function() {
@@ -41,10 +114,10 @@ return view.extend({
 					this._tokIn.placeholder = _('Saved (leave blank to keep current token)');
 				}
 			} catch (e) {}
-			ui.addNotification(null, E('p', _('Telegram Bot & Alert settings saved (config protected 0600).')), 'info');
+			this._toast(_('Telegram Bot & Alert settings saved (config protected 0600).'), 'info', 4500);
 		}, this)).catch(L.bind(function(err) {
 			this._busy = false;
-			ui.addNotification(null, E('p', _('Save failed: %s').format(err.message || err)), 'danger');
+			this._toast(_('Save failed: %s').format(err.message || err), 'danger', 5500);
 		}, this));
 	},
 
@@ -60,15 +133,15 @@ return view.extend({
 			var d = {};
 			try { d = JSON.parse(r.stdout || '{}'); } catch (e) {}
 			if (r.code === 0 && d.ok) {
-				ui.addNotification(null, E('p', _('Test message delivered to your Telegram chat!')), 'info');
+				this._toast(_('Test message delivered to your Telegram chat!'), 'info', 4500);
 			} else {
-				ui.addNotification(null, E('p', d.error || _('Failed to send Telegram message.')), 'danger');
+				this._toast(d.error || _('Failed to send Telegram message.'), 'danger', 6000);
 			}
 		}, this)).catch(L.bind(function(err) {
 			this._busy = false;
 			this._testBtn.disabled = false;
 			this._testBtn.textContent = _('Send Test Alert');
-			ui.addNotification(null, E('p', _('Test failed: %s').format(err.message || err)), 'danger');
+			this._toast(_('Test failed: %s').format(err.message || err), 'danger', 5500);
 		}, this));
 	},
 
@@ -107,6 +180,16 @@ return view.extend({
 		this._aTemp = E('input', { id: 'tg_t', type: 'checkbox', checked: (st.alert_temp !== false) ? 'checked' : null });
 		this._aCli = E('input', { id: 'tg_c', type: 'checkbox', checked: (st.alert_new_client !== false) ? 'checked' : null });
 
+		this._routeBadge = E('span', { class: 'nilia-pw2b-badge nilia-pw2b-neutral' }, '—');
+		this._routeMeta = E('span', { class: 'nilia-pw2b-stat-sub' }, '');
+		this._renderRouteState(st);
+
+		this._checkBtn = E('button', {
+			type: 'button',
+			class: 'btn cbi-button cbi-button-neutral nilia-pw2b-btn',
+			click: L.bind(this._handleCheck, this)
+		}, _('Check Connection (PassWall 2)'));
+
 		this._testBtn = E('button', {
 			type: 'button',
 			class: 'btn cbi-button cbi-button-action nilia-pw2b-btn',
@@ -129,6 +212,17 @@ return view.extend({
 			E('div', { class: 'cbi-map-descr' },
 				_('Control your modem remotely via Telegram, forward incoming SIM OTP SMS messages automatically, and receive instant alerts on quota, failover, temperature, or new Wi-Fi devices. Strict Chat ID allowlist enforced.')),
 			E('div', { class: 'cbi-section nilia-pw2b-card' }, [
+				E('div', { class: 'nilia-pw2b-topbar', style: 'margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--nilia-border-subtle);' }, [
+					E('div', { class: 'nilia-pw2b-stat' }, [
+						E('span', { class: 'nilia-pw2b-stat-lbl' }, _('Telegram Routing via PassWall 2')),
+						E('div', { class: 'nilia-qov-nums' }, [this._routeBadge]),
+						this._routeMeta
+					]),
+					E('div', { class: 'nilia-pw2b-controls' }, [
+						this._checkBtn,
+						this._testBtn
+					])
+				]),
 				E('div', { class: 'nilia-suite-formgrid' }, [
 					E('label', { class: 'nilia-pw2b-autolabel nilia-suite-span2' }, [this._enChk, E('span', {}, _('Enable Telegram Bot & Instant Alerts (1-min cron tick)'))]),
 					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Bot Token (@BotFather)')), this._tokIn]),
@@ -146,8 +240,7 @@ return view.extend({
 				]),
 				E('div', { class: 'nilia-pw2b-autorow' }, [
 					E('div', { class: 'nilia-pw2b-controls' }, [
-						E('button', { type: 'button', class: 'btn cbi-button cbi-button-positive important nilia-pw2b-btn', click: L.bind(this._handleSave, this) }, _('Save Settings')),
-						this._testBtn
+						E('button', { type: 'button', class: 'btn cbi-button cbi-button-positive important nilia-pw2b-btn', click: L.bind(this._handleSave, this) }, _('Save Settings'))
 					])
 				])
 			]),

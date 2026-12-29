@@ -1,7 +1,7 @@
 #!/bin/sh
 # X28 Lightweight Telegram Bot, Remote SMS OTP Reader & Instant Alerts Engine
 # Single-pass cron tick (zero permanent RAM footprint). Strict chat_id allowlist.
-# Usage: x28-tgbot [--tick | --status | --test | --save ... | --notify <msg>]
+# Usage: x28-tgbot [--tick | --status | --check | --test | --save ... | --notify <msg>]
 
 STATE_DIR="/tmp/x28-tgbot"
 LOCK_FILE="${STATE_DIR}/lock"
@@ -34,10 +34,53 @@ get_wan_dev() {
 	printf '%s' "$d"
 }
 
+pw2_info() {
+	PW2_RUN=0
+	PW2_LPROXY=$(uci -q get passwall2.@global[0].localhost_proxy 2>/dev/null || echo 0)
+	PW2_SOCKS_PORT=$(uci -q get passwall2.@global[0].node_socks_port 2>/dev/null || echo 1070)
+	PW2_NODE=""
+	PW2_SOCKS_READY=0
+	if pgrep -f "/xray" >/dev/null 2>&1 || pgrep -x xray >/dev/null 2>&1 || pgrep -f "/sing-box" >/dev/null 2>&1 || pgrep -x sing-box >/dev/null 2>&1; then
+		PW2_RUN=1
+		local gn dn
+		gn=$(uci -q get passwall2.@global[0].node 2>/dev/null)
+		dn=$(uci -q get "passwall2.${gn}.default_node" 2>/dev/null)
+		PW2_NODE=$(uci -q get "passwall2.${dn:-$gn}.remarks" 2>/dev/null || echo "active")
+		if [ -n "$PW2_SOCKS_PORT" ] && grep -q ":$(printf '%04X' "$PW2_SOCKS_PORT" 2>/dev/null) " /proc/net/tcp 2>/dev/null; then
+			PW2_SOCKS_READY=1
+		fi
+	fi
+}
+
+tg_curl() {
+	# Routes through PassWall 2 automatically:
+	# 1. If PassWall 2 localhost_proxy=1 is running, normal curl transparently uses PassWall 2 TPROXY.
+	# 2. If localhost_proxy=0 (or transparent attempt fails) and PassWall 2 SOCKS5 is listening, retry via --socks5-hostname.
+	pw2_info
+	if [ "$PW2_RUN" = "1" ] && [ "$PW2_LPROXY" = "1" ]; then
+		printf 'passwall2-tproxy' > "${STATE_DIR}/last_route" 2>/dev/null
+		if curl -4 -fsS --connect-timeout 6 --max-time 12 "$@"; then
+			return 0
+		fi
+		if [ "$PW2_SOCKS_READY" = "1" ]; then
+			printf 'passwall2-socks5' > "${STATE_DIR}/last_route" 2>/dev/null
+			curl -4 -fsS --connect-timeout 6 --max-time 12 --socks5-hostname "127.0.0.1:${PW2_SOCKS_PORT}" "$@" && return 0
+		fi
+		return 1
+	elif [ "$PW2_RUN" = "1" ] && [ "$PW2_SOCKS_READY" = "1" ]; then
+		printf 'passwall2-socks5' > "${STATE_DIR}/last_route" 2>/dev/null
+		curl -4 -fsS --connect-timeout 6 --max-time 12 --socks5-hostname "127.0.0.1:${PW2_SOCKS_PORT}" "$@" && return 0
+		return 1
+	else
+		printf 'direct' > "${STATE_DIR}/last_route" 2>/dev/null
+		curl -4 -fsS --connect-timeout 6 --max-time 12 "$@"
+	fi
+}
+
 tg_send() {
 	local text="$1" resp ok
 	[ -n "$BOT_TOKEN" ] && [ -n "$CHAT_ID" ] || return 1
-	resp=$(curl -4 -fsS --connect-timeout 6 --max-time 12 \
+	resp=$(tg_curl \
 		-X POST "${API_BASE}/bot${BOT_TOKEN}/sendMessage" \
 		--data-urlencode "chat_id=${CHAT_ID}" \
 		--data-urlencode "text=${text}" \
@@ -62,7 +105,7 @@ build_status_text() {
 	elif [ -s /tmp/x28-pw2-watchdog.state ]; then
 		pw2_st="$(head -n 1 /tmp/x28-pw2-watchdog.state)"
 	fi
-	temp_c=$(awk '{if($1>1000 && $1<120000) { printf "%.1f°C", $1/1000; exit }}' /sys/class/thermal/thermal_zone*/temp 2>/dev/null)
+	temp_c=$(awk '{if($1>1000 && $1<120000) { printf "%.1fÃ‚Â°C", $1/1000; exit }}' /sys/class/thermal/thermal_zone*/temp 2>/dev/null)
 	printf "Router: %s\nUptime: %s\nRAM: %s\nTemp: %s\nWAN IP: %s\nPassWall 2: %s" \
 		"$HOST" "${up:-?}" "${mem:-?}" "${temp_c:-?}" "${wan_ip:-offline}" "$pw2_st"
 }
@@ -84,8 +127,12 @@ build_quota_text() {
 local jsonc = require("luci.jsonc")
 local d = jsonc.parse(io.read("*a") or "") or {}
 if not d.cap_gb then print("Quota tracker unavailable"); os.exit(0) end
+local cap = tonumber(d.cap_gb) or 0
+local head = (cap > 0)
+	and string.format("SIM Quota (%s): %.2f / %d GB (%.1f%%)", d.wan_dev or "wan", d.used_gb or 0, cap, d.used_pct or 0)
+	or string.format("SIM Quota (%s): %.2f GB (Unlimited)", d.wan_dev or "wan", d.used_gb or 0)
 local lines = {
-	string.format("SIM Quota (%s): %.2f / %d GB (%.1f%%)", d.wan_dev or "wan", d.used_gb or 0, d.cap_gb or 0, d.used_pct or 0),
+	head,
 	string.format("DL: %.2f GB | UL: %.2f GB", d.rx_gb or 0, d.tx_gb or 0),
 	string.format("Avg: %.2f GB/day | Resets: %s (%d d left)", d.daily_avg_gb or 0, d.next_reset or "-", d.days_left or 0)
 }
@@ -187,7 +234,7 @@ handle_command() {
 poll_updates() {
 	local offset=0 resp
 	[ -s "$OFFSET_FILE" ] && offset=$(cat "$OFFSET_FILE" 2>/dev/null)
-	resp=$(curl -4 -sS --connect-timeout 5 --max-time 10 \
+	resp=$(tg_curl \
 		"${API_BASE}/bot${BOT_TOKEN}/getUpdates?offset=${offset}&timeout=0&limit=10" 2>/dev/null)
 	[ -n "$resp" ] || return 0
 
@@ -283,7 +330,7 @@ if w then w:close(); os.rename(sf .. ".tmp", sf) end
 			local tflag="${STATE_DIR}/temp_alert"
 			if [ ! -f "$tflag" ] || [ -n "$(find "$tflag" -mmin +30 2>/dev/null)" ]; then
 				touch "$tflag"
-				tg_send "$(printf "[%s Thermal Alert]\nModem SoC reached %d°C (threshold %d°C)" "$HOST" "$max_c" "$TEMP_TH")"
+				tg_send "$(printf "[%s Thermal Alert]\nModem SoC reached %dÃ‚Â°C (threshold %dÃ‚Â°C)" "$HOST" "$max_c" "$TEMP_TH")"
 			fi
 		fi
 	fi
@@ -344,11 +391,65 @@ if w then w:close(); os.rename(sf .. ".tmp", sf) end
 	fi
 }
 
+cmd_check() {
+	load_cfg
+	pw2_info
+	local t0 t1 ms resp ok_flag bot_user err_msg=""
+	t0=$(date +%s 2>/dev/null || echo 0)
+	if [ -n "$BOT_TOKEN" ]; then
+		resp=$(tg_curl "${API_BASE}/bot${BOT_TOKEN}/getMe" 2>/dev/null)
+		if [ -n "$resp" ]; then
+			ok_flag=$(printf '%s' "$resp" | jsonfilter -e '@.ok' 2>/dev/null)
+			bot_user=$(printf '%s' "$resp" | jsonfilter -e '@.result.username' 2>/dev/null)
+		fi
+		if [ "$ok_flag" != "true" ]; then
+			if [ "$PW2_RUN" != "1" ]; then
+				err_msg="Telegram API unreachable and PassWall 2 is stopped. Enable PassWall 2 (or set a custom API mirror) to reach Telegram."
+			elif [ "$PW2_LPROXY" != "1" ] && [ "$PW2_SOCKS_READY" != "1" ]; then
+				err_msg="PassWall 2 is running, but Localhost Proxy is disabled. Enable Localhost Proxy in PassWall 2 Basic Settings so router traffic reaches Telegram."
+			else
+				err_msg="Telegram API check failed (verify Bot Token and PassWall 2 active proxy node)."
+			fi
+		fi
+	else
+		if tg_curl -o /dev/null "${API_BASE}/" 2>/dev/null; then
+			ok_flag="true"
+		else
+			ok_flag="false"
+			if [ "$PW2_RUN" != "1" ]; then
+				err_msg="Telegram API unreachable and PassWall 2 is stopped."
+			else
+				err_msg="Cannot reach ${API_BASE} via PassWall 2."
+			fi
+		fi
+	fi
+	t1=$(date +%s 2>/dev/null || echo "$t0")
+	ms=$(( (t1 - t0) * 1000 ))
+	local used_route
+	used_route=$(cat "${STATE_DIR}/last_route" 2>/dev/null || echo "direct")
+	TG_OK="$ok_flag" TG_USER="$bot_user" TG_ROUTE="$used_route" TG_PW2="$PW2_RUN" \
+	TG_LP="$PW2_LPROXY" TG_NODE="$PW2_NODE" TG_MS="$ms" TG_ERR="$err_msg" lua -e '
+local jsonc = require("luci.jsonc")
+print(jsonc.stringify({
+	ok = os.getenv("TG_OK") == "true",
+	bot_username = os.getenv("TG_USER") or "",
+	route = os.getenv("TG_ROUTE") or "direct",
+	pw2_running = os.getenv("TG_PW2") == "1",
+	pw2_localhost_proxy = os.getenv("TG_LP") == "1",
+	pw2_node = os.getenv("TG_NODE") or "",
+	latency_ms = tonumber(os.getenv("TG_MS")) or 0,
+	error = os.getenv("TG_ERR") or ""
+}))
+'
+}
+
 cmd_status() {
 	load_cfg
+	pw2_info
 	TG_EN="$ENABLED" TG_HAS_TOK="$( [ -n "$BOT_TOKEN" ] && echo 1 || echo 0 )" TG_CHAT="$CHAT_ID" \
 	TG_API="$API_BASE" TG_SMS="$ALERT_SMS" TG_QUOTA="$ALERT_QUOTA" TG_WAN="$ALERT_WAN" \
-	TG_FAIL="$ALERT_FAILOVER" TG_TEMP="$ALERT_TEMP" TG_CLI="$ALERT_CLIENT" TG_TH="$TEMP_TH" lua -e '
+	TG_FAIL="$ALERT_FAILOVER" TG_TEMP="$ALERT_TEMP" TG_CLI="$ALERT_CLIENT" TG_TH="$TEMP_TH" \
+	TG_PW2="$PW2_RUN" TG_LP="$PW2_LPROXY" TG_NODE="$PW2_NODE" lua -e '
 local jsonc = require("luci.jsonc")
 print(jsonc.stringify({
 	enabled = os.getenv("TG_EN") == "1",
@@ -361,7 +462,10 @@ print(jsonc.stringify({
 	alert_failover = os.getenv("TG_FAIL") == "1",
 	alert_temp = os.getenv("TG_TEMP") == "1",
 	alert_new_client = os.getenv("TG_CLI") == "1",
-	temp_threshold = tonumber(os.getenv("TG_TH")) or 82
+	temp_threshold = tonumber(os.getenv("TG_TH")) or 82,
+	pw2_running = os.getenv("TG_PW2") == "1",
+	pw2_localhost_proxy = os.getenv("TG_LP") == "1",
+	pw2_node = os.getenv("TG_NODE") or ""
 }))
 '
 }
@@ -369,6 +473,9 @@ print(jsonc.stringify({
 case "${1:-status}" in
 	--status|status)
 		cmd_status
+		;;
+	--check)
+		cmd_check
 		;;
 	--tick)
 		load_cfg
