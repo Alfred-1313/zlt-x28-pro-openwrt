@@ -662,8 +662,7 @@ html[dir="rtl"] .alert-message.proton-alert-floating[data-proton-managed="true"]
 
 		{%
 			let __rawHost = trim(boardinfo.hostname ?? '');
-			let __hostSlug = lc(replace(__rawHost, /[^a-zA-Z0-9]/g, ''));
-			let __deviceBadge = (!__rawHost || __hostSlug == 'niliacore') ? 'X28 Pro' : __rawHost;
+			let __deviceBadge = __rawHost ? __rawHost : 'X28 Pro';
 		-%}
 		<span class="hostname"><a class="nilia-brand-link" href="{{ dispatcher.build_url('admin/status/overview') }}" dir="ltr" data-nilia-no-i18n="1"><svg class="nilia-brand-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect class="nilia-brand-mark-bg" width="32" height="32" rx="8"/><path class="nilia-brand-mark-fg" d="M9.5 22.5V9.8L22.5 22.2V14.8" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle class="nilia-brand-mark-dot" cx="22.5" cy="9.5" r="2.4"/></svg><span class="nilia-brand-text"><span class="nilia-brand-name">Nilia</span><span class="nilia-brand-sub">Core</span></span><span class="nilia-brand-device" title="{{ entityencode(__rawHost || 'ZLT X28 Pro', true) }}">{{ striptags(__deviceBadge) }}</span></a></span>
 		<div id="mainmenu"></div>

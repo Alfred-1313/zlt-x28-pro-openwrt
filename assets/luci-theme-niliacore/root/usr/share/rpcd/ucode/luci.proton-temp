@@ -9,9 +9,66 @@
 import { readfile, lsdir, realpath, stat, popen } from 'fs';
 import { cursor } from 'uci';
 
-// Storage for peak temperatures & CPU /proc/stat delta (persists while rpcd is running)
+// Storage for peak temperatures, CPU /proc/stat delta, and mtime-cached counters (persists while rpcd is running)
 let peakTemps = {};
 let prevCpuStat = null;
+let adblockCache = { mtime: -1, size: -1, blocked: 0 };
+let smsCache = { mtime: -1, size: -1, count: 0 };
+
+function getAdblockStatus() {
+	let uci = cursor();
+	uci.load('adblock-fast');
+	let enabled = (uci.get('adblock-fast', 'config', 'enabled') == '1');
+	if (!enabled)
+		return { enabled: false, blocked: 0 };
+
+	let p = '/var/run/adblock-fast/dnsmasq.servers';
+	let st = stat(p);
+	if (!st)
+		return { enabled: true, blocked: 0 };
+
+	if (st.mtime != adblockCache.mtime || st.size != adblockCache.size) {
+		let count = 0;
+		let h = popen('wc -l < ' + p + ' 2>/dev/null', 'r');
+		if (h) {
+			let raw = trim(h.read('all') || '');
+			h.close();
+			let n = +raw;
+			if (n == n && n >= 0) count = int(n);
+		}
+		adblockCache = { mtime: st.mtime, size: st.size, blocked: count };
+	}
+	return { enabled: true, blocked: adblockCache.blocked };
+}
+
+function getSmsStatus() {
+	let p = '/etc/x28-telephony/messages';
+	let st = stat(p);
+	if (!st)
+		return { count: 0 };
+
+	if (st.mtime != smsCache.mtime || st.size != smsCache.size) {
+		let raw = readfile(p) || '';
+		let groups = {};
+		let count = 0;
+		for (let line in split(raw, '\n')) {
+			if (!length(trim(line))) continue;
+			let cols = split(line, '\t');
+			let ref = cols[5] || '';
+			if (length(ref) > 0) {
+				let k = (cols[1] || '') + '/' + (cols[2] || '') + '/' + ref + '/' + (cols[6] || '');
+				if (!groups[k]) {
+					groups[k] = true;
+					count++;
+				}
+			} else {
+				count++;
+			}
+		}
+		smsCache = { mtime: st.mtime, size: st.size, count: count };
+	}
+	return { count: smsCache.count };
+}
 
 function getCpuUsage() {
 	let raw = readfile('/proc/stat');
@@ -479,7 +536,13 @@ function getSensors() {
 	for (let ms in getModemSensors())
 		push(sensors, ms);
 
-	return { sensors: sensors, cpu: getCpuUsage(), wired: getLiveWiredClients() };
+	return {
+		sensors: sensors,
+		cpu: getCpuUsage(),
+		wired: getLiveWiredClients(),
+		adblock: getAdblockStatus(),
+		sms: getSmsStatus()
+	};
 }
 
 // Reset all peak temperatures

@@ -8866,3 +8866,112 @@ html[dir="rtl"] .nilia-cp-client-stat .nilia-cp-rf-val {
 .nilia-cp-link:hover {
     text-decoration: underline;
 }
+.nilia-cp-hdr-links {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.nilia-cp-rf-link {
+    text-decoration: none !important;
+    color: inherit !important;
+    cursor: pointer;
+    transition: border-color var(--nilia-dur-micro) var(--nilia-ease-out),
+                background-color var(--nilia-dur-micro) var(--nilia-ease-out);
+}
+.nilia-cp-rf-link:hover,
+.nilia-cp-rf-link:focus-visible {
+    border-color: var(--nilia-border-strong);
+    background: var(--nilia-surface-3);
+}
+.nilia-cp-stat-link {
+    text-decoration: none !important;
+    color: inherit !important;
+    cursor: pointer;
+    transition: border-color var(--nilia-dur-micro) var(--nilia-ease-out),
+                background-color var(--nilia-dur-micro) var(--nilia-ease-out);
+}
+.nilia-cp-stat-link:hover,
+.nilia-cp-stat-link:focus-visible {
+    border-color: var(--nilia-border-strong);
+    background: var(--nilia-surface-3);
+}
+.nilia-cp-stat-sub {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--nilia-fg-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.nilia-cp-inline-link {
+    text-decoration: none !important;
+    transition: color var(--nilia-dur-micro) var(--nilia-ease-out);
+}
+.nilia-cp-inline-link:hover,
+.nilia-cp-inline-link:focus-visible {
+    color: var(--nilia-accent) !important;
+    text-decoration: underline !important;
+}
+.nilia-cp-stat-dual .nilia-cp-vpn-stat-val {
+    font-family: var(--nilia-font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--nilia-fg);
+    text-align: start;
+}
+html[dir="rtl"] .nilia-cp-stat-dual .nilia-cp-vpn-stat-val {
+    text-align: right;
+}
+
+/* Micro-polish: clean ellipsis + breathing room on custom suite selects (LTR & RTL) */
+select.nilia-pw2b-sel,
+:root[data-theme="light"] select.nilia-pw2b-sel,
+html[dir="rtl"] select.nilia-pw2b-sel {
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 38px !important;
+    min-height: 38px !important;
+    line-height: 36px !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    padding-inline-start: 12px !important;
+    padding-inline-end: 34px !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
+    background-repeat: no-repeat !important;
+    background-position: right 10px center !important;
+    background-size: 16px 16px !important;
+}
+:root[data-theme="light"] select.nilia-pw2b-sel {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
+}
+html[dir="rtl"] select.nilia-pw2b-sel,
+:root[dir="rtl"] select.nilia-pw2b-sel,
+:root[data-theme="light"][dir="rtl"] select.nilia-pw2b-sel {
+    background-position: left 10px center !important;
+    text-align: right !important;
+}
+@media (min-width: 801px) {
+    html:not(.proton-menu-side) #mainmenu .mainmenu.l1 > li:not(:hover):not(:focus-within) > ul.l2 {
+        display: none !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }
+}
+html[dir="rtl"] .nilia-cp-client-sub[dir="ltr"] {
+    text-align: right;
+}
+
+/* Micro-polish: eliminate spurious vertical scrollbar & nested border inside card tables (e.g. Telegram Bot Commands) */
+.nilia-pw2b-table-wrap > .nilia-table-scroll {
+    max-height: none !important;
+    overflow-y: visible !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+}

@@ -81,6 +81,13 @@ function fmtRat(rat) {
 	return r;
 }
 
+function fmtCompactCount(n) {
+	n = Math.max(0, parseInt(n, 10) || 0);
+	if (n >= 1000000) return isFa() ? (faDigits((n / 1000000).toFixed(1)) + ' میلیون') : ((n / 1000000).toFixed(1) + 'M');
+	if (n >= 1000) return isFa() ? (faDigits(Math.round(n / 1000)) + ' هزار') : (Math.round(n / 1000) + 'k');
+	return faDigits(n);
+}
+
 function fmtBytes(b) {
 	b = Number(b || 0);
 	if (b >= 1073741824) return (b / 1073741824).toFixed(2) + ' GB';
@@ -309,6 +316,8 @@ return view.extend({
 		var sensors  = Array.isArray(sensResp) ? sensResp : (Array.isArray(sensResp.sensors) ? sensResp.sensors : []);
 		var cpuStat  = (sensResp && sensResp.cpu && typeof sensResp.cpu.percent === 'number') ? sensResp.cpu : null;
 		var liveWired = Array.isArray(sensResp.wired) ? sensResp.wired : null;
+		var adblockStat = (sensResp && sensResp.adblock) ? sensResp.adblock : { enabled: false, blocked: 0 };
+		var smsStat = (sensResp && sensResp.sms) ? sensResp.sms : { count: 0 };
 		var netDevs  = res[4] || {};
 		var swPorts  = Array.isArray(res[5]) ? res[5] : [];
 		var nets     = Array.isArray(res[6]) ? res[6] : [];
@@ -399,6 +408,7 @@ return view.extend({
 					mac: mac,
 					kind: 'wifi',
 					sub: isG ? (bandTag + ' · ' + tr('Guest', 'مهمان')) : (bandTag + ' · Wi-Fi 6'),
+					subLtr: !isG,
 					topStat: rateMbps > 0 ? (rateMbps + ' Mbps') : (wIp || tr('Connected', 'متصل')),
 					subStat: (bss.signal != null) ? (bss.signal + ' dBm') : (wIp || '')
 				});
@@ -496,13 +506,13 @@ return view.extend({
 			]);
 		}
 
-		// ── 2. Update Hero Right: PassWall 2 / Iran Shunt ──────────
+		// ── 2. Update Hero Right: VPN & Routing ────────────────────
 		var vpnUp = !!(vpn.pw2_enabled && vpn.xray_running);
 		var protoStr = vpn.active_proto ? String(vpn.active_proto).toUpperCase() : '';
 		if (r.vpnSub) {
 			r.vpnSub.textContent = vpnUp
-				? (protoStr ? ('Xray · ' + protoStr) : tr('Active Proxy Tunnel', 'تونل پروکسی فعال'))
-				: tr('Direct ISP Connection', 'اتصال مستقیم اپراتور');
+				? (protoStr ? ('PassWall 2 · Xray ' + protoStr) : 'PassWall 2 · Xray')
+				: tr('PassWall 2 · Direct ISP', 'PassWall 2 · اتصال مستقیم');
 		}
 		if (r.vpnPill) {
 			r.vpnPill.className = 'nilia-cp-pill ' + (vpnUp ? 'is-good' : 'is-warn');
@@ -517,32 +527,57 @@ return view.extend({
 		if (r.vpnShuntPill) {
 			r.vpnShuntPill.style.display = vpn.shunt_active ? '' : 'none';
 		}
-		if (r.vpnStats) {
-			var iranDirect = (vpn.shunt_iran === '_direct');
-			var adsBlocked = (vpn.shunt_ads === '_blackhole');
-			var savedWg = Array.isArray(vpn.nodes) ? vpn.nodes.length : 0;
-			var protonTotal = (vpn.proton_api && Number(vpn.proton_api.total_servers)) || 0;
-			var poolVal = protonTotal > 0
-				? tr(savedWg + ' WG · ' + protonTotal + ' Proton', faDigits(savedWg) + ' وایرگارد · ' + faDigits(protonTotal) + ' پروتون')
-				: tr(savedWg + ' saved WG', faDigits(savedWg) + ' وایرگارد ذخیره');
-			dom.content(r.vpnStats, [
-				E('div', { 'class': 'nilia-cp-vpn-stat' }, [
-					E('div', { 'class': 'nilia-cp-rf-lbl' }, tr('Iran Policy', 'سیاست ایران')),
-					E('div', { 'class': 'nilia-cp-vpn-stat-val' }, [
-						E('span', { 'class': 'nilia-cp-dot ' + (iranDirect ? 'is-good' : 'is-warn') }),
-						iranDirect ? tr('Direct Bypass', 'عبور مستقیم') : tr('All Proxied', 'همه از پروکسی')
-					])
-				]),
-				E('div', { 'class': 'nilia-cp-vpn-stat' }, [
-					E('div', { 'class': 'nilia-cp-rf-lbl' }, adsBlocked ? tr('AdBlock · Pool', 'ضدتبلیغ · سرورها') : tr('Node Pool', 'مخزن سرورها')),
-					E('div', { 'class': 'nilia-cp-vpn-stat-val' }, poolVal)
-				])
-			]);
-		}
 		if (r.vpnRouted) {
 			r.vpnRouted.textContent = vpnUp
-				? tr(totalClients + (totalClients === 1 ? ' device routed' : ' devices routed'), faDigits(totalClients) + ' دستگاه متصل به شانت')
-				: tr('Proxy bypassed — direct ISP', 'پروکسی متوقف — اینترنت مستقیم');
+				? tr(totalClients + (totalClients === 1 ? ' device routed' : ' devices routed'), faDigits(totalClients) + ' دستگاه در شانت')
+				: tr('Direct ISP', 'اتصال مستقیم');
+		}
+		if (r.vpnStats) {
+			var iranDirect = (vpn.shunt_iran === '_direct');
+			var abOn = !!(adblockStat && adblockStat.enabled);
+			var abCnt = Number((adblockStat && adblockStat.blocked) || 0);
+			var abSub = abOn
+				? (abCnt > 0
+					? tr('AdBlock · ' + fmtCompactCount(abCnt) + ' blocked', 'ضدتبلیغ · ' + fmtCompactCount(abCnt) + ' دامنه')
+					: tr('AdBlock Fast · Active', 'ضدتبلیغ · فعال'))
+				: tr('AdBlock Fast · Off', 'ضدتبلیغ · خاموش');
+
+			var usedGb = Number((quota && quota.used_gb) || 0);
+			var capGbVal = Number((quota && quota.cap_gb) || 0);
+			var quotaText = capGbVal > 0
+				? (usedGb.toFixed(2) + ' / ' + capGbVal + ' GB')
+				: (usedGb.toFixed(2) + ' GB');
+			var smsCnt = Number((smsStat && smsStat.count) || 0);
+			var smsText = tr(smsCnt + (smsCnt === 1 ? ' SMS' : ' SMS'), faDigits(smsCnt) + ' پیامک');
+
+			dom.content(r.vpnStats, [
+				E('a', {
+					'class': 'nilia-cp-vpn-stat nilia-cp-stat-link',
+					'href': L.url('admin', 'services', 'adblock-fast'),
+					'title': tr('Open AdBlock Fast', 'باز کردن ضدتبلیغ')
+				}, [
+					E('div', { 'class': 'nilia-cp-rf-lbl' }, tr('Routing & AdBlock', 'مسیریابی و ضدتبلیغ')),
+					E('div', { 'class': 'nilia-cp-vpn-stat-val' }, [
+						E('span', { 'class': 'nilia-cp-dot ' + (iranDirect ? 'is-good' : 'is-warn') }),
+						iranDirect ? tr('Iran Direct', 'ایران مستقیم') : tr('All Proxied', 'همه از پروکسی')
+					]),
+					E('div', { 'class': 'nilia-cp-stat-sub' }, abSub)
+				]),
+				E('div', { 'class': 'nilia-cp-vpn-stat nilia-cp-stat-dual' }, [
+					E('div', { 'class': 'nilia-cp-rf-lbl' }, tr('SIM Quota & SMS', 'حجم سیم‌کارت و پیامک')),
+					E('a', {
+						'class': 'nilia-cp-vpn-stat-val nilia-cp-inline-link',
+						'href': L.url('admin', 'status', 'quota'),
+						'dir': 'ltr',
+						'title': tr('Open SIM Quota & Traffic', 'مشاهده حجم سیم‌کارت و ترافیک')
+					}, quotaText),
+					E('a', {
+						'class': 'nilia-cp-stat-sub nilia-cp-inline-link',
+						'href': L.url('admin', 'services', 'telephony', 'messages'),
+						'title': tr('Open SMS & SIM Hub', 'مشاهده پیامک‌ها')
+					}, tr('Inbox · ', 'صندوق پیامک · ') + smsText)
+				])
+			]);
 		}
 
 		// ── 3. Optional Active Cell Lock / SIM Quota Ribbon ────────
@@ -809,10 +844,12 @@ return view.extend({
 				var nodes = shown.map(function(c) {
 					var nameAttrs = { 'class': 'nilia-cp-client-name' };
 					if (!c.localizedName) nameAttrs.dir = 'ltr';
+					var subAttrs = { 'class': 'nilia-cp-client-sub' };
+					if (c.subLtr) subAttrs.dir = 'ltr';
 					return E('div', { 'class': 'nilia-cp-client-row' }, [
 						E('div', { 'style': 'min-width:0;' }, [
 							E('div', nameAttrs, c.name),
-							E('div', { 'class': 'nilia-cp-client-sub' }, c.sub)
+							E('div', subAttrs, c.sub)
 						]),
 						E('div', { 'class': 'nilia-cp-client-stat' }, [
 							E('div', { 'class': 'nilia-cp-rf-val', 'dir': 'ltr' }, c.topStat),
@@ -866,19 +903,23 @@ return view.extend({
 
 		// Hero Left refs
 		r.wanDot    = E('span', { 'class': 'nilia-cp-dot' });
-		r.ratPill   = E('a', { 'class': 'nilia-cp-pill is-good', 'href': L.url('admin', 'status', 'rf'), 'style': 'text-decoration:none;' }, '5G / 4G');
+		r.ratPill   = E('a', { 'class': 'nilia-cp-pill is-good', 'href': L.url('admin', 'status', 'rf'), 'style': 'text-decoration:none;' }, '4G / 5G');
 		r.wanMeta   = E('div', { 'class': 'nilia-cp-meta-row' });
 		r.dlVal     = E('div', { 'class': 'nilia-cp-rate-dl' }, '0.00');
 		r.ulVal     = E('div', { 'class': 'nilia-cp-rate-ul' }, '0.00');
 		r.totVal    = E('div', { 'class': 'nilia-cp-rate-tot' });
 		r.sparkHost = E('div', {});
-		r.rfStrip   = E('div', { 'class': 'nilia-cp-rf-strip' });
+		r.rfStrip   = E('a', {
+			'class': 'nilia-cp-rf-strip nilia-cp-rf-link',
+			'href': L.url('admin', 'status', 'rf'),
+			'title': tr('Open Signal & RF Advisor', 'مشاهده سیگنال و مشاور آنتن')
+		});
 
-		var heroWan = E('section', { 'class': 'nilia-cp-card', 'aria-label': tr('WAN and 5G Telemetry', 'ترافیک WAN و سیگنال 5G') }, [
+		var heroWan = E('section', { 'class': 'nilia-cp-card', 'aria-label': tr('Cellular Internet', 'اینترنت و سیگنال موبایل') }, [
 			E('div', { 'class': 'nilia-cp-card-hdr' }, [
 				E('div', { 'class': 'nilia-cp-card-title-wrap' }, [
 					r.wanDot,
-					E('h1', { 'class': 'nilia-cp-hero-title' }, tr('WAN & 5G NR Telemetry', 'ترافیک WAN و سیگنال 5G')),
+					E('h1', { 'class': 'nilia-cp-hero-title' }, tr('Cellular Internet', 'اینترنت و سیگنال موبایل')),
 					r.ratPill
 				]),
 				r.wanMeta
@@ -900,13 +941,13 @@ return view.extend({
 			r.rfStrip
 		]);
 
-		// Hero Right refs (PassWall 2 / Iran Shunt)
-		r.vpnSub       = E('div', { 'class': 'nilia-cp-vpn-sub' }, '—');
+		// Hero Right refs (VPN & Routing)
+		r.vpnSub       = E('div', { 'class': 'nilia-cp-vpn-sub' }, 'PassWall 2');
 		r.vpnPill      = E('span', { 'class': 'nilia-cp-pill' }, '—');
 		r.vpnNode      = E('span', { 'class': 'nilia-cp-vpn-node-chip', 'dir': 'ltr' }, '—');
-		r.vpnShuntPill = E('span', { 'class': 'nilia-cp-pill is-good' }, tr('Iran Direct + AdBlock', 'ایران مستقیم + ضدتبلیغ'));
+		r.vpnShuntPill = E('span', { 'class': 'nilia-cp-pill is-good' }, tr('Iran Direct', 'ایران مستقیم'));
 		r.vpnStats     = E('div', { 'class': 'nilia-cp-vpn-stats' });
-		r.vpnRouted    = E('div', { 'class': 'nilia-cp-vpn-sub' }, '');
+		r.vpnRouted    = E('span', { 'class': 'nilia-cp-vpn-sub' }, '');
 
 		var flushBtn = E('button', {
 			'type': 'button',
@@ -927,14 +968,14 @@ return view.extend({
 			}
 		}, tr('Flush DNS', 'پاکسازی DNS'));
 
-		var heroVpn = E('section', { 'class': 'nilia-cp-card', 'aria-label': tr('VPN and Iran Shunt', 'وضعیت VPN و شانت ایران') }, [
+		var heroVpn = E('section', { 'class': 'nilia-cp-card', 'aria-label': tr('VPN and Routing', 'وی‌پی‌ان و مسیریابی') }, [
 			E('div', { 'class': 'nilia-cp-card-hdr' }, [
 				E('div', { 'class': 'nilia-cp-card-title-wrap' }, [
 					E('span', { 'class': 'nilia-cp-vpn-icon-badge' }, [
 						svgIcon('<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>', 'nilia-cp-card-icon')
 					]),
 					E('div', {}, [
-						E('h2', { 'class': 'nilia-cp-card-title' }, tr('PassWall 2 · Iran Shunt', 'شانت ایران و PassWall 2')),
+						E('h2', { 'class': 'nilia-cp-card-title' }, tr('VPN & Routing', 'وی‌پی‌ان و مسیریابی')),
 						r.vpnSub
 					])
 				]),
@@ -943,7 +984,7 @@ return view.extend({
 			E('div', { 'class': 'nilia-cp-vpn-box' }, [
 				E('div', { 'class': 'nilia-cp-card-hdr' }, [
 					E('span', { 'class': 'nilia-cp-rf-lbl' }, tr('Active Exit Node', 'سرور خروجی فعال')),
-					E('a', { 'class': 'nilia-cp-link', 'href': L.url('admin', 'services', 'passwall2') }, tr('Open PassWall 2', 'تنظیمات PassWall 2'))
+					r.vpnRouted
 				]),
 				E('div', { 'class': 'nilia-cp-vpn-node-row' }, [
 					r.vpnNode,
@@ -952,25 +993,25 @@ return view.extend({
 			]),
 			r.vpnStats,
 			E('div', { 'class': 'nilia-cp-vpn-footer' }, [
-				r.vpnRouted,
 				E('div', { 'class': 'nilia-cp-btn-row' }, [
 					flushBtn,
-					E('a', { 'class': 'cbi-button cbi-button-apply nilia-rf-act-btn', 'href': L.url('admin', 'services', 'proton-wg') }, tr('Switch Node', 'تغییر سرور'))
-				])
+					E('a', { 'class': 'cbi-button cbi-button-neutral nilia-rf-act-btn', 'href': L.url('admin', 'services', 'proxy-stability') }, tr('Stability Test', 'تست پایداری'))
+				]),
+				E('a', { 'class': 'cbi-button cbi-button-apply nilia-rf-act-btn', 'href': L.url('admin', 'services', 'passwall2') }, 'PassWall 2')
 			])
 		]);
 
 		// Optional ribbon
 		r.ribbonHost = E('div', { 'style': 'display:none;flex-direction:column;gap:10px;' });
 
-		// Bento Col 1: Thermal
+		// Bento Col 1: Temperature
 		r.thermPill = E('span', { 'class': 'nilia-cp-pill is-good' }, '—');
 		r.thermList = E('div', { 'class': 'nilia-cp-therm-list' });
 		var cardThermal = E('article', { 'class': 'nilia-cp-card' }, [
 			E('div', { 'class': 'nilia-cp-card-hdr' }, [
 				E('div', { 'class': 'nilia-cp-card-title-wrap' }, [
 					svgIcon('<path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/>', 'nilia-cp-card-icon'),
-					E('h2', { 'class': 'nilia-cp-card-title' }, tr('Thermal Telemetry', 'حسگرهای دما'))
+					E('h2', { 'class': 'nilia-cp-card-title' }, tr('Temperature', 'دما'))
 				]),
 				r.thermPill
 			]),
@@ -1005,22 +1046,25 @@ return view.extend({
 			])
 		]);
 
-		// Bento Col 2B: Wi-Fi 6 & Guest QR
+		// Bento Col 2B: Wi-Fi 6
 		r.wifiHost  = E('div', { 'class': 'nilia-cp-wifi-grid' });
 		r.guestHost = E('div', { 'class': 'nilia-cp-guest-row' });
 		var cardWifi = E('article', { 'class': 'nilia-cp-card' }, [
 			E('div', { 'class': 'nilia-cp-card-hdr' }, [
 				E('div', { 'class': 'nilia-cp-card-title-wrap' }, [
 					svgIcon('<path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1"/>', 'nilia-cp-card-icon'),
-					E('h2', { 'class': 'nilia-cp-card-title' }, tr('Wi-Fi 6 & Guest QR', 'وای‌فای ۶ و شبکه مهمان'))
+					E('h2', { 'class': 'nilia-cp-card-title' }, tr('Wi-Fi 6', 'وای‌فای ۶'))
 				]),
-				E('a', { 'class': 'nilia-cp-link', 'href': L.url('admin', 'network', 'wireless') }, tr('Manage', 'تنظیمات'))
+				E('div', { 'class': 'nilia-cp-hdr-links' }, [
+					E('a', { 'class': 'nilia-cp-link', 'href': L.url('admin', 'status', 'lan-speed') }, tr('Speed Test', 'تست سرعت')),
+					E('a', { 'class': 'nilia-cp-link', 'href': L.url('admin', 'network', 'wireless') }, tr('Manage', 'تنظیمات'))
+				])
 			]),
 			r.wifiHost,
 			r.guestHost
 		]);
 
-		// Bento Col 3: Switch & Active Clients
+		// Bento Col 3: LAN & Clients
 		r.clientsBadge = E('span', { 'class': 'nilia-cp-pill' }, '0');
 		r.portsHost    = E('div', { 'class': 'nilia-cp-ports' });
 		r.clientsList  = E('div', { 'class': 'nilia-cp-clients' });
@@ -1028,7 +1072,7 @@ return view.extend({
 			E('div', { 'class': 'nilia-cp-card-hdr' }, [
 				E('div', { 'class': 'nilia-cp-card-title-wrap' }, [
 					svgIcon('<rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>', 'nilia-cp-card-icon'),
-					E('h2', { 'class': 'nilia-cp-card-title' }, tr('Switch & Active Clients', 'پورت‌ها و دستگاه‌های متصل'))
+					E('h2', { 'class': 'nilia-cp-card-title' }, tr('LAN & Clients', 'پورت‌ها و دستگاه‌ها'))
 				]),
 				r.clientsBadge
 			]),
