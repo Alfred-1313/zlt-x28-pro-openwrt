@@ -154,7 +154,7 @@ return network.registerProtocol('x28_mipc', {
       return E('tr', { 'class': 'tr' }, [
        E('td', { 'class': 'td' }, E('span', { 'class': roleCls }, roleLabel)),
        E('td', { 'class': 'td nilia-cl-mono', 'dir': 'ltr' }, c.id || '-'),
-       E('td', { 'class': 'td nilia-cl-mono', 'dir': 'ltr' }, c.nr ? ('n' + c.band) : ('B' + c.band)),
+       E('td', { 'class': 'td nilia-cl-mono', 'dir': 'ltr' }, c.nr ? (String(c.band).indexOf('n') === 0 ? c.band : ('n' + c.band)) : ('B' + c.band)),
        E('td', { 'class': 'td', 'dir': 'ltr' }, c.rsrp == '?' ? '-' : E('span', { 'class': rsrpClass(c.rsrp) }, c.rsrp + ' dBm')),
        E('td', { 'class': 'td nilia-cl-mono', 'dir': 'ltr' }, c.rsrq == '?' ? '-' : (c.rsrq + ' dB'))
       ]);
@@ -224,7 +224,9 @@ return network.registerProtocol('x28_mipc', {
     return E('div', { 'class': 'nilia-tune-empty' },
      running ? _('Testing direct cellular speed on each configuration...') : _('No auto-tune results recorded yet.'));
    }
-   var tbody = E('tbody', {}, parsed.rows.map(function(r) {
+   var ratShort = { lte: '4G', lte_ca: '4G+ CA', endc: '4G+5G', nr: '5G', other: '-' };
+   var sortedRows = running ? parsed.rows.slice() : parsed.rows.slice().sort(function(a, b) { return b.speed - a.speed; });
+   var tbody = E('tbody', {}, sortedRows.map(function(r) {
     var badges = [];
     if (parsed.best && r.label === parsed.best) {
      badges.push(E('span', { 'class': 'nilia-tune-badge is-active' }, _('Applied')));
@@ -234,7 +236,7 @@ return network.registerProtocol('x28_mipc', {
     }
     var speedCell = r.error
      ? E('span', { 'class': 'nilia-tune-err' }, r.error === 'refused' ? _('refused this SIM') : _('no connection'))
-     : E('span', { 'class': 'nilia-cl-mono', 'dir': 'ltr' }, r.speedStr + ' Mbit/s');
+     : E('span', { 'class': 'nilia-cl-mono', 'dir': 'ltr' }, r.speedStr + ' Mbps');
     var actCell = E('td', { 'class': 'td nilia-cl-actions-col' });
     if (!running && typeof onLock === 'function' && (!r.error || r.label === 'automatic')) {
      var isCur = parsed.best && r.label === parsed.best;
@@ -249,25 +251,29 @@ return network.registerProtocol('x28_mipc', {
      actCell.textContent = '-';
     }
     return E('tr', { 'class': 'tr' }, [
-     E('td', { 'class': 'td' }, [
+     E('td', { 'class': 'td nilia-tune-cfg-cell' }, [
       E('span', { 'class': 'nilia-tune-label', 'dir': 'ltr' }, r.label),
       badges.length ? E('span', { 'class': 'nilia-tune-badges' }, badges) : ''
      ]),
-     E('td', { 'class': 'td' }, speedCell),
-     E('td', { 'class': 'td nilia-cl-mono', 'dir': 'ltr' }, r.rsrp !== '-' ? (r.rsrp + ' dBm') : '-'),
-     E('td', { 'class': 'td nilia-cl-mono', 'dir': 'ltr' }, r.ca || '-'),
+     E('td', { 'class': 'td', 'style': 'white-space:nowrap' }, speedCell),
+     E('td', { 'class': 'td nilia-cl-mono', 'dir': 'ltr', 'style': 'white-space:nowrap' }, ratShort[r.rat] || r.rat || '-'),
+     E('td', { 'class': 'td nilia-cl-mono', 'dir': 'ltr', 'style': 'white-space:nowrap' }, r.rsrp !== '-' ? (r.rsrp + ' dBm') : '-'),
+     E('td', { 'class': 'td nilia-cl-mono', 'dir': 'ltr', 'style': 'white-space:nowrap' }, r.ca || '-'),
      actCell
     ]);
    }));
-   return E('table', { 'class': 'table nilia-cl-table nilia-tune-table' }, [
-    E('thead', {}, E('tr', { 'class': 'tr table-titles' }, [
-     E('th', { 'class': 'th' }, _('Configuration')),
-     E('th', { 'class': 'th' }, _('Speed')),
-     E('th', { 'class': 'th' }, 'RSRP'),
-     E('th', { 'class': 'th' }, 'CA'),
-     E('th', { 'class': 'th nilia-cl-actions-col' }, _('Action'))
-    ])),
-    tbody
+   return E('div', { 'class': 'nilia-tune-table-wrap' }, [
+    E('table', { 'class': 'table nilia-cl-table nilia-tune-table' }, [
+     E('thead', {}, E('tr', { 'class': 'tr table-titles' }, [
+      E('th', { 'class': 'th' }, _('Configuration')),
+      E('th', { 'class': 'th' }, _('Speed')),
+      E('th', { 'class': 'th' }, _('Network')),
+      E('th', { 'class': 'th', 'data-nilia-no-i18n': '1' }, 'RSRP'),
+      E('th', { 'class': 'th', 'data-nilia-no-i18n': '1' }, 'CA'),
+      E('th', { 'class': 'th nilia-cl-actions-col' }, _('Action'))
+     ])),
+     tbody
+    ])
    ]);
   };
   var applyCandidateWithFeedback = function(label, btn) {

@@ -4863,11 +4863,31 @@ html.proton-menu-side #menubar-inner {
     font-weight: 500;
 }
 .nilia-tune-lock {
-    min-height: 32px !important;
-    height: 32px !important;
-    padding: 0 12px !important;
-    font-size: 12px !important;
+    min-height: 28px !important;
+    height: 28px !important;
+    padding: 0 8px !important;
+    font-size: 11.5px !important;
     white-space: nowrap !important;
+}
+.nilia-tune-table-wrap {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    border-radius: var(--nilia-radius-sm);
+}
+.nilia-tune-table thead tr.table-titles th,
+.nilia-tune-table tbody tr td {
+    padding: 8px 8px !important;
+    font-size: 12px !important;
+}
+.nilia-tune-cfg-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+}
+.nilia-tune-cfg-cell .nilia-tune-badges {
+    margin-inline-start: 0;
 }
 @media (max-width: 640px) {
     .nilia-modem-grid {
