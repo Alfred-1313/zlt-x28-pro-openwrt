@@ -159,18 +159,18 @@ print(jsonc.stringify({
 }
 
 kick_guest_clients() {
-	local vif
-	# Deauthenticate all connected clients on br-guest VIFs (ra1, rai1, etc.)
+	local bring_down="${1:-0}" vif
+	# Deauthenticate all connected clients on guest VIFs ONLY (never touches main ra0/rai0)
 	for vif in /sys/class/net/br-guest/brif/*; do
 		[ -e "$vif" ] || continue
 		vif=$(basename "$vif")
 		command -v iwpriv >/dev/null 2>&1 && iwpriv "$vif" set DisConnectAllSta=1 >/dev/null 2>&1 || true
-		ip link set "$vif" down >/dev/null 2>&1 || true
+		[ "$bring_down" = "1" ] && ip link set "$vif" down >/dev/null 2>&1 || true
 	done
-	# Fallback explicit mt_wifi guest VIF names in case bridge port was not yet listed
 	for vif in ra1 rai1; do
 		if [ -d "/sys/class/net/$vif" ]; then
 			command -v iwpriv >/dev/null 2>&1 && iwpriv "$vif" set DisConnectAllSta=1 >/dev/null 2>&1 || true
+			[ "$bring_down" = "1" ] && ip link set "$vif" down >/dev/null 2>&1 || true
 		fi
 	done
 	# Flush guest ARP entries and stop dnsmasq BEFORE purging guest leases (so dnsmasq doesn't flush stale RAM leases back)
@@ -182,9 +182,32 @@ kick_guest_clients() {
 	fi
 }
 
+sync_mtwifi_dat_guest() {
+	# Keep MediaTek .dat profiles in sync with UCI without triggering a full-card wifi reload
+	local f="$1" ssid="$2" pass="$3"
+	[ -w "$f" ] || return 0
+	DAT_F="$f" DAT_S="$ssid" DAT_P="$pass" lua -e '
+local path = os.getenv("DAT_F")
+local ssid = os.getenv("DAT_S") or ""
+local pass = os.getenv("DAT_P") or ""
+local fh = io.open(path, "r")
+if not fh then os.exit(0) end
+local body = fh:read("*a")
+fh:close()
+if ssid ~= "" then
+	body = body:gsub("\nSSID2=[^\n]*", "\nSSID2=" .. ssid:gsub("%%", "%%%%"))
+end
+if pass ~= "" then
+	body = body:gsub("\nWPAPSK2=[^\n]*", "\nWPAPSK2=" .. pass:gsub("%%", "%%%%"))
+end
+local wh = io.open(path .. ".tmp", "w")
+if wh then wh:write(body); wh:close(); os.rename(path .. ".tmp", path) end
+' 2>/dev/null || true
+}
+
 cmd_apply() {
 	local en="${1:-0}" ssid="$2" pass="$3" band="${4:-2g}" lim="${5:-0}" use_pw2="${6:-1}"
-	local old_pass old_ssid cred_changed=0
+	local old_pass old_ssid old_en2 old_en5 old_band cred_changed=0 need_full_reload=0
 	case "$en" in 0|1) ;; *) en=0 ;; esac
 	case "$band" in 2g|5g|both) ;; *) band="2g" ;; esac
 	case "$use_pw2" in 0|1) ;; *) use_pw2=1 ;; esac
@@ -192,6 +215,9 @@ cmd_apply() {
 
 	old_pass=$(uci -q get wireless.guest_2g.key 2>/dev/null || uci -q get wireless.guest_5g.key 2>/dev/null || echo "")
 	old_ssid=$(uci -q get wireless.guest_2g.ssid 2>/dev/null || uci -q get wireless.guest_5g.ssid 2>/dev/null || echo "")
+	old_en2=$(uci -q get wireless.guest_2g.disabled 2>/dev/null || echo "1")
+	old_en5=$(uci -q get wireless.guest_5g.disabled 2>/dev/null || echo "1")
+	old_band=$(uci -q get network.guest.x28_guest_band 2>/dev/null || echo "")
 	if [ "$en" = "0" ] || [ "$pass" != "$old_pass" ] || [ "$ssid" != "$old_ssid" ]; then
 		cred_changed=1
 	fi
@@ -303,23 +329,51 @@ cmd_apply() {
 	fi
 	uci -q commit wireless
 
-	# 5. Apply live mt_wifi key/SSID + kick IMMEDIATELY (<1s, avoids rpcd 30s timeout)
-	if [ "$en" = "1" ] && command -v iwpriv >/dev/null 2>&1; then
-		if [ "$dis2" = "0" ] && [ -d /sys/class/net/ra1 ]; then
-			[ -n "$pass" ] && iwpriv ra1 set "WPAPSK=${pass}" >/dev/null 2>&1 || true
-			[ -n "$ssid" ] && iwpriv ra1 set "SSID=${ssid}" >/dev/null 2>&1 || true
+	# Decide whether a full netifd/wifi reload is strictly needed (only when bringing up guest
+	# bridge/VIFs from scratch or adding a new band whose VIF isn't up on br-guest yet).
+	# Password/SSID/speed/PassWall changes and disabling Guest Wi-Fi NEVER touch main ra0/rai0!
+	if [ "$en" = "1" ]; then
+		if ! ip link show br-guest >/dev/null 2>&1 || ! ip -4 addr show dev br-guest 2>/dev/null | grep -q "${GUEST_SUBNET}\.1/"; then
+			need_full_reload=1
 		fi
-		if [ "$dis5" = "0" ] && [ -d /sys/class/net/rai1 ]; then
-			local ssid5_live="$ssid"
-			[ "$band" = "both" ] && ssid5_live="${ssid}-5G"
-			[ -n "$pass" ] && iwpriv rai1 set "WPAPSK=${pass}" >/dev/null 2>&1 || true
-			[ -n "$ssid5_live" ] && iwpriv rai1 set "SSID=${ssid5_live}" >/dev/null 2>&1 || true
+		if [ "$dis2" = "0" ] && ! [ -e /sys/class/net/br-guest/brif/ra1 ]; then
+			need_full_reload=1
+		fi
+		if [ "$dis5" = "0" ] && ! [ -e /sys/class/net/br-guest/brif/rai1 ]; then
+			need_full_reload=1
+		fi
+		# If a previously active guest band is being turned off (e.g. both -> 2g), bring ONLY that guest VIF down
+		if [ "$dis2" = "1" ] && [ -d /sys/class/net/ra1 ]; then
+			command -v iwpriv >/dev/null 2>&1 && iwpriv ra1 set DisConnectAllSta=1 >/dev/null 2>&1 || true
+			ip link set ra1 down >/dev/null 2>&1 || true
+		fi
+		if [ "$dis5" = "1" ] && [ -d /sys/class/net/rai1 ]; then
+			command -v iwpriv >/dev/null 2>&1 && iwpriv rai1 set DisConnectAllSta=1 >/dev/null 2>&1 || true
+			ip link set rai1 down >/dev/null 2>&1 || true
 		fi
 	fi
 
-	# If Guest Wi-Fi was disabled or its password/SSID changed, actively kick all connected guests & purge leases
+	# 5. Live guest-only mt_wifi update (ZERO interruption to main Wi-Fi ra0/rai0!)
+	local ssid5_live="$ssid"
+	[ "$band" = "both" ] && ssid5_live="${ssid}-5G"
+	if [ "$en" = "1" ]; then
+		sync_mtwifi_dat_guest /etc/wireless/mediatek/mt7915.dbdc.b0.dat "$ssid" "$pass"
+		sync_mtwifi_dat_guest /etc/wireless/mediatek/mt7915.dbdc.b1.dat "$ssid5_live" "$pass"
+		if command -v iwpriv >/dev/null 2>&1; then
+			if [ "$dis2" = "0" ] && [ -d /sys/class/net/ra1 ]; then
+				[ -n "$pass" ] && iwpriv ra1 set "WPAPSK=${pass}" >/dev/null 2>&1 || true
+				[ -n "$ssid" ] && iwpriv ra1 set "SSID=${ssid}" >/dev/null 2>&1 || true
+			fi
+			if [ "$dis5" = "0" ] && [ -d /sys/class/net/rai1 ]; then
+				[ -n "$pass" ] && iwpriv rai1 set "WPAPSK=${pass}" >/dev/null 2>&1 || true
+				[ -n "$ssid5_live" ] && iwpriv rai1 set "SSID=${ssid5_live}" >/dev/null 2>&1 || true
+			fi
+		fi
+	fi
+
+	# Kick guest clients (bring guest VIFs down ONLY if disabling Guest Wi-Fi)
 	if [ "$cred_changed" = "1" ]; then
-		kick_guest_clients
+		kick_guest_clients "$([ "$en" = "0" ] && echo 1 || echo 0)"
 	fi
 
 	/etc/init.d/dnsmasq start >/dev/null 2>&1 || /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
@@ -327,14 +381,16 @@ cmd_apply() {
 	[ "$en" = "1" ] && apply_tc_limit "$lim" || apply_tc_limit 0
 	[ "$en" = "1" ] && apply_pw2_policy "$use_pw2" || apply_pw2_policy 1
 
-	# Run full OpenWrt network/firewall/mt_wifi .dat profile reload detached so rpcd never hits its 30s timeout
-	(
-		/etc/init.d/network reload >/dev/null 2>&1 || true
-		/etc/init.d/firewall reload >/dev/null 2>&1 || true
-		wifi reload >/dev/null 2>&1 || true
-		sleep 3
-		/usr/bin/x28-guestwifi --reapply-tc >/dev/null 2>&1 || true
-	) </dev/null >/dev/null 2>&1 &
+	# Only run full network/firewall/wifi reload when guest bridge/VIFs aren't already attached
+	if [ "$need_full_reload" = "1" ]; then
+		(
+			/etc/init.d/network reload >/dev/null 2>&1 || true
+			/etc/init.d/firewall reload >/dev/null 2>&1 || true
+			wifi reload >/dev/null 2>&1 || true
+			sleep 3
+			/usr/bin/x28-guestwifi --reapply-tc >/dev/null 2>&1 || true
+		) </dev/null >/dev/null 2>&1 &
+	fi
 
 	cmd_status
 }
