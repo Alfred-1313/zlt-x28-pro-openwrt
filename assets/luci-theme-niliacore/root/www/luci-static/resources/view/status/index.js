@@ -14,7 +14,7 @@ var callSystemInfo  = rpc.declare({ object: 'system', method: 'info' });
 var callMountPoints = rpc.declare({ object: 'luci', method: 'getMountPoints', expect: { result: [] } });
 var callSwPorts     = rpc.declare({ object: 'luci', method: 'getSwconfigPortState', params: ['switch'], expect: { result: [] } });
 var callNetDevs     = rpc.declare({ object: 'network.device', method: 'status' });
-var callGetSensors  = rpc.declare({ object: 'luci.proton-temp', method: 'getSensors', expect: { sensors: [] } });
+var callGetSensors  = rpc.declare({ object: 'luci.proton-temp', method: 'getSensors' });
 
 function isFa() {
 	if (document.documentElement.lang === 'fa' || document.documentElement.dir === 'rtl') return true;
@@ -23,6 +23,12 @@ function isFa() {
 
 function tr(en, fa) {
 	return isFa() ? fa : en;
+}
+
+function faDigits(val) {
+	var s = String(val);
+	if (!isFa()) return s;
+	return s.replace(/[0-9]/g, function(d) { return '۰۱۲۳۴۵۶۷۸۹'[Number(d)]; });
 }
 
 function ltr(text, extraCls) {
@@ -298,7 +304,9 @@ return view.extend({
 		var board    = res[0] || {};
 		var sysinfo  = res[1] || {};
 		var mounts   = Array.isArray(res[2]) ? res[2] : [];
-		var sensors  = Array.isArray(res[3]) ? res[3] : [];
+		var sensResp = res[3] || {};
+		var sensors  = Array.isArray(sensResp) ? sensResp : (Array.isArray(sensResp.sensors) ? sensResp.sensors : []);
+		var cpuStat  = (sensResp && sensResp.cpu && typeof sensResp.cpu.percent === 'number') ? sensResp.cpu : null;
 		var netDevs  = res[4] || {};
 		var swPorts  = Array.isArray(res[5]) ? res[5] : [];
 		var nets     = Array.isArray(res[6]) ? res[6] : [];
@@ -378,15 +386,19 @@ return view.extend({
 				var mac = String(bss.mac || '').toUpperCase();
 				if (!mac || selfMacs[mac]) continue;
 				wifiByMac[mac] = true;
-				var cname = (hints && hints.getHostnameByMACAddr(mac)) || (hints && hints.getIPAddrByMACAddr(mac)) || mac;
+				var rawWName = (hints && hints.getHostnameByMACAddr(mac)) || '';
+				var wIp = (hints && hints.getIPAddrByMACAddr(mac)) || '';
+				var hasHost = !!(rawWName && rawWName !== wIp && rawWName.toUpperCase() !== mac && !/^fe80::/i.test(rawWName));
+				var cname = hasHost ? rawWName : tr('Wi-Fi Device', 'دستگاه وای‌فای');
 				var rateMbps = (bss.rx && bss.rx.rate) ? Math.round(bss.rx.rate / 1000) : ((bss.tx && bss.tx.rate) ? Math.round(bss.tx.rate / 1000) : 0);
 				clientList.push({
 					name: cname,
+					localizedName: !hasHost,
 					mac: mac,
 					kind: 'wifi',
 					sub: isG ? (bandTag + ' · ' + tr('Guest', 'مهمان')) : (bandTag + ' · Wi-Fi 6'),
-					topStat: rateMbps > 0 ? (rateMbps + ' Mbps') : tr('Connected', 'متصل'),
-					subStat: (bss.signal != null) ? (bss.signal + ' dBm') : ''
+					topStat: rateMbps > 0 ? (rateMbps + ' Mbps') : (wIp || tr('Connected', 'متصل')),
+					subStat: (bss.signal != null) ? (bss.signal + ' dBm') : (wIp || '')
 				});
 			}
 		}
@@ -400,10 +412,11 @@ return view.extend({
 				// Skip router-owned IPs and bare IPv6 link-local interface entries without IPv4
 				if (!mip || selfIps[mip]) continue;
 				var rawName = entry[1] || '';
-				if (/^fe80::/i.test(rawName)) rawName = '';
-				var mname = rawName || mip;
+				if (/^fe80::/i.test(rawName) || rawName === mip || rawName.toUpperCase() === mmac) rawName = '';
+				var hasLanHost = !!rawName;
 				clientList.push({
-					name: mname,
+					name: hasLanHost ? rawName : tr('LAN Device', 'دستگاه اترنت'),
+					localizedName: !hasLanHost,
 					mac: mmac,
 					kind: 'lan',
 					sub: tr('Ethernet LAN', 'کابل اترنت LAN'),
@@ -476,7 +489,7 @@ return view.extend({
 				]),
 				E('div', { 'class': 'nilia-cp-rf-cell' }, [
 					E('div', { 'class': 'nilia-cp-rf-lbl' }, tr('Clients', 'دستگاه‌ها')),
-					E('div', { 'class': 'nilia-cp-rf-val' }, String(totalClients) + ' ' + tr('active', 'فعال'))
+					E('div', { 'class': 'nilia-cp-rf-val' }, faDigits(totalClients) + ' ' + tr('active', 'فعال'))
 				])
 			]);
 		}
@@ -508,8 +521,8 @@ return view.extend({
 			var savedWg = Array.isArray(vpn.nodes) ? vpn.nodes.length : 0;
 			var protonTotal = (vpn.proton_api && Number(vpn.proton_api.total_servers)) || 0;
 			var poolVal = protonTotal > 0
-				? tr(savedWg + ' WG · ' + protonTotal + ' Proton', savedWg + ' وایرگارد · ' + protonTotal + ' پروتون')
-				: tr(savedWg + ' saved WG', savedWg + ' وایرگارد ذخیره');
+				? tr(savedWg + ' WG · ' + protonTotal + ' Proton', faDigits(savedWg) + ' وایرگارد · ' + faDigits(protonTotal) + ' پروتون')
+				: tr(savedWg + ' saved WG', faDigits(savedWg) + ' وایرگارد ذخیره');
 			dom.content(r.vpnStats, [
 				E('div', { 'class': 'nilia-cp-vpn-stat' }, [
 					E('div', { 'class': 'nilia-cp-rf-lbl' }, tr('Iran Policy', 'سیاست ایران')),
@@ -526,7 +539,7 @@ return view.extend({
 		}
 		if (r.vpnRouted) {
 			r.vpnRouted.textContent = vpnUp
-				? tr(totalClients + (totalClients === 1 ? ' device routed' : ' devices routed'), totalClients + ' دستگاه متصل به شانت')
+				? tr(totalClients + (totalClients === 1 ? ' device routed' : ' devices routed'), faDigits(totalClients) + ' دستگاه متصل به شانت')
 				: tr('Proxy bypassed — direct ISP', 'پروکسی متوقف — اینترنت مستقیم');
 		}
 
@@ -622,8 +635,12 @@ return view.extend({
 		// ── 5. Update Bento Col 2A: System Resources (CPU/RAM/Flash)
 		var loads = Array.isArray(sysinfo.load) ? sysinfo.load.map(function(v) { return v / 65535; }) : [0, 0, 0];
 		var load1 = loads[0] || 0;
-		var normLoadPct = Math.min(100, Math.max(8, Math.round((Math.max(0, load1 - 3.2) / 5.6) * 100 + 18)));
-		var cpuState = load1 >= 8.8 ? 'bad' : (load1 >= 6.8 ? 'warn' : 'good');
+		var cpuCores = (cpuStat && cpuStat.cores) || 4;
+		var hasRealCpu = !!(cpuStat && typeof cpuStat.percent === 'number');
+		var cpuPct = hasRealCpu ? Math.max(0, Math.min(100, Math.round(cpuStat.percent))) : Math.min(100, Math.round((load1 / cpuCores) * 100));
+		var cpuState = hasRealCpu
+			? (cpuPct >= 85 ? 'bad' : (cpuPct >= 65 ? 'warn' : 'good'))
+			: (load1 >= 8.8 ? 'bad' : (load1 >= 6.8 ? 'warn' : 'good'));
 		var mem = sysinfo.memory || {};
 		var memTotMib = Math.round((mem.total || 0) / 1048576);
 		var memAvailMib = Math.round((mem.available || mem.free || 0) / 1048576);
@@ -645,12 +662,16 @@ return view.extend({
 		if (r.ringsHost) {
 			var cpuColor = cpuState === 'bad' ? 'var(--proton-danger)' : (cpuState === 'warn' ? 'var(--proton-warning)' : 'var(--nilia-accent)');
 			var memColor = memAvailPct < 15 ? 'var(--proton-danger)' : (memAvailPct < 25 ? 'var(--proton-warning)' : 'var(--proton-success)');
+			var cpuTip = tr(
+				'Live CPU utilization across ' + cpuCores + ' cores · Load avg: ' + loads.map(function(v) { return v.toFixed(2); }).join(' / '),
+				'مصرف زنده پردازنده روی ' + faDigits(cpuCores) + ' هسته · میانگین بار: ' + loads.map(function(v) { return v.toFixed(2); }).join(' / ')
+			);
 			dom.content(r.ringsHost, [
-				E('div', { 'class': 'nilia-cp-ring-tile', 'title': tr('1m / 5m / 15m load average across 4 cores', 'میانگین بار ۱، ۵ و ۱۵ دقیقه روی ۴ هسته') }, [
-					makeRing(normLoadPct, cpuColor, 'CPU ' + load1.toFixed(2)),
+				E('div', { 'class': 'nilia-cp-ring-tile', 'title': cpuTip }, [
+					makeRing(cpuPct, cpuColor, 'CPU ' + cpuPct + '%'),
 					E('div', { 'class': 'nilia-cp-ring-meta' }, [
-						E('div', { 'class': 'nilia-cp-rf-lbl' }, tr('CPU Load', 'بار پردازنده')),
-						E('div', { 'class': 'nilia-cp-rf-val', 'dir': 'ltr' }, load1.toFixed(2) + ' / 4')
+						E('div', { 'class': 'nilia-cp-rf-lbl' }, tr('CPU Usage', 'مصرف پردازنده')),
+						E('div', { 'class': 'nilia-cp-rf-val', 'dir': 'ltr' }, cpuPct + '% · ' + cpuCores + 'C')
 					])
 				]),
 				E('div', { 'class': 'nilia-cp-ring-tile', 'title': memAvailMib + ' / ' + memTotMib + ' MiB' }, [
@@ -752,7 +773,7 @@ return view.extend({
 
 		// ── 7. Update Bento Col 3: 4-Port Switch & Active Clients ──
 		if (r.clientsBadge) {
-			r.clientsBadge.textContent = totalClients + ' ' + tr('online', 'متصل');
+			r.clientsBadge.textContent = faDigits(totalClients) + ' ' + tr('online', 'متصل');
 		}
 		if (r.portsHost) {
 			// Real ZLT X28 Pro RJ45 layout: eth1 (2.5G port) + switch0 ports 0, 1, 2 (3x 1G ports)
@@ -781,21 +802,23 @@ return view.extend({
 			} else {
 				var shown = clientList.slice(0, 5);
 				var nodes = shown.map(function(c) {
+					var nameAttrs = { 'class': 'nilia-cp-client-name' };
+					if (!c.localizedName) nameAttrs.dir = 'ltr';
 					return E('div', { 'class': 'nilia-cp-client-row' }, [
 						E('div', { 'style': 'min-width:0;' }, [
-							E('div', { 'class': 'nilia-cp-client-name', 'dir': 'ltr' }, c.name),
+							E('div', nameAttrs, c.name),
 							E('div', { 'class': 'nilia-cp-client-sub' }, c.sub)
 						]),
 						E('div', { 'class': 'nilia-cp-client-stat' }, [
 							E('div', { 'class': 'nilia-cp-rf-val', 'dir': 'ltr' }, c.topStat),
-							c.subStat ? E('div', { 'class': 'nilia-cp-client-sub nilia-cp-mono' }, c.subStat) : ''
+							c.subStat ? E('div', { 'class': 'nilia-cp-client-sub nilia-cp-mono', 'dir': 'ltr' }, c.subStat) : ''
 						])
 					]);
 				});
 				if (clientList.length > 5) {
 					nodes.push(E('div', { 'style': 'padding-top:8px;border-top:1px solid var(--nilia-border-subtle);text-align:center;' }, [
 						E('a', { 'class': 'nilia-cp-link', 'href': L.url('admin', 'services', 'nlbw') },
-							tr('View all ' + clientList.length + ' clients', 'مشاهده همه ' + clientList.length + ' دستگاه'))
+							tr('View all ' + clientList.length + ' clients', 'مشاهده همه ' + faDigits(clientList.length) + ' دستگاه'))
 					]));
 				}
 				dom.content(r.clientsList, nodes);

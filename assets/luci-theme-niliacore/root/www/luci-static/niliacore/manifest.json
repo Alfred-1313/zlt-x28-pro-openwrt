@@ -1,10 +1,10 @@
 {
-  "name": "NiliaCore",
-  "short_name": "NiliaCore",
+  "name": "Nilia Core",
+  "short_name": "Nilia Core",
   "start_url": "/cgi-bin/luci/",
   "display": "standalone",
-  "background_color": "#0c0d0f",
-  "theme_color": "#0c0d0f",
+  "background_color": "#0a0c10",
+  "theme_color": "#0a0c10",
   "icons": [
     { "src": "/luci-static/niliacore/img/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/luci-static/niliacore/img/icon-512.png", "sizes": "512x512", "type": "image/png" },

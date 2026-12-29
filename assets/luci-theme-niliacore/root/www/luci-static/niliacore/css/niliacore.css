@@ -45,14 +45,7 @@
 @font-face {
     font-family: 'Vazirmatn';
     src: url('../fonts/vazirmatn-fa.woff2') format('woff2');
-    font-weight: 400 750;
-    font-display: swap;
-    unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F;
-}
-@font-face {
-    font-family: 'Estedad';
-    src: url('../fonts/estedad-fa.woff2') format('woff2');
-    font-weight: 500 750;
+    font-weight: 400 700;
     font-display: swap;
     unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F;
 }
@@ -61,11 +54,11 @@
    LAYER 1: PRIMITIVE TOKENS (Brand Palette, Typography, Elevation, Motion)
    ========================================================================== */
 :root {
-    /* Fonts */
+    /* Fonts (Unified Vazirmatn for Persian — zero Estedad mismatch, zero faux bold) */
     --nilia-font-sans: 'DM', 'Vazirmatn', system-ui, -apple-system, sans-serif;
-    --nilia-font-display: 'Space', 'Estedad', 'DM', 'Vazirmatn', system-ui, sans-serif;
+    --nilia-font-display: 'Space', 'Vazirmatn', 'DM', system-ui, sans-serif;
     --nilia-font-sans-rtl: 'Vazirmatn', 'DM', system-ui, -apple-system, sans-serif;
-    --nilia-font-display-rtl: 'Estedad', 'Vazirmatn', 'Space', system-ui, sans-serif;
+    --nilia-font-display-rtl: 'Vazirmatn', 'DM', system-ui, sans-serif;
     --nilia-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
 
     /* Carbon-Obsidian & Crisp Daylight Neutrals (Hybrid Stitch Palette — Zero Beige/Cream) */
@@ -1468,6 +1461,58 @@ html.proton-hostname-logo #menubar-inner .hostname:has(.nilia-brand-mark)::befor
     flex: 0 0 30px;
     display: block;
     border-radius: var(--nilia-radius-sm);
+}
+.nilia-brand-mark-bg {
+    fill: var(--nilia-gold-500);
+}
+:root[data-theme="light"] .nilia-brand-mark-bg {
+    fill: var(--nilia-gold-600);
+}
+.nilia-brand-mark-fg {
+    stroke: var(--nilia-paper-50);
+}
+.nilia-brand-mark-dot {
+    fill: var(--nilia-emerald-400);
+}
+.nilia-brand-text {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    font-family: var(--nilia-font-display);
+    font-size: 16.5px;
+    line-height: 1;
+    letter-spacing: -0.025em;
+}
+.nilia-brand-name {
+    font-weight: 600;
+    color: var(--nilia-fg);
+}
+.nilia-brand-sub {
+    font-weight: 500;
+    color: var(--nilia-fg-secondary);
+}
+.nilia-brand-device {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 8px;
+    border-radius: var(--nilia-radius-xs);
+    background: var(--nilia-surface-2);
+    border: 1px solid var(--nilia-border-subtle);
+    font-family: var(--nilia-font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0;
+    line-height: 1;
+    color: var(--nilia-fg-muted);
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+@media (max-width: 1024px) {
+    .nilia-brand-device {
+        display: none !important;
+    }
 }
 #menubar .mainmenu.l1 > li > a,
 #mainmenu .mainmenu.l1 > li > a,
@@ -6328,21 +6373,46 @@ html::-webkit-scrollbar-thumb:hover {
     vertical-align: middle !important;
 }
 
-/* Persian RTL Typography & Logical Layout Mirroring */
+/* Persian RTL Typography & Logical Layout Mirroring (Unified Vazirmatn 400/500/600, zero faux bold) */
 html[dir="rtl"] {
     --nilia-font-sans: var(--nilia-font-sans-rtl);
     --nilia-font-display: var(--nilia-font-display-rtl);
+    font-synthesis: none;
+}
+html[dir="rtl"] body {
+    line-height: 1.6;
 }
 html[dir="rtl"] h1,
 html[dir="rtl"] h2,
 html[dir="rtl"] h3,
 html[dir="rtl"] h4,
+html[dir="rtl"] .nilia-cp-hero-title,
+html[dir="rtl"] .nilia-cp-card-title,
 html[dir="rtl"] .proton-login-brand,
 html[dir="rtl"] .proton-login-title,
 html[dir="rtl"] #menubar .mainmenu.l1 > li > a,
 html[dir="rtl"] #mainmenu .mainmenu.l1 > li > a,
 html[dir="rtl"] .proton-menu-label {
+    font-family: var(--nilia-font-sans) !important;
     letter-spacing: 0 !important;
+    line-height: 1.38;
+}
+html[dir="rtl"] h1,
+html[dir="rtl"] h2,
+html[dir="rtl"] h3,
+html[dir="rtl"] h4,
+html[dir="rtl"] .nilia-cp-hero-title,
+html[dir="rtl"] .nilia-cp-card-title,
+html[dir="rtl"] strong,
+html[dir="rtl"] b {
+    font-weight: 600;
+}
+html[dir="rtl"] #menubar .mainmenu.l1 > li > a,
+html[dir="rtl"] #mainmenu .mainmenu.l1 > li > a,
+html[dir="rtl"] .proton-menu-label,
+html[dir="rtl"] .cbi-button,
+html[dir="rtl"] button {
+    font-weight: 500 !important;
 }
 
 /* Keep technical code, logs, URLs, IPs, MACs, EARFCNs & numeric cells strictly LTR (never <th>) */

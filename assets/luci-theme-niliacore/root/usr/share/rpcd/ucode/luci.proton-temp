@@ -9,8 +9,39 @@
 import { readfile, lsdir, realpath, stat, popen } from 'fs';
 import { cursor } from 'uci';
 
-// Storage for peak temperatures (persists while rpcd is running)
+// Storage for peak temperatures & CPU /proc/stat delta (persists while rpcd is running)
 let peakTemps = {};
+let prevCpuStat = null;
+
+function getCpuUsage() {
+	let raw = readfile('/proc/stat');
+	if (!raw) return null;
+	let lines = split(raw, '\n');
+	let cores = 0;
+	let first = null;
+	for (let ln in lines) {
+		if (match(ln, /^cpu[0-9]+[ \t]/)) cores++;
+		else if (!first && index(ln, 'cpu ') == 0) first = ln;
+	}
+	if (!first) return null;
+	let parts = split(trim(first), /[ \t]+/);
+	let idle = (+parts[4] || 0) + (+parts[5] || 0);
+	let total = 0;
+	for (let i = 1; i < length(parts); i++)
+		total += (+parts[i] || 0);
+	let pct = 0;
+	if (prevCpuStat && total > prevCpuStat.total) {
+		let dt = total - prevCpuStat.total;
+		let di = idle - prevCpuStat.idle;
+		pct = int(((dt - di) * 100 / dt) + 0.5);
+	} else if (total > 0) {
+		pct = int(((total - idle) * 100 / total) + 0.5);
+	}
+	if (pct < 0) pct = 0;
+	if (pct > 100) pct = 100;
+	prevCpuStat = { total: total, idle: idle };
+	return { percent: pct, cores: cores || 4 };
+}
 
 // Configurable Warm / Hot / Critical thresholds (PR #82, @DoubleThePsycho).
 // Stored in niliacore.settings; defaults keep the historical 50/70/85 °C.
@@ -382,7 +413,7 @@ function getSensors() {
 	for (let ms in getModemSensors())
 		push(sensors, ms);
 
-	return { sensors: sensors };
+	return { sensors: sensors, cpu: getCpuUsage() };
 }
 
 // Reset all peak temperatures

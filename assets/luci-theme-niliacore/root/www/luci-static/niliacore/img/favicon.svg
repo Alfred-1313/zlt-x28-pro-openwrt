@@ -1,7 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
-  <rect width="32" height="32" rx="8" fill="#ffcf60"/>
-  <g fill="#12110f">
-    <path fill-rule="evenodd" d="M7 5h10a8 8 0 0 1 0 16h-4v5l-6 2V5Zm6 5v6h4a3 3 0 0 0 0-6Z"/>
-    <circle cx="23" cy="25" r="3"/>
-  </g>
+  <defs>
+    <linearGradient id="nc-bg" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#004ccd"/>
+      <stop offset="100%" stop-color="#4f46e5"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="8" fill="url(#nc-bg)"/>
+  <path d="M9.5 22.5V9.8L22.5 22.2V14.8" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="22.5" cy="9.5" r="2.4" fill="#34d399"/>
 </svg>
