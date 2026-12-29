@@ -7124,8 +7124,8 @@ html[dir="rtl"] .proton-log-line {
     color: var(--nilia-fg);
 }
 .nilia-spd-chip.is-good {
-    background: var(--nilia-positive-bg);
-    border-color: var(--nilia-positive-border);
+    background: color-mix(in srgb, var(--proton-success) 11%, transparent);
+    border-color: var(--nilia-iface-lan-border);
     color: var(--proton-success);
 }
 .nilia-spd-chip.is-warn {
@@ -7295,8 +7295,8 @@ html[dir="rtl"] .proton-log-line {
     gap: 4px;
 }
 .nilia-spd-verdict.is-good {
-    background: var(--nilia-positive-bg);
-    border-color: var(--nilia-positive-border);
+    background: color-mix(in srgb, var(--proton-success) 10%, transparent);
+    border-color: var(--nilia-iface-lan-border);
 }
 .nilia-spd-verdict.is-warn {
     background: var(--nilia-accent-soft);
@@ -7420,4 +7420,330 @@ html[dir="rtl"] .proton-log-line {
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+}
+
+/* ==========================================================================
+   OPERATE CRAFT & RESPONSIVE POLISH (Linear/Vercel Precision on NiliaCore)
+   ========================================================================== */
+
+/* 1. Accessible Skip-to-Content Pill (revealed on keyboard :focus-visible) */
+.skiplink {
+    margin: 0;
+    padding: 0;
+}
+.skiplink a {
+    position: fixed;
+    top: -96px;
+    inset-inline-start: 16px;
+    z-index: 3000;
+    padding: 8px 16px;
+    border-radius: var(--nilia-radius-sm);
+    background: var(--nilia-accent);
+    color: var(--nilia-accent-ink);
+    font-weight: 600;
+    font-size: 13px;
+    text-decoration: none;
+    transition: top var(--nilia-dur-micro) var(--nilia-ease-out);
+}
+.skiplink a:focus-visible {
+    top: 12px;
+    outline: 2px solid var(--nilia-fg);
+    outline-offset: 2px;
+}
+
+/* 2. Mobile 64px Header Gap Fix + Clean Mobile Utility Chrome */
+@media (max-width: 800px) {
+    body {
+        padding-top: 0 !important;
+    }
+    #menubar-inner #proton-width-toggle,
+    #proton-width-toggle {
+        display: none !important;
+    }
+    #menubar-inner {
+        padding-inline: 8px 12px !important;
+        gap: 8px !important;
+    }
+    #menubar-inner > .navigation {
+        width: 44px !important;
+        min-width: 44px !important;
+        height: 44px !important;
+    }
+    #menubar-inner .nilia-brand-link {
+        min-height: 44px;
+        padding-inline: 4px;
+    }
+    #menubar-inner #nilia-safemode-btn,
+    #menubar-inner #proton-search-container,
+    #menubar-inner .nilia-theme-btn,
+    #menubar-inner .nilia-topbar-lang-btn {
+        min-width: 40px !important;
+        min-height: 40px !important;
+    }
+    #proton-bottom-nav .proton-bottom-nav-item {
+        min-height: 48px;
+    }
+}
+@media (max-width: 440px) {
+    #menubar-inner .nilia-brand-text {
+        display: none !important;
+    }
+}
+
+/* 3. Top Nav: Separate Log out from primary navigation tabs */
+@media (min-width: 801px) {
+    #mainmenu ul.mainmenu.l1 > li.mainmenu-item-logout {
+        margin-inline-start: 12px;
+        padding-inline-start: 12px;
+        border-inline-start: 1px solid var(--nilia-border-subtle);
+    }
+    #mainmenu ul.mainmenu.l1 > li.mainmenu-item-logout > a {
+        color: var(--nilia-fg-muted) !important;
+    }
+    #mainmenu ul.mainmenu.l1 > li.mainmenu-item-logout > a:hover {
+        color: var(--nilia-danger-fg) !important;
+        background: var(--nilia-danger-bg) !important;
+    }
+}
+
+/* 4. Unified Operate Heading Scale (22px page / 16px card / 14px sub-section) */
+#maincontent > h2,
+.cbi-map > h2,
+.nilia-wg-shell > h2,
+.nilia-spd-shell > h2,
+.nilia-pw2b-page > h2 {
+    font-size: 22px !important;
+    font-weight: 600 !important;
+    line-height: 1.25 !important;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+}
+html[dir="rtl"] #maincontent > h2,
+html[dir="rtl"] .cbi-map > h2,
+html[dir="rtl"] .nilia-wg-shell > h2,
+html[dir="rtl"] .nilia-spd-shell > h2,
+html[dir="rtl"] .nilia-pw2b-page > h2 {
+    letter-spacing: 0 !important;
+}
+.cbi-section > h3,
+.cbi-section h3,
+#view .cbi-section .proton-fold-heading,
+.nilia-suite-subhead {
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    line-height: 1.35 !important;
+}
+.nilia-subsec-title,
+.cbi-section h4 {
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    line-height: 1.4 !important;
+    color: var(--nilia-fg-secondary) !important;
+}
+
+/* 5. Overview Live Hardware Status Strip (5 scannable tiles) */
+body[data-page="admin-status-overview"] .cbi-section[data-nilia-ov="vitals"],
+body[data-page="admin-status-overview"] .cbi-section:has(.nilia-vitals-strip) {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin-bottom: 16px !important;
+}
+body[data-page="admin-status-overview"] .cbi-section[data-nilia-ov="vitals"] > h3,
+body[data-page="admin-status-overview"] .cbi-section:has(.nilia-vitals-strip) > h3 {
+    display: none !important;
+}
+.nilia-vitals-strip {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px;
+}
+@media (max-width: 1080px) {
+    .nilia-vitals-strip {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+@media (max-width: 640px) {
+    .nilia-vitals-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+    .nilia-vitals-strip > .nilia-vital-tile:last-child:nth-child(odd) {
+        grid-column: 1 / -1;
+    }
+}
+.nilia-vital-tile {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 16px;
+    border-radius: var(--nilia-radius-md);
+    background: var(--nilia-surface-card);
+    border: 1px solid var(--nilia-border-subtle);
+    text-decoration: none !important;
+    color: var(--nilia-fg) !important;
+    min-width: 0;
+    transition: border-color var(--nilia-dur-micro) var(--nilia-ease-out), background-color var(--nilia-dur-micro) var(--nilia-ease-out);
+}
+.nilia-vital-tile:hover,
+.nilia-vital-tile:focus-visible {
+    border-color: var(--nilia-border-strong);
+    background: var(--nilia-surface-3);
+}
+.nilia-vital-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.nilia-vital-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex: none;
+    background: var(--nilia-fg-muted);
+}
+.nilia-vital-dot.is-good {
+    background: var(--proton-success);
+}
+.nilia-vital-dot.is-warn {
+    background: var(--nilia-accent);
+}
+.nilia-vital-dot.is-bad {
+    background: var(--nilia-danger-fg);
+}
+.nilia-vital-lbl {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--nilia-fg-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.nilia-vital-val {
+    font-family: var(--nilia-font-display);
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--nilia-fg);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: start;
+}
+.nilia-vital-sub {
+    font-size: 12px;
+    color: var(--nilia-fg-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: start;
+}
+
+/* 6. Overview 2-Column Desktop Telemetry Grid (System+Thermal, Memory+Storage) */
+@media (min-width: 1024px) {
+    body[data-page="admin-status-overview"] #view {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        column-gap: 16px;
+        row-gap: 16px;
+        align-items: start;
+    }
+    body[data-page="admin-status-overview"] #view > * {
+        grid-column: 1 / -1;
+        order: 10;
+        margin-bottom: 0 !important;
+        min-width: 0;
+    }
+    body[data-page="admin-status-overview"] #view > .cbi-section[data-nilia-ov="vitals"],
+    body[data-page="admin-status-overview"] #view > .cbi-section:has(.nilia-vitals-strip) {
+        grid-column: 1 / -1;
+        order: 1;
+    }
+    body[data-page="admin-status-overview"] #view > .cbi-section[data-nilia-ov="system"] {
+        grid-column: span 1;
+        order: 2;
+    }
+    body[data-page="admin-status-overview"] #view > .cbi-section[data-nilia-ov="thermal"] {
+        grid-column: span 1;
+        order: 3;
+    }
+    body[data-page="admin-status-overview"] #view > .cbi-section[data-nilia-ov="memory"] {
+        grid-column: span 1;
+        order: 4;
+    }
+    body[data-page="admin-status-overview"] #view > .cbi-section[data-nilia-ov="storage"] {
+        grid-column: span 1;
+        order: 5;
+    }
+}
+
+/* 7. Overview Consistency: Unified label ink + readable Load Average bars + Assoc table header align */
+body[data-page="admin-status-overview"] table.table.proton-system-table td:first-child {
+    color: var(--nilia-fg-secondary) !important;
+    font-weight: 500 !important;
+}
+body[data-page="admin-status-overview"] .proton-load-average {
+    gap: 12px;
+}
+body[data-page="admin-status-overview"] .proton-load-bar {
+    height: 6px !important;
+    border-radius: var(--nilia-radius-pill);
+}
+body[data-page="admin-status-overview"] .proton-load-info {
+    border: 1px solid var(--nilia-border-subtle);
+    padding: 0;
+    cursor: pointer;
+}
+table.assoclist th,
+table.assoclist .th {
+    text-align: start !important;
+}
+
+/* 8. ProtonVPN Uniform Form Grid & Compact Mobile Status Bar */
+.nilia-wg-form-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    align-items: end;
+}
+@media (max-width: 820px) {
+    .nilia-wg-form-grid {
+        grid-template-columns: 1fr;
+    }
+    .nilia-wg-status-bar {
+        padding: 12px !important;
+        gap: 8px !important;
+    }
+    .nilia-wg-status-bar .nilia-spd-chip {
+        font-size: 12px;
+        padding: 4px 8px;
+    }
+}
+.nilia-wg-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+.nilia-wg-field > label {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--nilia-fg-secondary);
+}
+.nilia-wg-field > select.cbi-input-select {
+    height: 40px !important;
+    min-height: 40px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* 9. Speed Test Idle Sparkline Grid */
+.nilia-spd-spark-grid {
+    stroke: var(--nilia-border-subtle);
+    stroke-width: 1;
+    stroke-dasharray: 4 4;
 }

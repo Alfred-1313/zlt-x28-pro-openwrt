@@ -140,13 +140,7 @@ return baseclass.extend({
 				])
 				: ltrSpan(net.getActiveSSID() || '?');
 
-			var guestActions = isGuest
-				? E('a', {
-					class: 'btn cbi-button cbi-button-neutral nilia-rf-act-btn',
-					href: L.url('admin', 'network', 'guestwifi'),
-					style: 'margin-top:6px;'
-				}, _('Guest Settings & QR'))
-				: null;
+			var guestActions = null;
 
 			var badge = renderBadge(
 				icon,
@@ -271,7 +265,7 @@ return baseclass.extend({
 				E('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;' }, [
 					gPass ? E('button', {
 						type: 'button',
-						class: 'btn cbi-button cbi-button-neutral nilia-rf-act-btn',
+						class: 'btn cbi-button cbi-button-apply nilia-rf-act-btn',
 						click: function() {
 							var copyOk = function() {
 								var n = ui.addNotification(null, E('p', _('Guest Wi-Fi password copied.')), 'info');
@@ -385,9 +379,9 @@ return baseclass.extend({
 		cbi_update_table(assoclist, rows, E('em', _('No information available')));
 		return E([
 			table,
-			E('h3', { style: 'margin-top:20px;margin-bottom:8px;' }, _('Guest Wi-Fi')),
+			E('h4', { class: 'nilia-subsec-title', style: 'margin-top:20px;margin-bottom:8px;' }, _('Guest Wi-Fi')),
 			guestBar,
-			hasReadPermission ? E('h3', { style: 'margin-top:24px;margin-bottom:8px;' }, _('Associated Stations')) : E([]),
+			hasReadPermission ? E('h4', { class: 'nilia-subsec-title', style: 'margin-top:24px;margin-bottom:8px;' }, _('Associated Stations')) : E([]),
 			hasReadPermission ? assoclist : E([])
 		]);
 	}

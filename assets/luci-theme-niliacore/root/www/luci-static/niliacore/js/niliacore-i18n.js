@@ -333,6 +333,7 @@
 		'Neighbor Band': 'باند همسایه',
 		'Active': 'فعال',
 		'Collecting RF signal samples every 5 minutes…': 'جمع‌آوری نمونه‌های سیگنال هر ۵ دقیقه…',
+		'1 sample logged — next automatic point in 5 min': '۱ نمونه ثبت شد — نمونه خودکار بعدی تا ۵ دقیقه دیگر',
 		'No Band/PCI history recorded yet. Click Capture Snapshot above.': 'هنوز تاریخچه‌ای ثبت نشده است. روی دکمه ثبت نمونه در بالا کلیک کنید.',
 		'No neighbor cells reported right now.': 'در حال حاضر دکل همسایه‌ای گزارش نشده است.',
 		'Captured live RF + direct WAN speed snapshot for current Band/PCI.': 'نمونه زنده سیگنال و سرعت مستقیم برای باند و PCI فعلی ثبت شد.',

@@ -144,7 +144,7 @@ body[data-page="admin-status-overview"] table.table.proton-system-table {
 body[data-page="admin-status-overview"] table.table.proton-system-table tr {
     background: var(--proton-bg-tertiary);
     border-radius: var(--proton-radius-sm);
-    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: background-color 0.2s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.2s cubic-bezier(0.4, 0, 0.2, 1);
     position: relative;
 }
 

@@ -160,7 +160,10 @@
 
     function syncThemeButtonLabels() {
         var isLight = document.documentElement.getAttribute('data-theme') === 'light';
-        var label = isLight ? 'Switch to dark mode' : 'Switch to light mode';
+        var isFa = document.documentElement.lang === 'fa' || document.documentElement.dir === 'rtl';
+        var label = isFa
+            ? (isLight ? 'تغییر به حالت تیره' : 'تغییر به حالت روشن')
+            : (isLight ? 'Switch to dark mode' : 'Switch to light mode');
         var btns = document.querySelectorAll('.nilia-theme-btn');
         for (var i = 0; i < btns.length; i++) {
             btns[i].setAttribute('aria-label', label);
@@ -197,7 +200,10 @@
             '</svg>';
 
         var curLight = document.documentElement.getAttribute('data-theme') === 'light';
-        var label = curLight ? 'Switch to dark mode' : 'Switch to light mode';
+        var isFa = document.documentElement.lang === 'fa' || document.documentElement.dir === 'rtl';
+        var label = isFa
+            ? (curLight ? 'تغییر به حالت تیره' : 'تغییر به حالت روشن')
+            : (curLight ? 'Switch to dark mode' : 'Switch to light mode');
         btn.setAttribute('aria-label', label);
         btn.setAttribute('data-nilia-tip', label);
 
@@ -228,11 +234,16 @@
     }
 
     function upgradeThemeButton() {
-        var orig = document.querySelector('#indicators button[title*="Theme Mode"], #menubar button[aria-label*="Theme Mode"], .proton-theme-toggle');
+        var orig = document.querySelector('#proton-mode-toggle, #indicators button[title*="Theme Mode"], #menubar button[aria-label*="Theme Mode"], .proton-theme-toggle');
         if (orig) {
             if (orig.dataset.niliaBound === '1') return true;
             var btn = buildThemeButton('');
             orig.parentNode.replaceChild(btn, orig);
+            return true;
+        }
+        var existing = document.querySelector('.nilia-theme-btn');
+        if (existing) {
+            syncThemeButtonLabels();
             return true;
         }
         if (document.querySelector('.login-theme-toggle')) return true;
@@ -381,8 +392,24 @@
             var isActive = (hasPollApi && typeof window.L.Poll.active === 'function')
                 ? !!window.L.Poll.active()
                 : (styleAttr ? (styleAttr === 'active') : true);
+            var isFa = document.documentElement.lang === 'fa' || document.documentElement.dir === 'rtl';
             var nextState = isActive ? 'active' : 'paused';
-            var nextTip = isActive ? 'Auto-refresh active — click to pause' : 'Auto-refresh paused — click to resume';
+            var nextTip = isFa
+                ? (isActive ? 'بروزرسانی خودکار فعال — برای توقف کلیک کنید' : 'بروزرسانی خودکار متوقف — برای ادامه کلیک کنید')
+                : (isActive ? 'Auto-refresh active — click to pause' : 'Auto-refresh paused — click to resume');
+            if (el.getAttribute('role') !== 'button') {
+                el.setAttribute('role', 'button');
+                el.setAttribute('tabindex', '0');
+            }
+            if (!el.dataset.niliaPollKey) {
+                el.dataset.niliaPollKey = '1';
+                el.addEventListener('keydown', function (ev) {
+                    if (ev.key === 'Enter' || ev.key === ' ') {
+                        ev.preventDefault();
+                        el.click();
+                    }
+                });
+            }
             if (el.getAttribute('data-poll-state') !== nextState) {
                 el.setAttribute('data-poll-state', nextState);
             }
@@ -768,6 +795,7 @@
                 rafPending = true;
                 requestAnimationFrame(function () {
                     rafPending = false;
+                    upgradeThemeButton();
                     upgradePasswordRevealButtons(document);
                     upgradePollIndicator(document);
                     sanitizeTooltips(document);

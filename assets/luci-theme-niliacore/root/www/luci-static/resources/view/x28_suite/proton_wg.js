@@ -120,8 +120,8 @@ return view.extend({
 		chips.appendChild(E('span', {
 			'class': 'nilia-spd-chip ' + (st.shunt_active ? 'is-good' : 'is-warn')
 		}, st.shunt_active
-			? tr('Iran Shunt Active (Iran Direct + AdBlock)', 'شانت ایران فعال (سایت‌های ایرانی مستقیم + مسدودسازی تبلیغات)')
-			: tr('Shunt not selected as main node', 'شانت ایران هنوز به عنوان گره اصلی انتخاب نشده')));
+			? tr('Iran Shunt Active · Direct IR + AdBlock', 'شانت ایران فعال · ایران مستقیم + ضدتبلیغ')
+			: tr('Shunt not selected as main node', 'شانت ایران انتخاب نشده')));
 
 		if (st.active_remark) {
 			chips.appendChild(E('span', { 'class': 'nilia-spd-chip' }, [
@@ -174,7 +174,7 @@ return view.extend({
 
 			var loginBtn = E('button', {
 				'type': 'button',
-				'class': 'cbi-button cbi-button-action',
+				'class': 'cbi-button cbi-button-apply',
 				'click': function() {
 					var u = (userIn.value || '').trim();
 					var p = passIn.value || '';
@@ -285,9 +285,9 @@ return view.extend({
 		populateServersForCountry();
 
 		var nsSel = E('select', { 'class': 'cbi-input-select', 'style': 'width:100%;' }, [
-			E('option', { 'value': '0' }, tr('NetShield: Off (PassWall AdBlock handles ads)', 'NetShield خاموش (تبلیغات توسط شانت مسدود می‌شود)')),
-			E('option', { 'value': '1' }, tr('NetShield: Block Malware', 'NetShield: مسدودسازی بدافزار')),
-			E('option', { 'value': '2' }, tr('NetShield: Malware + Ads', 'NetShield: بدافزار + تبلیغات'))
+			E('option', { 'value': '0' }, tr('Off (Handled by Shunt AdBlock)', 'خاموش (مسدودسازی با شانت)')),
+			E('option', { 'value': '1' }, tr('Block Malware', 'مسدودسازی بدافزار')),
+			E('option', { 'value': '2' }, tr('Block Malware + Ads', 'بدافزار + تبلیغات'))
 		]);
 
 		var actChk = E('input', { 'type': 'checkbox', 'checked': 'checked', 'id': 'nilia-pv-act-chk' });
@@ -295,7 +295,7 @@ return view.extend({
 
 		var fetchBtn = E('button', {
 			'type': 'button',
-			'class': 'cbi-button cbi-button-action',
+			'class': 'cbi-button cbi-button-apply',
 			'click': function() {
 				fetchBtn.disabled = true;
 				var orig = fetchBtn.textContent;
@@ -370,17 +370,17 @@ return view.extend({
 			E('div', { 'class': 'nilia-wg-table-actions' }, [syncBtn, logoutBtn])
 		]));
 
-		this.pvCard.appendChild(E('div', { 'style': 'display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;' }, [
-			E('div', {}, [
-				E('label', { 'style': 'display:block;font-size:12.5px;font-weight:600;margin-bottom:4px;' }, tr('Target Country', 'کشور مقصد')),
+		this.pvCard.appendChild(E('div', { 'class': 'nilia-wg-form-grid' }, [
+			E('div', { 'class': 'nilia-wg-field' }, [
+				E('label', {}, tr('Target Country', 'کشور مقصد')),
 				countrySel
 			]),
-			E('div', {}, [
-				E('label', { 'style': 'display:block;font-size:12.5px;font-weight:600;margin-bottom:4px;' }, tr('Server Selection', 'انتخاب سرور')),
+			E('div', { 'class': 'nilia-wg-field' }, [
+				E('label', {}, tr('Server Selection', 'انتخاب سرور')),
 				serverSel
 			]),
-			E('div', {}, [
-				E('label', { 'style': 'display:block;font-size:12.5px;font-weight:600;margin-bottom:4px;' }, tr('Proton NetShield', 'فیلتر NetShield')),
+			E('div', { 'class': 'nilia-wg-field' }, [
+				E('label', {}, tr('Proton NetShield', 'فیلتر NetShield')),
 				nsSel
 			])
 		]));
@@ -702,7 +702,7 @@ return view.extend({
 		this.activateChk = E('input', { 'type': 'checkbox', 'checked': 'checked', 'id': 'nilia-wg-act-chk' });
 		this.importBtn = E('button', {
 			'type': 'button',
-			'class': 'cbi-button cbi-button-action',
+			'class': 'cbi-button cbi-button-apply',
 			'disabled': 'disabled',
 			'click': function() { self.doImport(); }
 		}, tr('Import & Wire to Iran Shunt', 'وارد کردن و اتصال به شانت ایران'));
@@ -726,7 +726,7 @@ return view.extend({
 
 		this.autoFastBtn = E('button', {
 			'type': 'button',
-			'class': 'cbi-button cbi-button-apply',
+			'class': 'cbi-button cbi-button-action',
 			'click': function() { self.testAllNodes(true); }
 		}, tr('Auto-Switch to Fastest', 'اتصال خودکار به سریع‌ترین سرور'));
 

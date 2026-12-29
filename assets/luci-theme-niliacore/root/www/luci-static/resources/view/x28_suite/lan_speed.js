@@ -456,7 +456,7 @@ return view.extend({
 			? tr('Running on port ' + st.port, 'فعال روی پورت ' + st.port)
 			: tr('Stopped (Default)', 'خاموش (پیش‌فرض)');
 		this.iperfBtn.textContent = running ? tr('Stop iPerf3 Server', 'توقف سرور iPerf3') : tr('Start iPerf3 Server', 'روشن کردن سرور iPerf3');
-		this.iperfBtn.className = 'cbi-button ' + (running ? 'cbi-button-negative' : 'cbi-button-apply');
+		this.iperfBtn.className = 'cbi-button ' + (running ? 'cbi-button-negative' : 'cbi-button-neutral');
 	},
 
 	render: function(results) {
@@ -508,11 +508,18 @@ return view.extend({
 
 		this.gaugePhase = E('div', { 'class': 'nilia-spd-gauge-phase' }, tr('Ready — Zero SIM data used', 'آماده — بدون مصرف حجم سیم‌کارت'));
 
-		// Sparkline SVG
+		// Sparkline SVG with subtle horizontal baseline guides
 		var sparkSvg = document.createElementNS(svgNs, 'svg');
 		sparkSvg.setAttribute('viewBox', '0 0 600 72');
 		sparkSvg.setAttribute('preserveAspectRatio', 'none');
 		sparkSvg.setAttribute('class', 'nilia-spd-spark-svg');
+		[18, 36, 54].forEach(function(gy) {
+			var gl = document.createElementNS(svgNs, 'line');
+			gl.setAttribute('x1', '0'); gl.setAttribute('x2', '600');
+			gl.setAttribute('y1', String(gy)); gl.setAttribute('y2', String(gy));
+			gl.setAttribute('class', 'nilia-spd-spark-grid');
+			sparkSvg.appendChild(gl);
+		});
 
 		this.sparkArea = document.createElementNS(svgNs, 'path');
 		this.sparkArea.setAttribute('opacity', '0.16');
@@ -523,7 +530,7 @@ return view.extend({
 		sparkSvg.appendChild(this.sparkArea);
 		sparkSvg.appendChild(this.sparkPath);
 
-		this.sparkPeakLbl = E('span', { 'dir': 'ltr' }, '—');
+		this.sparkPeakLbl = E('span', {}, tr('Waiting for test', 'آماده شروع تست'));
 
 		this.kpiDl = E('div', { 'class': 'nilia-spd-kpi-val' }, '—');
 		this.kpiDlSub = E('div', { 'class': 'nilia-spd-kpi-sub' }, tr('Router → Device', 'مودم ← دستگاه'));
@@ -534,7 +541,7 @@ return view.extend({
 
 		this.startBtn = E('button', {
 			'type': 'button',
-			'class': 'cbi-button cbi-button-action',
+			'class': 'cbi-button cbi-button-apply',
 			'click': function() { self.startTest(); }
 		}, tr('Start Local Speed Test', 'شروع تست سرعت داخلی'));
 
@@ -572,7 +579,7 @@ return view.extend({
 		this.iperfStatus = E('span', { 'class': 'nilia-spd-chip' });
 		this.iperfBtn = E('button', {
 			'type': 'button',
-			'class': 'cbi-button cbi-button-apply',
+			'class': 'cbi-button cbi-button-neutral',
 			'click': function() { self.toggleIperf(!self.iperfRunning); }
 		});
 		this.updateIperfUi(iperf);

@@ -11,9 +11,25 @@ function rsrpTone(v) {
 	return 'bad';
 }
 
+function rsrqTone(v) {
+	if (v == null) return 'neutral';
+	if (v >= -10) return 'ok';
+	if (v >= -15) return 'warn';
+	return 'bad';
+}
+
+function formatRat(rat) {
+	var r = String(rat || '').trim().toUpperCase();
+	if (!r || r === '—') return '—';
+	if (r === 'ENDC' || r === 'EN-DC') return '5G NSA (4G+5G)';
+	if (r === 'NR5G-SA' || r === 'NR5G' || r === 'SA') return '5G SA';
+	if (r === 'LTE') return '4G LTE';
+	return r;
+}
+
 function buildSvgChart(points) {
 	var ns = 'http://www.w3.org/2000/svg';
-	var W = 760, H = 190, padL = 48, padR = 28, padT = 16, padB = 28;
+	var W = 760, H = 196, padL = 62, padR = 28, padT = 18, padB = 30;
 	var innerW = W - padL - padR, innerH = H - padT - padB;
 	var svg = document.createElementNS(ns, 'svg');
 	svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
@@ -24,7 +40,7 @@ function buildSvgChart(points) {
 
 	var minY = -120, maxY = -65;
 	var gridVals = [-70, -85, -100, -115];
-	gridVals.forEach(function(val) {
+	gridVals.forEach(function(val, idx) {
 		var y = padT + ((maxY - val) / (maxY - minY)) * innerH;
 		var ln = document.createElementNS(ns, 'line');
 		ln.setAttribute('x1', padL); ln.setAttribute('x2', W - padR);
@@ -33,16 +49,16 @@ function buildSvgChart(points) {
 		svg.appendChild(ln);
 
 		var tx = document.createElementNS(ns, 'text');
-		tx.setAttribute('x', padL - 6); tx.setAttribute('y', (y + 4).toFixed(1));
+		tx.setAttribute('x', padL - 8); tx.setAttribute('y', (y + 4).toFixed(1));
 		tx.setAttribute('text-anchor', 'end');
 		tx.setAttribute('class', 'nilia-rf-axis');
-		tx.textContent = val;
+		tx.textContent = idx === 0 ? (val + ' dBm') : String(val);
 		svg.appendChild(tx);
 	});
 
 	if (!points || !points.length) {
 		var empty = document.createElementNS(ns, 'text');
-		empty.setAttribute('x', W / 2); empty.setAttribute('y', H / 2);
+		empty.setAttribute('x', padL + innerW / 2); empty.setAttribute('y', padT + innerH / 2);
 		empty.setAttribute('text-anchor', 'middle');
 		empty.setAttribute('class', 'nilia-rf-axis');
 		empty.textContent = _('Collecting RF signal samples every 5 minutes…');
@@ -73,6 +89,30 @@ function buildSvgChart(points) {
 		path.setAttribute('d', lineD);
 		path.setAttribute('class', 'nilia-rf-line');
 		svg.appendChild(path);
+	} else {
+		var single = coords[0];
+		var refLine = document.createElementNS(ns, 'line');
+		refLine.setAttribute('x1', padL); refLine.setAttribute('x2', W - padR);
+		refLine.setAttribute('y1', single.y.toFixed(1)); refLine.setAttribute('y2', single.y.toFixed(1));
+		refLine.setAttribute('class', 'nilia-rf-line');
+		refLine.setAttribute('stroke-dasharray', '5 5');
+		refLine.setAttribute('opacity', '0.55');
+		svg.appendChild(refLine);
+
+		var callout = document.createElementNS(ns, 'text');
+		var isFaChart = document.documentElement.lang === 'fa' || document.documentElement.dir === 'rtl';
+		callout.setAttribute('x', single.x.toFixed(1));
+		callout.setAttribute('y', Math.max(padT + 14, single.y - 12).toFixed(1));
+		callout.setAttribute('text-anchor', 'middle');
+		callout.setAttribute('class', 'nilia-rf-axis');
+		if (isFaChart) {
+			callout.setAttribute('direction', 'rtl');
+			callout.setAttribute('style', 'font-family:var(--nilia-font-sans);letter-spacing:0;');
+			callout.textContent = _('1 sample logged — next automatic point in 5 min');
+		} else {
+			callout.textContent = (single.pt.rsrp != null ? (single.pt.rsrp + ' dBm · ') : '') + _('1 sample logged — next automatic point in 5 min');
+		}
+		svg.appendChild(callout);
 	}
 
 	var last = coords[coords.length - 1];
@@ -154,14 +194,25 @@ return view.extend({
 		var nbs = Array.isArray(cur.neighbors) ? cur.neighbors : [];
 		var activeLock = (cur.lock && cur.lock !== 'off') ? cur.lock : (d.uci_lock || 'off');
 
-		if (this._kRat) this._kRat.textContent = (cur.rat || '—').toUpperCase();
+		if (this._kRat) this._kRat.textContent = formatRat(cur.rat);
 		if (this._kBand) this._kBand.textContent = cur.band ? ('Band ' + cur.band) : '—';
-		if (this._kCell) this._kCell.textContent = (cur.earfcn || '—') + ' : ' + (cur.pci || '—');
+		if (this._kCell) {
+			dom.content(this._kCell, E('span', { dir: 'ltr', style: 'unicode-bidi:isolate;display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;font-family:var(--nilia-font-mono);font-size:13px;' }, [
+				E('span', { style: 'color:var(--nilia-fg-muted);font-weight:500;' }, 'EARFCN'),
+				E('strong', {}, String(cur.earfcn || '—')),
+				E('span', { style: 'color:var(--nilia-fg-muted);' }, '·'),
+				E('span', { style: 'color:var(--nilia-fg-muted);font-weight:500;' }, 'PCI'),
+				E('strong', {}, String(cur.pci || '—'))
+			]));
+		}
 		if (this._kRsrp) {
 			this._kRsrp.textContent = (cur.rsrp != null) ? (cur.rsrp + ' dBm') : '—';
 			this._kRsrp.className = 'nilia-pw2b-badge nilia-pw2b-' + rsrpTone(cur.rsrp);
 		}
-		if (this._kRsrq) this._kRsrq.textContent = (cur.rsrq != null) ? (cur.rsrq + ' dB') : '—';
+		if (this._kRsrq) {
+			this._kRsrq.textContent = (cur.rsrq != null) ? (cur.rsrq + ' dB') : '—';
+			this._kRsrq.className = 'nilia-pw2b-badge nilia-pw2b-' + rsrqTone(cur.rsrq);
+		}
 		if (this._kLock) {
 			if (activeLock && activeLock !== 'off') {
 				dom.content(this._kLock, E('div', { class: 'nilia-rf-cell-acts' }, [
@@ -191,14 +242,14 @@ return view.extend({
 					rows.push(E('tr', { class: 'tr' }, [
 						E('td', { class: 'td nilia-pw2b-num' }, String(idx + 1)),
 						E('td', { class: 'td' }, [
-							E('strong', {}, ((c.rat || 'LTE').toUpperCase() + ' · Band ' + (c.band || '?'))),
+							E('strong', { dir: 'ltr', style: 'unicode-bidi:isolate;' }, (formatRat(c.rat || 'LTE') + ' · Band ' + (c.band || '?'))),
 							c.is_current ? E('span', { class: 'nilia-pw2b-badge nilia-pw2b-accent nilia-suite-ml' }, _('Active')) : ''
 						]),
-						E('td', { class: 'td nilia-pw2b-num' }, (c.earfcn || '—') + ' / ' + (c.pci || '—')),
-						E('td', { class: 'td' }, E('span', { class: 'nilia-pw2b-badge nilia-pw2b-' + rsrpTone(c.avg_rsrp) }, c.avg_rsrp + ' dBm')),
-						E('td', { class: 'td nilia-pw2b-num' }, c.avg_rsrq + ' dB'),
-						E('td', { class: 'td nilia-pw2b-num' }, c.ping_ms > 0 ? (c.ping_ms + ' ms') : '—'),
-						E('td', { class: 'td nilia-pw2b-num' }, c.dl_mbps > 0 ? (c.dl_mbps.toFixed(2) + ' Mbps') : '—'),
+						E('td', { class: 'td nilia-pw2b-num', dir: 'ltr', style: 'unicode-bidi:isolate;' }, (c.earfcn || '—') + ' / ' + (c.pci || '—')),
+						E('td', { class: 'td' }, E('span', { class: 'nilia-pw2b-badge nilia-pw2b-' + rsrpTone(c.avg_rsrp), dir: 'ltr' }, c.avg_rsrp + ' dBm')),
+						E('td', { class: 'td' }, E('span', { class: 'nilia-pw2b-badge nilia-pw2b-' + rsrqTone(c.avg_rsrq), dir: 'ltr' }, c.avg_rsrq + ' dB')),
+						E('td', { class: 'td nilia-pw2b-num', dir: 'ltr' }, c.ping_ms > 0 ? (c.ping_ms + ' ms') : '—'),
+						E('td', { class: 'td nilia-pw2b-num', dir: 'ltr' }, c.dl_mbps > 0 ? (c.dl_mbps.toFixed(2) + ' Mbps') : '—'),
 						E('td', { class: 'td nilia-pw2b-num' }, String(c.samples || 0)),
 						E('td', { class: 'td' }, self._buildLockBtn(activeLock, c.earfcn, c.pci))
 					]));
@@ -217,9 +268,9 @@ return view.extend({
 				nbs.forEach(function(n) {
 					nrows.push(E('tr', { class: 'tr' }, [
 						E('td', { class: 'td' }, 'Band ' + (n.band || '?')),
-						E('td', { class: 'td nilia-pw2b-num' }, (n.earfcn || '—') + ' : ' + (n.pci || '—')),
-						E('td', { class: 'td' }, E('span', { class: 'nilia-pw2b-badge nilia-pw2b-' + rsrpTone(n.rsrp) }, (n.rsrp != null ? n.rsrp + ' dBm' : '—'))),
-						E('td', { class: 'td nilia-pw2b-num' }, n.rsrq != null ? (n.rsrq + ' dB') : '—'),
+						E('td', { class: 'td nilia-pw2b-num', dir: 'ltr', style: 'unicode-bidi:isolate;' }, (n.earfcn || '—') + ' / ' + (n.pci || '—')),
+						E('td', { class: 'td' }, E('span', { class: 'nilia-pw2b-badge nilia-pw2b-' + rsrpTone(n.rsrp), dir: 'ltr' }, (n.rsrp != null ? n.rsrp + ' dBm' : '—'))),
+						E('td', { class: 'td' }, E('span', { class: 'nilia-pw2b-badge nilia-pw2b-' + rsrqTone(n.rsrq), dir: 'ltr' }, n.rsrq != null ? (n.rsrq + ' dB') : '—')),
 						E('td', { class: 'td' }, self._buildLockBtn(activeLock, n.earfcn, n.pci))
 					]));
 				});
@@ -319,11 +370,11 @@ return view.extend({
 	},
 
 	render: function(d) {
-		this._kRat = E('strong', {}, '—');
-		this._kBand = E('strong', {}, '—');
-		this._kCell = E('strong', {}, '—');
-		this._kRsrp = E('span', { class: 'nilia-pw2b-badge nilia-pw2b-neutral' }, '—');
-		this._kRsrq = E('strong', {}, '—');
+		this._kRat = E('strong', { dir: 'ltr', style: 'unicode-bidi:isolate;' }, '—');
+		this._kBand = E('strong', { dir: 'ltr', style: 'unicode-bidi:isolate;' }, '—');
+		this._kCell = E('div', {}, E('strong', {}, '—'));
+		this._kRsrp = E('span', { class: 'nilia-pw2b-badge nilia-pw2b-neutral', dir: 'ltr' }, '—');
+		this._kRsrq = E('span', { class: 'nilia-pw2b-badge nilia-pw2b-neutral', dir: 'ltr' }, '—');
 		this._kLock = E('div', {}, E('strong', {}, '—'));
 		this._enChk = E('input', {
 			type: 'checkbox',
