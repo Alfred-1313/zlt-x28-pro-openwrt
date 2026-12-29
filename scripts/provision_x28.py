@@ -1143,6 +1143,22 @@ ensure_direct_dns_ready() {{
   fi
 }}
 
+disable_stock_killswitch() {{
+  if [ "$(uci -q get firewall.x28_killswitch)" = "include" ] && [ "$(uci -q get firewall.x28_killswitch.enabled)" != "0" ]; then
+    uci -q set firewall.x28_killswitch.enabled='0'
+    uci -q commit firewall
+  fi
+  for fam in iptables ip6tables; do
+    if "$fam" -nL x28_killswitch >/dev/null 2>&1; then
+      while "$fam" -D forwarding_rule -j x28_killswitch 2>/dev/null; do :; done
+      "$fam" -F x28_killswitch 2>/dev/null || true
+      "$fam" -X x28_killswitch 2>/dev/null || true
+    fi
+  done
+}}
+
+disable_stock_killswitch
+
 if [ -f /etc/x28-autotune.running ]; then
   if pgrep -f '/tmp/etc/passwall2/bin/xray' >/dev/null 2>&1; then
     log_evt "Auto-Tune running; pausing PassWall 2 for pure direct carrier testing"
@@ -1544,6 +1560,9 @@ cat << 'CEOF' > /etc/crontabs/root
 
 # [Every minute] Telegram Bot & Instant Alerts — command poll, SIM SMS OTP forwarder & alerts (no-op when disabled)
 * * * * * /usr/bin/x28-tgbot --tick >/dev/null 2>&1
+
+# [Daily 05:10] Proxy Stability Auto-Benchmark — tests PassWall 2 servers and promotes lowest-loss primary + backups
+10 5 * * * /usr/bin/x28-pw2-bench --auto >/dev/null 2>&1
 CEOF
 /etc/init.d/cron enable && /etc/init.d/cron restart >/dev/null 2>&1
 

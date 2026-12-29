@@ -9013,3 +9013,35 @@ html[dir="rtl"] .nilia-cp-client-sub[dir="ltr"] {
     left: 8px;
     right: 8px;
 }
+
+/* Micro-polish: compact SVG icon action buttons on System -> Scheduled Tasks */
+.nilia-cron-icon-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 36px !important;
+    min-width: 36px !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    padding: 0 !important;
+    border-radius: var(--nilia-radius-sm) !important;
+    color: var(--nilia-fg-secondary) !important;
+}
+.nilia-cron-icon-btn:hover,
+.nilia-cron-icon-btn:focus-visible {
+    color: var(--nilia-accent) !important;
+    border-color: var(--nilia-border-accent-soft) !important;
+    background: var(--nilia-accent-soft) !important;
+}
+.nilia-cron-icon-btn.is-danger {
+    color: var(--nilia-danger-fg) !important;
+}
+.nilia-cron-icon-btn.is-danger:hover,
+.nilia-cron-icon-btn.is-danger:focus-visible {
+    color: var(--nilia-danger-fg) !important;
+    border-color: var(--nilia-danger-border) !important;
+    background: var(--nilia-danger-bg) !important;
+}
+.nilia-cron-icon-btn.is-running svg {
+    animation: nilia-spin 900ms linear infinite;
+}

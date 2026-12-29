@@ -52,6 +52,24 @@ ensure_direct_dns_ready() {
   fi
 }
 
+disable_stock_killswitch() {
+  # Stock /etc/x28-killswitch.sh rejects all non-ICMP ccmni+ traffic whenever passwall2.enabled=1,
+  # breaking both Iran Direct shunt sites and DIRECT_FALLBACK when PassWall 2 is paused.
+  if [ "$(uci -q get firewall.x28_killswitch)" = "include" ] && [ "$(uci -q get firewall.x28_killswitch.enabled)" != "0" ]; then
+    uci -q set firewall.x28_killswitch.enabled='0'
+    uci -q commit firewall
+  fi
+  for fam in iptables ip6tables; do
+    if "$fam" -nL x28_killswitch >/dev/null 2>&1; then
+      while "$fam" -D forwarding_rule -j x28_killswitch 2>/dev/null; do :; done
+      "$fam" -F x28_killswitch 2>/dev/null || true
+      "$fam" -X x28_killswitch 2>/dev/null || true
+    fi
+  done
+}
+
+disable_stock_killswitch
+
 # 1. Auto-Tune coexistence: pause PassWall 2 while Carrier Auto-Tune runs
 if [ -f /etc/x28-autotune.running ]; then
   if pgrep -f '/tmp/etc/passwall2/bin/xray' >/dev/null 2>&1; then

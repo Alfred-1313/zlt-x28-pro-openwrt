@@ -13,7 +13,8 @@ var KNOWN_TASKS = [
 	{
 		match: /x28-pw2-watchdog/,
 		title: 'PassWall 2 Health Watchdog',
-		desc: 'Monitors proxy health and auto-falls back to direct WAN if the proxy drops, then recovers automatically.',
+		desc: 'Monitors proxy health, fails over to standby backups or direct WAN if all proxies drop, and auto-recovers.',
+		runCmd: '/usr/bin/x28-pw2-watchdog',
 		builtin: true
 	},
 	{
@@ -54,6 +55,8 @@ var KNOWN_TASKS = [
 		match: /x28-quota/,
 		title: 'SIM Data Quota Sampling',
 		desc: 'Records monthly cellular usage and top LAN device traffic samples.',
+		runCmd: '/usr/bin/x28-quota',
+		runArgs: ['--sample'],
 		link: ['admin', 'status', 'quota'],
 		linkLabel: 'SIM Quota',
 		builtin: true
@@ -62,6 +65,8 @@ var KNOWN_TASKS = [
 		match: /x28-rflog/,
 		title: '5G/LTE RF Signal Logger',
 		desc: 'Logs cellular RSRP/RSRQ/Band/PCI history for the RF Advisor chart.',
+		runCmd: '/usr/bin/x28-rflog',
+		runArgs: ['--sample'],
 		link: ['admin', 'status', 'rf'],
 		linkLabel: 'RF Advisor',
 		builtin: true
@@ -70,8 +75,20 @@ var KNOWN_TASKS = [
 		match: /x28-tgbot/,
 		title: 'Telegram Bot & Instant Alerts',
 		desc: 'Polls Telegram commands and forwards SIM OTP SMS & router health alerts.',
+		runCmd: '/usr/bin/x28-tgbot',
+		runArgs: ['--tick'],
 		link: ['admin', 'services', 'telegram'],
 		linkLabel: 'Telegram Bot',
+		builtin: true
+	},
+	{
+		match: /x28-pw2-bench/,
+		title: 'Proxy Stability Auto-Benchmark',
+		desc: 'Tests PassWall 2 servers for real-media stability and promotes the lowest-loss primary + backups.',
+		runCmd: '/usr/bin/x28-pw2-bench',
+		runArgs: ['--auto'],
+		link: ['admin', 'services', 'proxy-stability'],
+		linkLabel: 'Proxy Stability',
 		builtin: true
 	},
 	{
@@ -91,6 +108,28 @@ var KNOWN_TASKS = [
 		builtin: true
 	}
 ];
+
+function cronSvg(pathD) {
+	var ns = 'http://www.w3.org/2000/svg';
+	var s = document.createElementNS(ns, 'svg');
+	s.setAttribute('viewBox', '0 0 24 24');
+	s.setAttribute('width', '15');
+	s.setAttribute('height', '15');
+	s.setAttribute('fill', 'none');
+	s.setAttribute('stroke', 'currentColor');
+	s.setAttribute('stroke-width', '2');
+	s.setAttribute('stroke-linecap', 'round');
+	s.setAttribute('stroke-linejoin', 'round');
+	s.setAttribute('aria-hidden', 'true');
+	s.innerHTML = pathD;
+	return s;
+}
+
+var ICON_PLAY   = '<polygon points="6 4 20 12 6 20 6 4"/>';
+var ICON_SPIN   = '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>';
+var ICON_EDIT   = '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>';
+var ICON_LINK   = '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>';
+var ICON_TRASH  = '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>';
 
 function isCronFields(f1, f2, f3, f4, f5) {
 	return CRON_FIELD_RE.test(f1) && CRON_FIELD_RE.test(f2) &&
@@ -249,6 +288,22 @@ function serializeLines(lines) {
 	return out ? (out + '\n') : '';
 }
 
+function ensureCronComments(raw) {
+	var parsed = parseCrontab(raw);
+	if (!parsed.tasks.length) return raw;
+	var lines = parsed.lines.slice();
+	// Walk backwards so inserting comment lines does not shift earlier indices
+	for (var i = parsed.tasks.length - 1; i >= 0; i--) {
+		var t = parsed.tasks[i];
+		if (t.commentStart >= 0) continue;
+		var cLine = t.meta.builtin
+			? buildCommentLine(t.meta.title, t.expr, t.meta.desc)
+			: buildCommentLine('Custom Task', t.expr, t.cmd);
+		lines.splice(t.lineIdx, 0, '', cLine);
+	}
+	return serializeLines(lines);
+}
+
 return view.extend({
 	_mode: 'visual',
 	_rawText: '',
@@ -300,16 +355,17 @@ return view.extend({
 		this._saveRaw(serializeLines(parsed.lines), _('Scheduled task removed.'));
 	},
 
-	_runTaskNow: function(btn, cmdPath, title) {
+	_runTaskNow: function(btn, cmdPath, cmdArgs, title) {
 		if (this._busy) return;
 		this._busy = true;
-		var orig = btn.textContent;
 		btn.disabled = true;
-		btn.textContent = _('Running…');
-		fs.exec(cmdPath, []).then(L.bind(function(r) {
+		btn.classList.add('is-running');
+		dom.content(btn, cronSvg(ICON_SPIN));
+		fs.exec(cmdPath, Array.isArray(cmdArgs) ? cmdArgs : []).then(L.bind(function(r) {
 			this._busy = false;
 			btn.disabled = false;
-			btn.textContent = orig;
+			btn.classList.remove('is-running');
+			dom.content(btn, cronSvg(ICON_PLAY));
 			if (r && r.code === 0) {
 				this._toast(_('%s completed successfully.').format(_(title)), 'info', 4500);
 			} else {
@@ -318,7 +374,8 @@ return view.extend({
 		}, this)).catch(L.bind(function(err) {
 			this._busy = false;
 			btn.disabled = false;
-			btn.textContent = orig;
+			btn.classList.remove('is-running');
+			dom.content(btn, cronSvg(ICON_PLAY));
 			this._toast(_('Run failed: %s').format(err.message || err), 'danger', 5500);
 		}, this));
 	},
@@ -519,29 +576,38 @@ return view.extend({
 			if (m.runCmd && !isReadonlyView) {
 				var runBtn = E('button', {
 					type: 'button',
-					class: 'btn cbi-button cbi-button-neutral nilia-rf-act-btn'
-				}, _('Run Now'));
-				runBtn.addEventListener('click', L.bind(this._runTaskNow, this, runBtn, m.runCmd, m.title));
+					class: 'btn cbi-button cbi-button-neutral nilia-cron-icon-btn',
+					title: _('Run Now'),
+					'aria-label': _('Run Now')
+				}, cronSvg(ICON_PLAY));
+				runBtn.addEventListener('click', L.bind(this._runTaskNow, this, runBtn, m.runCmd, m.runArgs || [], m.title));
 				actions.push(runBtn);
 			}
 			if (m.link) {
+				var linkTitle = _(m.linkLabel);
 				actions.push(E('a', {
-					class: 'btn cbi-button cbi-button-neutral nilia-rf-act-btn',
-					href: L.url.apply(L, m.link)
-				}, _(m.linkLabel)));
+					class: 'btn cbi-button cbi-button-neutral nilia-cron-icon-btn',
+					href: L.url.apply(L, m.link),
+					title: linkTitle,
+					'aria-label': linkTitle
+				}, cronSvg(ICON_LINK)));
 			}
 			if (!isReadonlyView) {
 				actions.push(E('button', {
 					type: 'button',
-					class: 'btn cbi-button cbi-button-neutral nilia-rf-act-btn',
+					class: 'btn cbi-button cbi-button-neutral nilia-cron-icon-btn',
+					title: _('Edit'),
+					'aria-label': _('Edit'),
 					click: L.bind(this._openTaskModal, this, task)
-				}, _('Edit')));
+				}, cronSvg(ICON_EDIT)));
 				if (!m.builtin) {
 					actions.push(E('button', {
 						type: 'button',
-						class: 'btn cbi-button cbi-button-negative nilia-rf-act-btn',
+						class: 'btn cbi-button cbi-button-negative nilia-cron-icon-btn is-danger',
+						title: _('Delete'),
+						'aria-label': _('Delete'),
 						click: L.bind(this._deleteTask, this, task)
-					}, _('Delete')));
+					}, cronSvg(ICON_TRASH)));
 				}
 			}
 			var displayTitle = m.builtin ? _(m.title) : (task.customTitle || _(m.title));
@@ -590,6 +656,7 @@ return view.extend({
 		if (this._visualWrap) this._visualWrap.style.display = (mode === 'visual') ? '' : 'none';
 		if (this._rawWrap) this._rawWrap.style.display = (mode === 'raw') ? '' : 'none';
 		if (mode === 'raw' && this._textarea) {
+			this._rawText = ensureCronComments(this._rawText);
 			this._textarea.value = this._rawText;
 		} else if (mode === 'visual' && this._textarea) {
 			this._rawText = this._textarea.value;
@@ -599,11 +666,11 @@ return view.extend({
 
 	handleSave: function() {
 		var val = (this._mode === 'raw' && this._textarea) ? this._textarea.value : this._rawText;
-		return this._saveRaw(val);
+		return this._saveRaw(ensureCronComments(val));
 	},
 
 	render: function(crontab) {
-		this._rawText = crontab != null ? String(crontab) : '';
+		this._rawText = ensureCronComments(crontab != null ? String(crontab) : '');
 
 		this._tabVisual = E('li', { class: 'cbi-tab' },
 			E('a', { href: '#', click: L.bind(function(ev) { ev.preventDefault(); this._setMode('visual'); }, this) }, _('Simple Manager')));
