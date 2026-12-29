@@ -3072,6 +3072,10 @@ body[data-page^="admin-status-realtime"] strong[style*="border-bottom"][style*="
     min-width: 0 !important;
     width: 100% !important;
 }
+#content_syslog #scrollDownButton,
+#content_syslog #scrollUpButton {
+    display: none !important;
+}
 #content_syslog textarea#syslog {
     max-height: min(560px, calc(100vh - 280px)) !important;
     box-sizing: border-box !important;
@@ -5655,7 +5659,18 @@ textarea::placeholder {
 .nilia-pw2b-name {
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     gap: 4px;
+}
+html[dir="rtl"] .nilia-pw2b-name {
+    direction: rtl !important;
+    align-items: flex-start !important;
+}
+.nilia-quota-dev-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
 }
 .nilia-pw2b-title {
     font-weight: 600;
@@ -5668,6 +5683,45 @@ textarea::placeholder {
     gap: 8px;
     font-size: 12px;
     color: var(--nilia-fg-muted);
+    font-variant-numeric: tabular-nums;
+}
+.nilia-load-unit {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 8px;
+    border-radius: var(--nilia-radius-sm);
+    background: var(--nilia-surface-2);
+    border: 1px solid var(--nilia-border-subtle);
+    color: var(--nilia-fg-muted);
+    font-size: 11.5px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+.nilia-conn-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin: 12px 0 0 0;
+}
+.nilia-conn-lock-lbl {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px;
+    height: 36px;
+    border-radius: var(--nilia-radius-sm);
+    background: var(--nilia-surface-2);
+    border: 1px solid var(--nilia-border-subtle);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--nilia-fg);
+    cursor: pointer;
+    user-select: none;
+}
+.nilia-conn-lock-lbl input[type="checkbox"] {
+    margin: 0 !important;
 }
 .nilia-pw2b-num {
     font-variant-numeric: tabular-nums;
@@ -7000,4 +7054,361 @@ html[dir="rtl"] .proton-log-line {
     margin: 0;
     max-height: 320px;
     overflow: auto;
+}
+
+/* Fix Persian/UI font on System & Kernel Log toolbar stats (prevent Courier/monospace fallback) */
+.proton-log-toolbar,
+.proton-log-stats,
+.proton-log-stats *,
+.proton-log-stat,
+.proton-log-stat-noise,
+.proton-log-stat-warn,
+.proton-log-stat-err,
+.proton-log-btn {
+    font-family: var(--nilia-font-sans) !important;
+    letter-spacing: 0 !important;
+}
+.proton-log-stat-noise,
+.proton-log-stat-warn,
+.proton-log-stat-err {
+    font-weight: 600 !important;
+    font-size: 12px !important;
+    line-height: 1.45 !important;
+    padding: 4px 12px !important;
+}
+
+/* ── Local Wi-Fi / LAN Speed Test (Browser iPerf3 Alternative) ── */
+.nilia-spd-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+.nilia-spd-client-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    background: var(--nilia-surface-1);
+    border: 1px solid var(--nilia-border-subtle);
+    border-radius: var(--nilia-radius-md);
+}
+.nilia-spd-client-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--nilia-fg-secondary);
+}
+.nilia-spd-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 12px;
+    border-radius: var(--nilia-radius-sm);
+    background: var(--nilia-surface-2);
+    border: 1px solid var(--nilia-border-subtle);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--nilia-fg);
+}
+.nilia-spd-chip.is-good {
+    background: var(--nilia-positive-bg);
+    border-color: var(--nilia-positive-border);
+    color: var(--proton-success);
+}
+.nilia-spd-chip.is-warn {
+    background: var(--nilia-accent-soft);
+    border-color: var(--nilia-border-accent-soft);
+    color: var(--nilia-accent);
+}
+.nilia-spd-chip.is-bad {
+    background: var(--nilia-danger-bg);
+    border-color: var(--nilia-danger-border);
+    color: var(--nilia-danger-fg);
+}
+.nilia-spd-hero {
+    display: grid;
+    grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+    gap: 20px;
+    padding: 20px;
+    background: var(--nilia-surface-1);
+    border: 1px solid var(--nilia-border-subtle);
+    border-radius: var(--nilia-radius-lg);
+    align-items: center;
+}
+@media (max-width: 820px) {
+    .nilia-spd-hero {
+        grid-template-columns: 1fr;
+    }
+}
+.nilia-spd-gauge-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+}
+.nilia-spd-gauge-svg {
+    width: 100%;
+    max-width: 280px;
+    height: auto;
+    overflow: visible;
+}
+.nilia-spd-arc-bg {
+    fill: none;
+    stroke: var(--nilia-border-default);
+    stroke-width: 14;
+    stroke-linecap: round;
+}
+.nilia-spd-arc-fg {
+    fill: none;
+    stroke: var(--nilia-accent);
+    stroke-width: 14;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.16s ease-out, stroke 0.25s ease;
+}
+.nilia-spd-gauge-val {
+    font-family: var(--nilia-font-display);
+    font-size: 40px;
+    font-weight: 700;
+    fill: var(--nilia-fg);
+    font-variant-numeric: tabular-nums;
+}
+.nilia-spd-gauge-unit {
+    font-family: var(--nilia-font-sans);
+    font-size: 13px;
+    font-weight: 600;
+    fill: var(--nilia-fg-muted);
+}
+.nilia-spd-gauge-phase {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--nilia-accent);
+    min-height: 20px;
+}
+.nilia-spd-right {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+.nilia-spd-kpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+}
+@media (max-width: 680px) {
+    .nilia-spd-kpis {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+.nilia-spd-kpi {
+    padding: 12px 16px;
+    background: var(--nilia-surface-2);
+    border: 1px solid var(--nilia-border-subtle);
+    border-radius: var(--nilia-radius-md);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.nilia-spd-kpi-lbl {
+    font-size: 12px;
+    color: var(--nilia-fg-muted);
+    font-weight: 600;
+}
+.nilia-spd-kpi-val {
+    font-family: var(--nilia-font-display);
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--nilia-fg);
+    font-variant-numeric: tabular-nums;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    white-space: nowrap;
+}
+.nilia-spd-kpi-unit {
+    font-family: var(--nilia-font-sans);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--nilia-fg-muted);
+}
+.nilia-spd-kpi-sub {
+    font-size: 11.5px;
+    color: var(--nilia-fg-muted);
+    direction: ltr;
+    unicode-bidi: isolate;
+    text-align: start;
+}
+.nilia-spd-spark-wrap {
+    background: var(--nilia-surface-2);
+    border: 1px solid var(--nilia-border-subtle);
+    border-radius: var(--nilia-radius-md);
+    padding: 12px 16px;
+}
+.nilia-spd-spark-hdr {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: var(--nilia-fg-muted);
+    margin-bottom: 8px;
+}
+.nilia-spd-spark-svg {
+    width: 100%;
+    height: 76px;
+    display: block;
+}
+.nilia-spd-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.nilia-spd-opts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    font-size: 12.5px;
+    color: var(--nilia-fg-secondary);
+}
+.nilia-spd-verdict {
+    padding: 16px 20px;
+    border-radius: var(--nilia-radius-md);
+    border: 1px solid var(--nilia-border-subtle);
+    background: var(--nilia-surface-2);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.nilia-spd-verdict.is-good {
+    background: var(--nilia-positive-bg);
+    border-color: var(--nilia-positive-border);
+}
+.nilia-spd-verdict.is-warn {
+    background: var(--nilia-accent-soft);
+    border-color: var(--nilia-border-accent-soft);
+}
+.nilia-spd-verdict.is-bad {
+    background: var(--nilia-danger-bg);
+    border-color: var(--nilia-danger-border);
+}
+.nilia-spd-verdict-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--nilia-fg);
+}
+.nilia-spd-verdict-desc {
+    font-size: 13px;
+    color: var(--nilia-fg-secondary);
+    line-height: 1.65;
+}
+.nilia-spd-iperf-card {
+    padding: 16px 20px;
+    background: var(--nilia-surface-1);
+    border: 1px solid var(--nilia-border-subtle);
+    border-radius: var(--nilia-radius-md);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+}
+.nilia-spd-cmd {
+    font-family: var(--nilia-font-mono);
+    font-size: 12.5px;
+    padding: 8px 12px;
+    background: var(--nilia-surface-2);
+    border: 1px solid var(--nilia-border-subtle);
+    border-radius: var(--nilia-radius-sm);
+    direction: ltr;
+    user-select: all;
+}
+
+/* ── ProtonVPN / WireGuard 1-Click Shunt Importer ── */
+.nilia-wg-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+.nilia-wg-status-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 20px;
+    background: var(--nilia-surface-1);
+    border: 1px solid var(--nilia-border-subtle);
+    border-radius: var(--nilia-radius-md);
+}
+.nilia-wg-dropzone {
+    border: 2px dashed var(--nilia-border-default);
+    border-radius: var(--nilia-radius-md);
+    background: var(--nilia-surface-2);
+    padding: 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+.nilia-wg-dropzone:hover,
+.nilia-wg-dropzone.is-dragover {
+    border-color: var(--nilia-accent);
+    background: var(--nilia-accent-soft);
+}
+.nilia-wg-drop-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--nilia-fg);
+    margin-bottom: 4px;
+}
+.nilia-wg-drop-sub {
+    font-size: 12.5px;
+    color: var(--nilia-fg-muted);
+}
+.nilia-wg-textarea {
+    width: 100%;
+    min-height: 128px;
+    font-family: var(--nilia-font-mono) !important;
+    font-size: 12px !important;
+    line-height: 1.55 !important;
+    direction: ltr !important;
+    text-align: left !important;
+    padding: 12px !important;
+    border-radius: var(--nilia-radius-sm);
+    box-sizing: border-box;
+}
+.nilia-wg-preview-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+}
+.nilia-wg-preview-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    background: var(--nilia-surface-2);
+    border: 1px solid var(--nilia-border-accent-soft);
+    border-radius: var(--nilia-radius-sm);
+    font-size: 12.5px;
+}
+.nilia-wg-actions-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 12px;
+}
+.nilia-wg-table-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
 }

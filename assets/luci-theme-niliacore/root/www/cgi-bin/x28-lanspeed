@@ -1,0 +1,157 @@
+#!/bin/sh
+# NiliaCore X28 Pro Suite — Local Wi-Fi / LAN Speed Test CGI Endpoint
+# Zero-disk, zero-SIM-data pure local throughput test (browser alternative to iPerf3)
+
+QS="${QUERY_STRING:-}"
+
+get_param() {
+	printf '%s\n' "$QS" | tr '&' '\n' | awk -F= -v k="$1" '$1==k {print $2; exit}'
+}
+
+ACTION="$(get_param action)"
+[ -z "$ACTION" ] && ACTION="info"
+
+case "$ACTION" in
+	ping)
+		printf "Status: 204 No Content\r\n"
+		printf "Cache-Control: no-store, no-cache, must-revalidate\r\n"
+		printf "Pragma: no-cache\r\n"
+		printf "\r\n"
+		exit 0
+		;;
+
+	dl)
+		MB="$(get_param mb)"
+		case "$MB" in
+			''|*[!0-9]*) MB=8 ;;
+		esac
+		[ "$MB" -lt 1 ] && MB=1
+		[ "$MB" -gt 64 ] && MB=64
+		BYTES=$((MB * 1048576))
+		BLOCKS=$((MB * 16))
+		printf "Content-Type: application/octet-stream\r\n"
+		printf "Cache-Control: no-store, no-cache, must-revalidate\r\n"
+		printf "Pragma: no-cache\r\n"
+		printf "Content-Encoding: identity\r\n"
+		printf "Content-Length: %s\r\n" "$BYTES"
+		printf "\r\n"
+		dd if=/dev/zero bs=65536 count="$BLOCKS" 2>/dev/null
+		exit 0
+		;;
+
+	ul)
+		CL="${CONTENT_LENGTH:-0}"
+		case "$CL" in
+			''|*[!0-9]*) CL=0 ;;
+		esac
+		# Guard against abusive huge POST (> 128 MB)
+		if [ "$CL" -gt 134217728 ]; then
+			printf "Status: 413 Payload Too Large\r\nContent-Type: application/json\r\n\r\n{\"ok\":false,\"error\":\"payload_too_large\"}\n"
+			exit 0
+		fi
+		dd of=/dev/null bs=65536 2>/dev/null
+		printf "Content-Type: application/json\r\n"
+		printf "Cache-Control: no-store, no-cache\r\n"
+		printf "\r\n"
+		printf '{"ok":true,"bytes":%s}\n' "$CL"
+		exit 0
+		;;
+
+	info)
+		CLIENT_IP="${REMOTE_ADDR:-}"
+		CLIENT_IP="${CLIENT_IP#::ffff:}"
+		ROUTER_HOST="$(cat /proc/sys/kernel/hostname 2>/dev/null || echo OpenWrt)"
+		LAN_IP="$(uci -q get network.lan.ipaddr 2>/dev/null || echo 192.168.70.1)"
+		LOAD1="$(awk '{print $1}' /proc/loadavg 2>/dev/null || echo 0)"
+
+		# Resolve MAC & ARP bridge device
+		ARP_LINE="$(awk -v ip="$CLIENT_IP" '$1==ip {print $4" "$6; exit}' /proc/net/arp 2>/dev/null)"
+		CLIENT_MAC="$(printf '%s' "$ARP_LINE" | awk '{print toupper($1)}')"
+		ARP_DEV="$(printf '%s' "$ARP_LINE" | awk '{print $2}')"
+
+		# Resolve hostname from DHCP leases
+		CLIENT_NAME=""
+		if [ -n "$CLIENT_MAC" ] && [ -f /tmp/dhcp.leases ]; then
+			CLIENT_NAME="$(awk -v m="$(printf '%s' "$CLIENT_MAC" | tr 'A-Z' 'a-z')" 'tolower($2)==m && $4!="*" {print $4; exit}' /tmp/dhcp.leases 2>/dev/null)"
+		fi
+
+		LINK_TYPE="lan"
+		WIFI_IFACE=""
+		WIFI_SSID=""
+		WIFI_BAND=""
+		WIFI_RSSI=""
+		WIFI_NOISE=""
+		WIFI_SNR=""
+		WIFI_BITRATE=""
+		WIFI_CHAN=""
+		IS_GUEST="false"
+
+		if [ "$ARP_DEV" = "br-guest" ]; then
+			IS_GUEST="true"
+		fi
+
+		if [ -n "$CLIENT_MAC" ] && command -v iwinfo >/dev/null 2>&1; then
+			for DEV in rai0 ra0 rai1 ra1; do
+				ASSOC="$(iwinfo "$DEV" assoclist 2>/dev/null | grep -i "^$CLIENT_MAC" | head -n 1)"
+				if [ -n "$ASSOC" ]; then
+					LINK_TYPE="wifi"
+					WIFI_IFACE="$DEV"
+					case "$DEV" in
+						rai0) WIFI_BAND="5 GHz" ;;
+						ra0)  WIFI_BAND="2.4 GHz" ;;
+						rai1) WIFI_BAND="5 GHz"; IS_GUEST="true" ;;
+						ra1)  WIFI_BAND="2.4 GHz"; IS_GUEST="true" ;;
+					esac
+					WIFI_RSSI="$(printf '%s\n' "$ASSOC" | awk '{print $2}')"
+					WIFI_NOISE="$(printf '%s\n' "$ASSOC" | awk '{print $5}')"
+					WIFI_SNR="$(printf '%s\n' "$ASSOC" | sed -n 's/.*(SNR \([0-9-]*\)).*/\1/p')"
+					INFO_OUT="$(iwinfo "$DEV" info 2>/dev/null)"
+					WIFI_SSID="$(printf '%s\n' "$INFO_OUT" | sed -n 's/.*ESSID: "\(.*\)".*/\1/p' | head -n 1)"
+					WIFI_BITRATE="$(printf '%s\n' "$INFO_OUT" | sed -n 's/.*Bit Rate: \([0-9.]*\).*/\1/p' | head -n 1)"
+					WIFI_CHAN="$(printf '%s\n' "$INFO_OUT" | sed -n 's/.*Channel: \([0-9]*\).*/\1/p' | head -n 1)"
+					break
+				fi
+			done
+		fi
+
+		IPERF_INST="false"
+		command -v iperf3 >/dev/null 2>&1 && IPERF_INST="true"
+		IPERF_RUN="false"
+		pgrep -f "iperf3 -s" >/dev/null 2>&1 && IPERF_RUN="true"
+
+		# JSON escape helper
+		esc() {
+			printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+		}
+
+		printf "Content-Type: application/json\r\n"
+		printf "Cache-Control: no-store, no-cache\r\n"
+		printf "\r\n"
+		printf '{"ok":true,"router_host":"%s","lan_ip":"%s","load1":"%s","client_ip":"%s","client_mac":"%s","client_name":"%s","arp_dev":"%s","link_type":"%s","is_guest":%s,"wifi_iface":"%s","wifi_ssid":"%s","wifi_band":"%s","wifi_rssi":"%s","wifi_noise":"%s","wifi_snr":"%s","wifi_bitrate":"%s","wifi_channel":"%s","iperf_installed":%s,"iperf_running":%s,"iperf_port":5201}\n' \
+			"$(esc "$ROUTER_HOST")" \
+			"$(esc "$LAN_IP")" \
+			"$(esc "$LOAD1")" \
+			"$(esc "$CLIENT_IP")" \
+			"$(esc "$CLIENT_MAC")" \
+			"$(esc "$CLIENT_NAME")" \
+			"$(esc "$ARP_DEV")" \
+			"$(esc "$LINK_TYPE")" \
+			"$IS_GUEST" \
+			"$(esc "$WIFI_IFACE")" \
+			"$(esc "$WIFI_SSID")" \
+			"$(esc "$WIFI_BAND")" \
+			"$(esc "$WIFI_RSSI")" \
+			"$(esc "$WIFI_NOISE")" \
+			"$(esc "$WIFI_SNR")" \
+			"$(esc "$WIFI_BITRATE")" \
+			"$(esc "$WIFI_CHAN")" \
+			"$IPERF_INST" \
+			"$IPERF_RUN"
+		exit 0
+		;;
+
+	*)
+		printf "Status: 400 Bad Request\r\nContent-Type: application/json\r\n\r\n{\"ok\":false,\"error\":\"unknown_action\"}\n"
+		exit 0
+		;;
+esac

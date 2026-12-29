@@ -1,0 +1,494 @@
+#!/usr/bin/lua
+-- NiliaCore X28 Pro Suite — 1-Click ProtonVPN / WireGuard -> PassWall 2 Iran Shunt Manager
+-- Parses standard WireGuard .conf files, writes native Xray WireGuard outbound nodes
+-- directly into PassWall 2 (no kernel wg0 interface or firewall zone needed), binds to
+-- iran_shunt so Iranian Direct & AdBlock rules keep working, and runs live isolated Xray probes.
+
+local jsonc = require "luci.jsonc"
+local uci   = require "luci.model.uci".cursor()
+local sys   = require "luci.sys"
+local nixio = require "nixio"
+
+local function out(tbl)
+	io.write(jsonc.stringify(tbl) .. "\n")
+end
+
+local function trim(s)
+	return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function b64decode(data)
+	data = tostring(data or ""):gsub("[^A-Za-z0-9+/=]", "")
+	if nixio and nixio.bin and nixio.bin.b64decode then
+		return nixio.bin.b64decode(data)
+	end
+	local b = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	data = data:gsub("[^" .. b .. "=]", "")
+	return (data:gsub(".", function(x)
+		if x == "=" then return "" end
+		local r, f = "", (b:find(x) - 1)
+		for i = 6, 1, -1 do r = r .. (f % 2 ^ i - f % 2 ^ (i - 1) > 0 and "1" or "0") end
+		return r
+	end):gsub("%d%d%d?%d?%d?%d?%d?%d?", function(x)
+		if #x ~= 8 then return "" end
+		local c = 0
+		for i = 1, 8 do c = c + (x:sub(i, i) == "1" and 2 ^ (8 - i) or 0) end
+		return string.char(c)
+	end))
+end
+
+local function sanitize_id(prefix)
+	local r = tostring(os.time()) .. tostring(math.random(1000, 9999))
+	return (prefix or "wg_") .. r:sub(-8)
+end
+
+local function clean_remark(filename, fallback_ep)
+	local name = trim(filename or "")
+	if name ~= "" then
+		name = name:gsub("%.conf$", ""):gsub("%.txt$", "")
+		-- Make ProtonVPN filenames crisp: nl-free-104.protonvpn.udp -> ProtonVPN · NL-FREE-104
+		local pv = name:match("^([%w%-]+)%.protonvpn")
+		if pv then
+			return "ProtonVPN · " .. pv:upper()
+		end
+		return name
+	end
+	return "WireGuard · " .. tostring(fallback_ep or "Node")
+end
+
+local function parse_wg_conf(text, filename, custom_name, group_name)
+	local section = ""
+	local priv, pub, psk, endpoint, mtu, keepalive, dns_str
+	local addrs = {}
+	local comment_hint = nil
+
+	for raw_line in (tostring(text or "") .. "\n"):gmatch("([^\r\n]*)\r?\n") do
+		local line = trim(raw_line)
+		if line:sub(1, 1) == "#" then
+			local hint = line:match("^#%s*Key for%s+(.+)$") or line:match("^#%s*Server:%s*(.+)$")
+			if hint and not comment_hint then comment_hint = trim(hint) end
+		elseif line:match("^%[.+%]$") then
+			section = line:sub(2, -2):lower()
+		elseif line ~= "" then
+			local k, v = line:match("^([^=]+)=(.*)$")
+			if k and v then
+				k = trim(k):lower()
+				v = trim(v)
+				if section == "interface" then
+					if k == "privatekey" then priv = v
+					elseif k == "address" then
+						for a in v:gmatch("([^,]+)") do
+							local ca = trim(a)
+							if ca ~= "" then addrs[#addrs + 1] = ca end
+						end
+					elseif k == "mtu" then mtu = v
+					elseif k == "dns" then dns_str = v
+					end
+				elseif section == "peer" then
+					if k == "publickey" then pub = v
+					elseif k == "presharedkey" then psk = v
+					elseif k == "endpoint" then endpoint = v
+					elseif k == "persistentkeepalive" then keepalive = v
+					end
+				end
+			end
+		end
+	end
+
+	if not priv or priv == "" then return nil, "Missing [Interface] PrivateKey" end
+	if not pub or pub == "" then return nil, "Missing [Peer] PublicKey" end
+	if not endpoint or endpoint == "" then return nil, "Missing [Peer] Endpoint" end
+	if #addrs == 0 then addrs = { "10.2.0.2/32" } end
+
+	local host, port
+	if endpoint:sub(1, 1) == "[" then
+		host, port = endpoint:match("^%[([^%]]+)%]:(%d+)$")
+	else
+		host, port = endpoint:match("^([^:]+):(%d+)$")
+	end
+	if not host or not port then
+		return nil, "Invalid Endpoint format (expected host:port): " .. endpoint
+	end
+
+	local remark = trim(custom_name or "")
+	if remark == "" then
+		remark = clean_remark(filename, host)
+		if (not filename or filename == "") and comment_hint then
+			remark = "ProtonVPN · " .. comment_hint
+		end
+	end
+
+	local grp = trim(group_name or "")
+	if grp == "" then
+		if (filename and filename:lower():find("proton")) or remark:lower():find("proton") or (addrs[1] == "10.2.0.2/32") then
+			grp = "ProtonVPN"
+		else
+			grp = "WireGuard"
+		end
+	end
+
+	return {
+		remarks = remark,
+		group = grp,
+		address = host,
+		port = port,
+		secret_key = priv,
+		public_key = pub,
+		preshared_key = (psk and psk ~= "") and psk or nil,
+		local_address = addrs,
+		mtu = (mtu and mtu:match("^%d+$")) and mtu or "1420",
+		keepalive = (keepalive and keepalive:match("^%d+$")) and keepalive or "25",
+		dns = dns_str
+	}, nil
+end
+
+local function ensure_iran_shunt()
+	local exists = uci:get("passwall2", "iran_shunt")
+	if not exists then
+		uci:section("passwall2", "nodes", "iran_shunt", {
+			remarks = "Iran Shunt (Ready for Proxy)",
+			type = "Xray",
+			protocol = "_shunt",
+			domainStrategy = "IPIfNonMatch",
+			domainMatcher = "hybrid",
+			Iran = "_direct",
+			AdsBlock = "_blackhole",
+			preproxy_enabled = "0",
+			write_ipset_direct = "1",
+			enable_geoview_ip = "1",
+			shunt_group = "IR"
+		})
+	else
+		if not uci:get("passwall2", "iran_shunt", "Iran") then
+			uci:set("passwall2", "iran_shunt", "Iran", "_direct")
+		end
+		if not uci:get("passwall2", "iran_shunt", "AdsBlock") then
+			uci:set("passwall2", "iran_shunt", "AdsBlock", "_blackhole")
+		end
+	end
+end
+
+local function get_global_section()
+	local gsec = nil
+	uci:foreach("passwall2", "global", function(s)
+		if not gsec then gsec = s[".name"] end
+	end)
+	return gsec
+end
+
+local function restart_passwall2()
+	sys.call("/etc/init.d/passwall2 restart >/dev/null 2>&1")
+end
+
+local function cmd_status()
+	local gsec = get_global_section()
+	local pw2_enabled = gsec and (uci:get("passwall2", gsec, "enabled") == "1") or false
+	local global_node = gsec and uci:get("passwall2", gsec, "node") or ""
+	local shunt_default = uci:get("passwall2", "iran_shunt", "default_node") or ""
+	local shunt_iran = uci:get("passwall2", "iran_shunt", "Iran") or ""
+	local shunt_ads = uci:get("passwall2", "iran_shunt", "AdsBlock") or ""
+	local active_id = (global_node == "iran_shunt") and shunt_default or global_node
+	local active_remark = active_id ~= "" and (uci:get("passwall2", active_id, "remarks") or active_id) or ""
+	local active_proto = active_id ~= "" and (uci:get("passwall2", active_id, "protocol") or "") or ""
+	local xray_running = (sys.call("pgrep -f 'passwall2/bin/xray' >/dev/null 2>&1 || pgrep -f 'xray run' >/dev/null 2>&1") == 0)
+
+	local nodes = {}
+	uci:foreach("passwall2", "nodes", function(s)
+		if s.protocol == "wireguard" then
+			local id = s[".name"]
+			local la = s.wireguard_local_address
+			local la_list = {}
+			if type(la) == "table" then la_list = la
+			elseif type(la) == "string" and la ~= "" then la_list = { la } end
+			nodes[#nodes + 1] = {
+				id = id,
+				remarks = s.remarks or id,
+				group = s.group or "WireGuard",
+				type = s.type or "Xray",
+				address = s.address or "",
+				port = s.port or "51820",
+				local_address = la_list,
+				mtu = s.wireguard_mtu or "1420",
+				keepalive = s.wireguard_keepAlive or "25",
+				has_psk = (s.wireguard_preSharedKey ~= nil and s.wireguard_preSharedKey ~= ""),
+				is_active = (id == active_id),
+				is_shunt_default = (id == shunt_default)
+			}
+		end
+	end)
+
+	out({
+		ok = true,
+		pw2_enabled = pw2_enabled,
+		xray_running = xray_running,
+		global_node = global_node,
+		shunt_active = (global_node == "iran_shunt"),
+		shunt_default = shunt_default,
+		shunt_iran = shunt_iran,
+		shunt_ads = shunt_ads,
+		active_id = active_id,
+		active_remark = active_remark,
+		active_proto = active_proto,
+		nodes = nodes
+	})
+end
+
+local function cmd_import(b64_arg)
+	local raw = b64decode(b64_arg)
+	local payload = jsonc.parse(raw)
+	if type(payload) ~= "table" or type(payload.items) ~= "table" or #payload.items == 0 then
+		out({ ok = false, error = "Invalid import payload" })
+		return
+	end
+
+	local activate = (payload.activate == true or payload.activate == 1 or payload.activate == "1")
+	local imported = {}
+	local errors = {}
+
+	-- Build existing endpoint+pubkey map for clean in-place update (dedup)
+	local existing = {}
+	uci:foreach("passwall2", "nodes", function(s)
+		if s.protocol == "wireguard" and s.address and s.port and s.wireguard_public_key then
+			local key = tostring(s.address) .. ":" .. tostring(s.port) .. "|" .. tostring(s.wireguard_public_key)
+			existing[key] = s[".name"]
+		end
+	end)
+
+	math.randomseed(os.time() + (nixio.getpid and nixio.getpid() or 1))
+
+	for idx, item in ipairs(payload.items) do
+		local parsed, err = parse_wg_conf(item.conf, item.filename, item.name, item.group)
+		if not parsed then
+			errors[#errors + 1] = (item.filename or ("#" .. idx)) .. ": " .. tostring(err)
+		else
+			local dedup_key = parsed.address .. ":" .. parsed.port .. "|" .. parsed.public_key
+			local sec_id = existing[dedup_key]
+			local updated = false
+			if sec_id then
+				updated = true
+			else
+				sec_id = sanitize_id("wg_")
+				while uci:get("passwall2", sec_id) do
+					sec_id = sanitize_id("wg_")
+				end
+				uci:section("passwall2", "nodes", sec_id, {})
+			end
+
+			uci:set("passwall2", sec_id, "type", "Xray")
+			uci:set("passwall2", sec_id, "protocol", "wireguard")
+			uci:set("passwall2", sec_id, "remarks", parsed.remarks)
+			uci:set("passwall2", sec_id, "group", parsed.group)
+			uci:set("passwall2", sec_id, "address", parsed.address)
+			uci:set("passwall2", sec_id, "port", parsed.port)
+			uci:set("passwall2", sec_id, "wireguard_secret_key", parsed.secret_key)
+			uci:set("passwall2", sec_id, "wireguard_public_key", parsed.public_key)
+			if parsed.preshared_key then
+				uci:set("passwall2", sec_id, "wireguard_preSharedKey", parsed.preshared_key)
+			else
+				uci:delete("passwall2", sec_id, "wireguard_preSharedKey")
+			end
+			uci:set_list("passwall2", sec_id, "wireguard_local_address", parsed.local_address)
+			uci:set("passwall2", sec_id, "wireguard_mtu", parsed.mtu)
+			uci:set("passwall2", sec_id, "wireguard_keepAlive", parsed.keepalive)
+
+			existing[dedup_key] = sec_id
+			imported[#imported + 1] = {
+				id = sec_id,
+				remarks = parsed.remarks,
+				endpoint = parsed.address .. ":" .. parsed.port,
+				updated = updated
+			}
+		end
+	end
+
+	if #imported == 0 then
+		out({ ok = false, error = table.concat(errors, "; "), errors = errors })
+		return
+	end
+
+	local activated_id = nil
+	if activate then
+		ensure_iran_shunt()
+		activated_id = imported[1].id
+		uci:set("passwall2", "iran_shunt", "default_node", activated_id)
+		local gsec = get_global_section()
+		if gsec then
+			uci:set("passwall2", gsec, "node", "iran_shunt")
+			uci:set("passwall2", gsec, "enabled", "1")
+		end
+	end
+
+	uci:commit("passwall2")
+	if activate then
+		restart_passwall2()
+	end
+
+	out({
+		ok = true,
+		imported = imported,
+		activated_id = activated_id,
+		errors = errors
+	})
+end
+
+local function cmd_activate(node_id)
+	node_id = trim(node_id)
+	if node_id == "" or not uci:get("passwall2", node_id) then
+		out({ ok = false, error = "Node not found: " .. node_id })
+		return
+	end
+	ensure_iran_shunt()
+	uci:set("passwall2", "iran_shunt", "default_node", node_id)
+	local gsec = get_global_section()
+	if gsec then
+		uci:set("passwall2", gsec, "node", "iran_shunt")
+		uci:set("passwall2", gsec, "enabled", "1")
+	end
+	uci:commit("passwall2")
+	restart_passwall2()
+	out({
+		ok = true,
+		activated_id = node_id,
+		remarks = uci:get("passwall2", node_id, "remarks") or node_id
+	})
+end
+
+local function cmd_delete(node_id)
+	node_id = trim(node_id)
+	if node_id == "" or not uci:get("passwall2", node_id) then
+		out({ ok = false, error = "Node not found" })
+		return
+	end
+	local proto = uci:get("passwall2", node_id, "protocol")
+	if proto ~= "wireguard" then
+		out({ ok = false, error = "Refusing to delete non-WireGuard node" })
+		return
+	end
+
+	local shunt_default = uci:get("passwall2", "iran_shunt", "default_node")
+	local was_active = (shunt_default == node_id)
+	uci:delete("passwall2", node_id)
+
+	local fallback = nil
+	if was_active then
+		uci:foreach("passwall2", "nodes", function(s)
+			if not fallback and s[".name"] ~= node_id and s.protocol == "wireguard" then
+				fallback = s[".name"]
+			end
+		end)
+		if not fallback then
+			uci:foreach("passwall2", "nodes", function(s)
+				if not fallback and s[".name"] ~= node_id and s.protocol ~= "_shunt" and s.protocol ~= "_balancing" and s.protocol ~= "_urltest" then
+					fallback = s[".name"]
+				end
+			end)
+		end
+		uci:set("passwall2", "iran_shunt", "default_node", fallback or "_direct")
+	end
+
+	uci:commit("passwall2")
+	if was_active then
+		restart_passwall2()
+	end
+	out({ ok = true, deleted = node_id, was_active = was_active, fallback = fallback })
+end
+
+local function cmd_test(node_id)
+	node_id = trim(node_id)
+	local s = uci:get_all("passwall2", node_id)
+	if not s or s.protocol ~= "wireguard" then
+		out({ ok = false, id = node_id, error = "WireGuard node not found" })
+		return
+	end
+
+	local pid = nixio.getpid and nixio.getpid() or math.random(10000, 50000)
+	local port = 19800 + (pid % 180)
+	local cfg_path = "/tmp/x28-wg-probe-" .. pid .. ".json"
+
+	local addrs = s.wireguard_local_address
+	if type(addrs) == "string" then addrs = { addrs }
+	elseif type(addrs) ~= "table" or #addrs == 0 then addrs = { "10.2.0.2/32" } end
+
+	local ep_host = tostring(s.address or "")
+	if ep_host:find(":") and not ep_host:match("^%[") then
+		ep_host = "[" .. ep_host .. "]"
+	end
+	local endpoint = ep_host .. ":" .. tostring(s.port or "51820")
+
+	local peer = {
+		publicKey = s.wireguard_public_key,
+		endpoint = endpoint
+	}
+	if s.wireguard_preSharedKey and s.wireguard_preSharedKey ~= "" then
+		peer.preSharedKey = s.wireguard_preSharedKey
+	end
+	if s.wireguard_keepAlive and tonumber(s.wireguard_keepAlive) then
+		peer.keepAlive = tonumber(s.wireguard_keepAlive)
+	end
+
+	local cfg = {
+		log = { loglevel = "none" },
+		inbounds = {
+			{
+				listen = "127.0.0.1",
+				port = port,
+				protocol = "socks",
+				settings = { udp = false }
+			}
+		},
+		outbounds = {
+			{
+				protocol = "wireguard",
+				settings = {
+					secretKey = s.wireguard_secret_key,
+					address = addrs,
+					peers = { peer },
+					mtu = tonumber(s.wireguard_mtu) or 1420,
+					noKernelTun = true
+				}
+			}
+		}
+	}
+
+	local f = io.open(cfg_path, "w")
+	if not f then
+		out({ ok = false, id = node_id, error = "Cannot write temp probe config" })
+		return
+	end
+	f:write(jsonc.stringify(cfg))
+	f:close()
+
+	-- Run isolated Xray instance for max 7 seconds, curl gstatic 204 through it, then clean up
+	local sh_cmd = string.format(
+		"(/usr/bin/xray run -c %q >/dev/null 2>&1 & XPID=$!; " ..
+		"sleep 1; " ..
+		"RES=$(curl -4 -sS -o /dev/null -w '%%{http_code} %%{time_total}' --socks5-hostname 127.0.0.1:%d --connect-timeout 5 --max-time 7 http://www.gstatic.com/generate_204 2>/dev/null); " ..
+		"kill $XPID 2>/dev/null; wait $XPID 2>/dev/null; rm -f %q; echo \"$RES\")",
+		cfg_path, port, cfg_path
+	)
+	local res = trim(sys.exec(sh_cmd))
+	local code_s, sec_s = res:match("^(%d+)%s+([%d%.]+)$")
+	local code = tonumber(code_s) or 0
+	local ms = sec_s and math.floor(tonumber(sec_s) * 1000 + 0.5) or 0
+
+	if code == 204 or code == 200 then
+		out({ ok = true, id = node_id, reachable = true, http_code = code, ms = ms })
+	else
+		out({ ok = true, id = node_id, reachable = false, http_code = code, ms = 0 })
+	end
+end
+
+local action = arg[1] or "status"
+if action == "status" then
+	cmd_status()
+elseif action == "import" then
+	cmd_import(arg[2] or "")
+elseif action == "activate" then
+	cmd_activate(arg[2] or "")
+elseif action == "delete" then
+	cmd_delete(arg[2] or "")
+elseif action == "test" then
+	cmd_test(arg[2] or "")
+else
+	out({ ok = false, error = "Unknown action: " .. tostring(action) })
+end

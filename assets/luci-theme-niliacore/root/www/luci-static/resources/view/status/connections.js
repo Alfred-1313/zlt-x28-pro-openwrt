@@ -29,6 +29,7 @@ var callNetworkRrdnsLookup = rpc.declare({
 var graphPolls = [], pollInterval = 3, dns_cache = {}, enableLookups = false;
 var recheck_lookup_queue = {};
 var rrdnsAvailable = null, ptrInFlight = false, ptrAttempted = {}, lastConntrack = [];
+var isPaused = false, lockScroll = false;
 
 Math.log2 = Math.log2 || function(x) { return Math.log(x) * Math.LOG2E; };
 
@@ -133,6 +134,8 @@ return view.extend({
 	},
 
 	renderConntrackTable: function(conn) {
+		var scrollBox = document.querySelector('.nilia-conn-scroll');
+		var prevScroll = scrollBox ? scrollBox.scrollTop : 0;
 		var lookup_queue = [];
 		var rows = [];
 		var list = Array.isArray(conn) ? conn.slice() : [];
@@ -161,7 +164,44 @@ return view.extend({
 		}
 
 		cbi_update_table('#connections', rows, E('em', _('No information available')));
+		if (scrollBox) scrollBox.scrollTop = prevScroll;
 		return lookup_queue;
+	},
+
+	exportConntrackCsv: function() {
+		var list = Array.isArray(lastConntrack) ? lastConntrack.slice() : [];
+		list.sort(function(a, b) { return b.bytes - a.bytes; });
+		var csvEsc = function(v) {
+			var s = String(v == null ? '' : v);
+			return /[",\r\n]/.test(s) ? ('"' + s.replace(/"/g, '""') + '"') : s;
+		};
+		var lines = ['Network,Protocol,Source,Destination,Bytes,Packets'];
+		for (var i = 0; i < list.length; i++) {
+			var c = list[i];
+			if ((c.src == '127.0.0.1' && c.dst == '127.0.0.1') || (c.src == '::1' && c.dst == '::1')) continue;
+			var src = (enableLookups && dns_cache[c.src]) || (c.layer3 == 'ipv6' ? '[' + c.src + ']' : c.src);
+			var dst = (enableLookups && dns_cache[c.dst]) || (c.layer3 == 'ipv6' ? '[' + c.dst + ']' : c.dst);
+			lines.push([
+				(c.layer3 || '').toUpperCase(),
+				(c.layer4 || '').toUpperCase(),
+				c.hasOwnProperty('sport') ? (src + ':' + c.sport) : src,
+				c.hasOwnProperty('dport') ? (dst + ':' + c.dport) : dst,
+				c.bytes || 0,
+				c.packets || 0
+			].map(csvEsc).join(','));
+		}
+		var rawHost = (window.protonHostname || (window.L && L.env && L.env.hostname) || (document.querySelector('.brand') ? document.querySelector('.brand').textContent : '') || 'router').trim();
+		var safeHost = rawHost.replace(/[^A-Za-z0-9._-]+/g, '-') || 'router';
+		var now = new Date();
+		var dt = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0') + '_' + String(now.getHours()).padStart(2, '0') + '-' + String(now.getMinutes()).padStart(2, '0');
+		var filename = safeHost + '-connections-' + dt + '.csv';
+		var blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+		var url = window.URL.createObjectURL(blob);
+		var a = E('a', { style: 'display:none', href: url, download: filename });
+		document.body.appendChild(a);
+		a.click();
+		document.body.removeChild(a);
+		window.URL.revokeObjectURL(url);
 	},
 
 	runNslookupFallback: function(lookup_queue, showBusy) {
@@ -253,12 +293,19 @@ return view.extend({
 
 	pollData: function() {
 		poll.add(L.bind(function() {
+			if (isPaused) return Promise.resolve();
 			var tasks = [L.resolveDefault(callLuciConntrackList(), [])];
 			for (var i = 0; i < graphPolls.length; i++) {
 				tasks.push(L.resolveDefault(callLuciRealtimeStats('conntrack'), []));
 			}
 			return Promise.all(tasks).then(L.bind(function(datasets) {
-				this.updateConntrack(datasets[0], false);
+				var scrollBox = document.querySelector('.nilia-conn-scroll');
+				var skipTable = lockScroll && scrollBox && scrollBox.scrollTop > 0;
+				if (!skipTable) {
+					this.updateConntrack(datasets[0], false);
+				} else {
+					lastConntrack = Array.isArray(datasets[0]) ? datasets[0] : lastConntrack;
+				}
 				for (var gi = 0; gi < graphPolls.length; gi++) {
 					var ctx = graphPolls[gi], data = datasets[gi + 1], values = ctx.values, lines = ctx.lines, info = ctx.info;
 					var data_scale = 0;
@@ -367,7 +414,38 @@ return view.extend({
 					E('td', { 'class': 'td', 'id': 'lb_otr_peak' }, ['0'])
 				])
 			]),
-			E('div', { 'class': 'right' }, [
+			E('div', { 'class': 'nilia-conn-toolbar' }, [
+				E('button', {
+					'class': 'btn cbi-button cbi-button-neutral nilia-conn-pause',
+					'type': 'button',
+					'click': function(ev) {
+						var btn = ev.currentTarget;
+						isPaused = !isPaused;
+						btn.textContent = isPaused ? _('Resume Live Trace') : _('Pause Trace');
+						btn.classList.toggle('cbi-button-apply', isPaused);
+						btn.classList.toggle('cbi-button-neutral', !isPaused);
+						if (!isPaused) self.updateConntrack(lastConntrack, false);
+						btn.blur();
+					}
+				}, [_('Pause Trace')]),
+				E('label', { 'class': 'nilia-conn-lock-lbl' }, [
+					E('input', {
+						'type': 'checkbox',
+						'change': function(ev) {
+							lockScroll = !!ev.currentTarget.checked;
+							if (!lockScroll && !isPaused) self.updateConntrack(lastConntrack, false);
+						}
+					}),
+					E('span', {}, _('Freeze table while scrolled'))
+				]),
+				E('button', {
+					'class': 'btn cbi-button cbi-button-neutral',
+					'type': 'button',
+					'click': function(ev) {
+						self.exportConntrackCsv();
+						ev.currentTarget.blur();
+					}
+				}, [_('Export CSV')]),
 				E('button', {
 					'class': 'btn toggle-lookups',
 					'type': 'button',

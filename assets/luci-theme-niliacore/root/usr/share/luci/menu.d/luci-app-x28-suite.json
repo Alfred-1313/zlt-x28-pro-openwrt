@@ -21,6 +21,29 @@
 			"acl": [ "luci-app-x28-suite" ]
 		}
 	},
+	"admin/status/lan-speed": {
+		"title": "Wi-Fi / LAN Speed Test",
+		"order": 7,
+		"action": {
+			"type": "view",
+			"path": "x28_suite/lan_speed"
+		},
+		"depends": {
+			"acl": [ "luci-app-x28-suite" ]
+		}
+	},
+	"admin/services/proton-wg": {
+		"title": "ProtonVPN & WireGuard",
+		"order": 12,
+		"action": {
+			"type": "view",
+			"path": "x28_suite/proton_wg"
+		},
+		"depends": {
+			"acl": [ "luci-app-x28-suite" ],
+			"uci": { "passwall2": true }
+		}
+	},
 	"admin/services/telegram": {
 		"title": "Telegram & Alerts",
 		"order": 20,

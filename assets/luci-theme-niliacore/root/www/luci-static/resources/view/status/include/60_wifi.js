@@ -251,8 +251,8 @@ return baseclass.extend({
 				});
 			}
 			guestBar = E('div', {
-				class: 'nilia-pw2b-topbar',
-				style: 'margin-top:12px;padding:12px 14px;border:1px solid var(--nilia-border-subtle);border-radius:12px;background:var(--nilia-surface-card);gap:14px;'
+				class: 'nilia-pw2b-topbar nilia-guest-ov-card',
+				style: 'margin-top:16px;margin-bottom:24px;padding:12px 16px;border:1px solid var(--nilia-border-subtle);border-radius:12px;background:var(--nilia-surface-card);gap:16px;'
 			}, [
 				E('div', { style: 'display:flex;align-items:center;gap:12px;flex-wrap:wrap;' }, [
 					qrMini || '',
@@ -289,7 +289,7 @@ return baseclass.extend({
 				])
 			]);
 		} else {
-			guestBar = E('div', { class: 'nilia-pw2b-topbar', style: 'margin-top:10px;' }, [
+			guestBar = E('div', { class: 'nilia-pw2b-topbar nilia-guest-ov-card', style: 'margin-top:16px;margin-bottom:24px;' }, [
 				E('span', { class: 'nilia-pw2b-stat-sub' }, _('Guest Wi-Fi is currently disabled.')),
 				E('a', {
 					class: 'btn cbi-button cbi-button-neutral nilia-rf-act-btn',
@@ -383,6 +383,12 @@ return baseclass.extend({
 			}
 		}
 		cbi_update_table(assoclist, rows, E('em', _('No information available')));
-		return E([table, guestBar, hasReadPermission ? E('h3', _('Associated Stations')) : E([]), hasReadPermission ? assoclist : E([])]);
+		return E([
+			table,
+			E('h3', { style: 'margin-top:20px;margin-bottom:8px;' }, _('Guest Wi-Fi')),
+			guestBar,
+			hasReadPermission ? E('h3', { style: 'margin-top:24px;margin-bottom:8px;' }, _('Associated Stations')) : E([]),
+			hasReadPermission ? assoclist : E([])
+		]);
 	}
 });

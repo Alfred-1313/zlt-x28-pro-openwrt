@@ -106,12 +106,20 @@ return view.extend({
 				var maxB = Math.max(1, talkers[0].total_bytes || 1);
 				talkers.forEach(function(t, i) {
 					var share = Math.max(4, Math.round(((t.total_bytes || 0) / maxB) * 100));
+					var hostTitle = t.host || t.ip || '—';
+					var isGuestIp = String(t.ip || '').indexOf('192.168.79.') === 0;
+					var subParts = [];
+					if (t.ip && t.ip !== hostTitle) subParts.push(t.ip);
+					if (t.mac) subParts.push(t.mac);
 					rows.push(E('tr', { class: 'tr' }, [
 						E('td', { class: 'td nilia-pw2b-num' }, String(i + 1)),
-						E('td', { class: 'td' }, [
+						E('td', { class: 'td nilia-quota-dev-cell' }, [
 							E('div', { class: 'nilia-pw2b-name' }, [
-								E('span', { class: 'nilia-pw2b-title' }, t.host || t.ip),
-								E('span', { class: 'nilia-pw2b-meta' }, (t.ip || '') + ' · ' + (t.mac || ''))
+								E('div', { class: 'nilia-quota-dev-head' }, [
+									E('span', { class: 'nilia-pw2b-title', dir: 'ltr', style: 'unicode-bidi:isolate' }, hostTitle),
+									isGuestIp ? E('span', { class: 'nilia-pw2b-badge nilia-pw2b-accent' }, _('Guest')) : ''
+								]),
+								subParts.length ? E('span', { class: 'nilia-pw2b-meta', dir: 'ltr', style: 'unicode-bidi:isolate' }, subParts.join(' · ')) : ''
 							])
 						]),
 						E('td', { class: 'td nilia-pw2b-num' }, fmtBytes(t.rx_bytes)),

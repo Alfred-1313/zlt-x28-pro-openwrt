@@ -16,7 +16,9 @@
 				"/usr/bin/x28-backup-rotate": [ "exec" ],
 				"/usr/bin/x28-maint": [ "exec" ],
 				"/usr/bin/x28-adblock-update": [ "exec" ],
-				"/usr/bin/x28-pw2-daily-update": [ "exec" ]
+				"/usr/bin/x28-pw2-daily-update": [ "exec" ],
+				"/usr/bin/x28-iperfctl": [ "exec" ],
+				"/usr/bin/x28-wg-shunt": [ "exec" ]
 			},
 			"ubus": {
 				"file": [ "exec" ]

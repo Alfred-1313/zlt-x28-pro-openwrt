@@ -372,7 +372,10 @@ return view.extend({
 				_('Logs 24-hour serving cell RSRP/RSRQ every 5 minutes and ranks every Band + PCI you test with direct WAN latency and throughput.')),
 			E('div', { class: 'cbi-section nilia-pw2b-card' }, [
 				E('div', { class: 'nilia-pw2b-topbar' }, [
-					E('label', { class: 'nilia-pw2b-autolabel' }, [this._enChk, E('span', {}, _('Background Logging'))]),
+					E('div', { style: 'display:flex;flex-direction:column;gap:4px;' }, [
+						E('label', { class: 'nilia-pw2b-autolabel' }, [this._enChk, E('span', {}, _('Background Logging'))]),
+						E('span', { class: 'nilia-pw2b-stat-sub' }, _('Samples signal in RAM every 5 min (~0.05% CPU, ~14 KB RAM, zero data/speed test).'))
+					]),
 					E('div', { class: 'nilia-pw2b-controls' }, [
 						this._snapBtn,
 						E('button', { type: 'button', class: 'btn cbi-button cbi-button-neutral nilia-pw2b-btn', click: L.bind(this._handleClear, this) }, _('Clear History'))
@@ -389,6 +392,8 @@ return view.extend({
 				this._chartBox
 			]),
 			E('h3', { class: 'nilia-suite-subhead' }, _('Band & PCI Comparison Ranking')),
+			E('div', { class: 'nilia-pw2b-stat-sub', style: 'margin-bottom:8px;' },
+				_('Passive 5-minute samples record signal (RSRP/RSRQ) only. Click "Capture RF & Speed Snapshot" above to run a manual direct Ping & Download test on the active cell.')),
 			E('div', { class: 'cbi-section nilia-pw2b-table-wrap' }, [advTable]),
 			E('h3', { class: 'nilia-suite-subhead' }, _('Live Neighbor Cells (Candidate Lock Targets)')),
 			E('div', { class: 'cbi-section nilia-pw2b-table-wrap' }, [nbTable])

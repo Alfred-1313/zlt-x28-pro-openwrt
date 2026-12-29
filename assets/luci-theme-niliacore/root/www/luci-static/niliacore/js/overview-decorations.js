@@ -30,27 +30,27 @@ if(!targetRow||!targetSecondCell)return;const row=targetRow;const secondCell=tar
 function getBarWidth(load,cores){return Math.min(Math.max((Math.max(0,load-4)/cores)*100,6),100);}
 if(loadAvgNode&&loadAvgRefs.length===loads.length){loadAvgRefs.forEach((ref,i)=>{const level=getLoadLevel(loads[i],cpuCores);ref.number.textContent=loads[i].toFixed(2);ref.number.setAttribute("data-level",level);ref.fill.setAttribute("data-level",level);ref.fill.style.width=getBarWidth(loads[i],cpuCores)+"%";});if(loadAvgNode.parentNode!==secondCell){secondCell.textContent="";secondCell.appendChild(loadAvgNode);}
 return;}
-const container=document.createElement("div");container.className="proton-load-average";const labels=[t("1 min"),t("5 min"),t("15 min")];loadAvgRefs=[];loads.forEach((load,index)=>{const level=getLoadLevel(load,cpuCores);const barWidth=getBarWidth(load,cpuCores);const item=document.createElement("div");item.className="proton-load-item";const label=document.createElement("div");label.className="proton-load-label";label.textContent=labels[index];const valueRow=document.createElement("div");valueRow.className="proton-load-value-row";const number=document.createElement("span");number.className="proton-load-number";number.setAttribute("data-level",level);number.textContent=load.toFixed(2);const bar=document.createElement("div");bar.className="proton-load-bar";const fill=document.createElement("div");fill.className="proton-load-bar-fill";fill.setAttribute("data-level",level);fill.style.width=barWidth+"%";bar.appendChild(fill);valueRow.appendChild(number);valueRow.appendChild(bar);item.appendChild(label);item.appendChild(valueRow);container.appendChild(item);loadAvgRefs.push({number:number,fill:fill});});const infoIcon=document.createElement("div");infoIcon.className="proton-load-info";infoIcon.innerHTML="?";const tooltip=document.createElement("div");tooltip.className="proton-load-tooltip";tooltip.innerHTML=`
+const container=document.createElement("div");container.className="proton-load-average";const labels=[t("1 min"),t("5 min"),t("15 min")];loadAvgRefs=[];loads.forEach((load,index)=>{const level=getLoadLevel(load,cpuCores);const barWidth=getBarWidth(load,cpuCores);const item=document.createElement("div");item.className="proton-load-item";const label=document.createElement("div");label.className="proton-load-label";label.textContent=labels[index];const valueRow=document.createElement("div");valueRow.className="proton-load-value-row";const number=document.createElement("span");number.className="proton-load-number";number.setAttribute("data-level",level);number.textContent=load.toFixed(2);const bar=document.createElement("div");bar.className="proton-load-bar";const fill=document.createElement("div");fill.className="proton-load-bar-fill";fill.setAttribute("data-level",level);fill.style.width=barWidth+"%";bar.appendChild(fill);valueRow.appendChild(number);valueRow.appendChild(bar);item.appendChild(label);item.appendChild(valueRow);container.appendChild(item);loadAvgRefs.push({number:number,fill:fill});});const unitPill=document.createElement("span");unitPill.className="nilia-load-unit";let isFaLoad=document.documentElement.lang==="fa"||document.documentElement.dir==="rtl";if(!isFaLoad){try{isFaLoad=localStorage.getItem("nilia-lang")==="fa";}catch(_){}}unitPill.textContent=isFaLoad?`صف کار (${cpuCores} هسته · نه درصد)`:`tasks / ${cpuCores} cores (not %)`;container.appendChild(unitPill);const infoIcon=document.createElement("div");infoIcon.className="proton-load-info";infoIcon.innerHTML="?";const tooltip=document.createElement("div");tooltip.className="proton-load-tooltip";tooltip.innerHTML=`
               <div class="proton-load-tooltip-title">${t(
                 "System Load Average",
               )}</div>
               <div class="proton-load-tooltip-text">
-                ${t(
-                  "Shows the average number of processes waiting for CPU execution. Three values represent the last 1, 5, and 15 minutes.",
-                )}
+                ${isFaLoad
+                  ? `این عدد <strong>درصد نیست</strong>؛ میانگین تعداد فرآیندهای آماده اجرا در صف ${cpuCores} هسته پردازنده طی ۱، ۵ و ۱۵ دقیقه گذشته است. در مودم ZLT X28 حدود ۳ تا ۴ واحد به‌طور طبیعی مربوط به رشته‌های ثابت کرنل مدیاتک است؛ بنابراین مقادیر زیر ۶.۸ کاملاً عادی و کم‌بار محسوب می‌شوند.`
+                  : `This is <strong>not a percentage</strong>. It is the average number of runnable/waiting tasks across ${cpuCores} CPU cores over the last 1, 5, and 15 minutes. On ZLT X28, ~3–4 units come from idle MediaTek kernel threads, so values below 6.8 are completely normal.`}
               </div>
               <div class="proton-load-tooltip-legend">
                 <div class="proton-load-tooltip-legend-item">
                   <span class="proton-load-tooltip-legend-dot low"></span>
-                  <span>${t("Low load")} (&lt; 0.7 × ${t("cores")})</span>
+                  <span>${t("Low load")} (${isFaLoad ? "کم‌بار · زیر ۶.۸" : "< 6.8"})</span>
                 </div>
                 <div class="proton-load-tooltip-legend-item">
                   <span class="proton-load-tooltip-legend-dot medium"></span>
-                  <span>${t("Medium load")} (0.7-1.2 × ${t("cores")})</span>
+                  <span>${t("Medium load")} (${isFaLoad ? "متوسط · ۶.۸ تا ۸.۸" : "6.8 – 8.8"})</span>
                 </div>
                 <div class="proton-load-tooltip-legend-item">
                   <span class="proton-load-tooltip-legend-dot high"></span>
-                  <span>${t("High load")} (&gt; 1.2 × ${t("cores")})</span>
+                  <span>${t("High load")} (${isFaLoad ? "پربار · بالای ۸.۸" : "> 8.8"})</span>
                 </div>
               </div>
             `;infoIcon.appendChild(tooltip);container.appendChild(infoIcon);secondCell.innerHTML="";secondCell.appendChild(container);loadAvgNode=container;}

@@ -1,0 +1,45 @@
+#!/bin/sh
+# NiliaCore X28 Pro Suite — On-Demand iPerf3 LAN/Wi-Fi Server Controller
+# Disabled by default; started/stopped explicitly from the Local Speed Test page.
+
+PORT=5201
+LAN_IP="$(uci -q get network.lan.ipaddr 2>/dev/null || echo 192.168.70.1)"
+
+is_running() {
+	pgrep -f "iperf3 -s" >/dev/null 2>&1
+}
+
+emit_status() {
+	INST="false"
+	command -v iperf3 >/dev/null 2>&1 && INST="true"
+	RUN="false"
+	is_running && RUN="true"
+	printf '{"ok":true,"installed":%s,"running":%s,"port":%s,"lan_ip":"%s"}\n' \
+		"$INST" "$RUN" "$PORT" "$LAN_IP"
+}
+
+case "${1:-status}" in
+	status)
+		emit_status
+		;;
+	start)
+		if ! command -v iperf3 >/dev/null 2>&1; then
+			printf '{"ok":false,"error":"iperf3 not installed","installed":false,"running":false,"port":%s,"lan_ip":"%s"}\n' "$PORT" "$LAN_IP"
+			exit 0
+		fi
+		if ! is_running; then
+			iperf3 -s -D -p "$PORT" -B "$LAN_IP" >/dev/null 2>&1 || iperf3 -s -D -p "$PORT" >/dev/null 2>&1
+			sleep 1
+		fi
+		emit_status
+		;;
+	stop)
+		killall iperf3 >/dev/null 2>&1 || true
+		sleep 1
+		emit_status
+		;;
+	*)
+		printf '{"ok":false,"error":"usage: x28-iperfctl {status|start|stop}"}\n'
+		exit 1
+		;;
+esac
