@@ -216,13 +216,53 @@ function genPass() {
 	return out;
 }
 
+function rotateSsid(currentSsid) {
+	var base = String(currentSsid || 'X28-Guest').trim().replace(/-[A-Z0-9]{4}$/, '') || 'X28-Guest';
+	if (base.length > 24) base = base.slice(0, 24);
+	var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+	var tag = '';
+	var cryptoObj = (typeof window !== 'undefined') ? (window.crypto || window.msCrypto) : null;
+	if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
+		var max = 256 - (256 % chars.length);
+		var buf = new Uint8Array(12);
+		while (tag.length < 4) {
+			cryptoObj.getRandomValues(buf);
+			for (var i = 0; i < buf.length && tag.length < 4; i++) {
+				if (buf[i] < max) tag += chars.charAt(buf[i] % chars.length);
+			}
+		}
+	} else {
+		for (var j = 0; j < 4; j++) tag += chars.charAt(Math.floor(Math.random() * chars.length));
+	}
+	return base + '-' + tag;
+}
+
 return view.extend({
 	_busy: false,
+	_saved: null,
+	_liveClients: [],
 
 	load: function() {
 		return fs.exec('/usr/bin/x28-guestwifi', ['--status']).then(function(r) {
 			try { return JSON.parse((r && r.stdout) || '{}'); } catch (e) { return {}; }
 		}).catch(function() { return {}; });
+	},
+
+	_updateDirtyState: function() {
+		if (!this._dirtyBanner || !this._saved) return;
+		var curEn = !!(this._enChk && this._enChk.checked);
+		var curPw2 = !!(this._pw2Chk && this._pw2Chk.checked);
+		var curSsid = (this._ssidIn && this._ssidIn.value.trim()) || '';
+		var curPass = (this._passIn && this._passIn.value) || '';
+		var curBand = (this._bandSel && this._bandSel.value) || '2g';
+		var curLim = String((this._limIn && this._limIn.value) || '0');
+		var dirty = (curEn !== !!this._saved.enabled) ||
+			(curPw2 !== (this._saved.use_passwall !== false)) ||
+			(curSsid !== (this._saved.ssid || '')) ||
+			(curPass !== (this._saved.password || '')) ||
+			(curBand !== (this._saved.band || '2g')) ||
+			(curLim !== String(this._saved.limit_mbps || 0));
+		this._dirtyBanner.style.display = dirty ? '' : 'none';
 	},
 
 	_refreshQr: function() {
@@ -232,6 +272,7 @@ return view.extend({
 		if (this._qrBox) dom.content(this._qrBox, QREncoder.toSvg(payload));
 		if (this._qrSsid) this._qrSsid.textContent = ssid;
 		if (this._qrPass) this._qrPass.textContent = pass ? pass : _('(set password to generate valid WPA2 QR)');
+		this._updateDirtyState();
 	},
 
 	_copyPassword: function() {
@@ -275,21 +316,12 @@ return view.extend({
 		return n;
 	},
 
-	_handleApply: function() {
-		if (this._busy) return;
-		var en = this._enChk.checked ? '1' : '0';
-		var ssid = this._ssidIn.value.trim();
-		var pass = this._passIn.value;
-		var usePw2 = (this._pw2Chk && this._pw2Chk.checked) ? '1' : '0';
-		if (en === '1' && pass.length < 8) {
-			this._toast(_('WPA2 password must be at least 8 characters.'), 'danger', 5500);
-			return;
-		}
+	_executeApply: function(en, ssid, pass, band, lim, usePw2) {
 		this._busy = true;
 		this._applyBtn.disabled = true;
 		this._applyBtn.textContent = _('Applying…');
 		fs.exec('/usr/bin/x28-guestwifi', [
-			'--apply', en, ssid, pass, this._bandSel.value, String(this._limIn.value || '0'), usePw2
+			'--apply', en, ssid, pass, band, lim, usePw2
 		]).then(L.bind(function(r) {
 			this._busy = false;
 			this._applyBtn.disabled = false;
@@ -300,17 +332,82 @@ return view.extend({
 			}
 			try {
 				var st = JSON.parse(r.stdout || '{}');
+				this._saved = {
+					enabled: !!st.enabled,
+					use_passwall: st.use_passwall !== false,
+					ssid: st.ssid || ssid,
+					password: st.password || pass,
+					band: st.band || band,
+					limit_mbps: st.limit_mbps || 0
+				};
 				this._renderClients(st.clients || []);
 			} catch (e) {}
+			this._updateDirtyState();
 			this._toast(en === '1'
-				? _('Isolated Guest Wi-Fi "%s" enabled (192.168.79.0/24 · LAN blocked).').format(ssid)
-				: _('Guest Wi-Fi disabled.'), 'info', 4500);
+				? _('Isolated Guest Wi-Fi "%s" applied (192.168.79.0/24 · LAN blocked).').format(ssid)
+				: _('Guest Wi-Fi disabled (main Wi-Fi untouched).'), 'info', 4500);
 		}, this)).catch(L.bind(function(err) {
 			this._busy = false;
 			this._applyBtn.disabled = false;
 			this._applyBtn.textContent = _('Save & Apply Guest Wi-Fi');
 			this._toast(_('Apply failed: %s').format(err.message || err), 'danger', 5500);
 		}, this));
+	},
+
+	_handleApply: function() {
+		if (this._busy) return;
+		var en = this._enChk.checked ? '1' : '0';
+		var ssid = this._ssidIn.value.trim();
+		var pass = this._passIn.value;
+		var band = this._bandSel.value;
+		var lim = String(this._limIn.value || '0');
+		var usePw2 = (this._pw2Chk && this._pw2Chk.checked) ? '1' : '0';
+		if (en === '1' && !ssid) {
+			this._toast(_('Guest SSID cannot be empty.'), 'danger', 5000);
+			return;
+		}
+		if (en === '1' && pass.length < 8) {
+			this._toast(_('WPA2 password must be at least 8 characters.'), 'danger', 5500);
+			return;
+		}
+		var wasEnabled = !!(this._saved && this._saved.enabled);
+		var credChanged = !this._saved || (ssid !== (this._saved.ssid || '')) || (pass !== (this._saved.password || ''));
+		var disabling = wasEnabled && en === '0';
+		var willKick = wasEnabled && (disabling || credChanged);
+		if (!willKick) {
+			this._executeApply(en, ssid, pass, band, lim, usePw2);
+			return;
+		}
+		var count = (this._liveClients || []).length;
+		var items = [];
+		if (disabling) {
+			items.push(E('li', {}, _('Guest Wi-Fi SSIDs will be turned off and current guest clients will be disconnected.')));
+		} else {
+			items.push(E('li', {}, [
+				_('New Guest SSID: '), E('strong', { dir: 'ltr', style: 'unicode-bidi:isolate;' }, ssid),
+				' · ', _('Password: '), E('code', { dir: 'ltr', style: 'unicode-bidi:isolate;' }, pass)
+			]));
+			items.push(E('li', {}, count > 0
+				? _('Currently connected guest devices (%d) will be disconnected immediately and must reconnect with the new credentials / QR code.').format(count)
+				: _('All active guest sessions and DHCP leases will be cleared so old credentials stop working immediately.')));
+		}
+		items.push(E('li', {}, _('Your main Wi-Fi network will stay online without interruption.')));
+
+		ui.showModal(_('Confirm Guest Wi-Fi Update'), [
+			E('p', { style: 'margin:0 0 8px 0;' }, _('Applying these changes will immediately take effect:')),
+			E('ul', { style: 'margin:0 0 14px 0;padding-inline-start:20px;line-height:1.7;' }, items),
+			E('div', { class: 'right' }, [
+				E('button', { type: 'button', class: 'btn cbi-button cbi-button-neutral', click: ui.hideModal }, _('Cancel')),
+				E('button', {
+					type: 'button',
+					class: 'btn cbi-button cbi-button-positive important',
+					click: L.bind(function() {
+						ui.hideModal();
+						this._executeApply(en, ssid, pass, band, lim, usePw2);
+					}, this)
+				}, _('Confirm & Apply'))
+			])
+		]);
 	},
 
 	_pollClients: function() {
@@ -323,6 +420,7 @@ return view.extend({
 	_renderClients: function(list) {
 		if (!this._cliBody) return;
 		list = Array.isArray(list) ? list : [];
+		this._liveClients = list;
 		if (this._cliCount) {
 			this._cliCount.textContent = String(list.length);
 			this._cliCount.className = 'nilia-pw2b-badge ' + (list.length ? 'nilia-pw2b-ok' : 'nilia-pw2b-neutral');
@@ -350,9 +448,17 @@ return view.extend({
 	render: function(st) {
 		st = st || {};
 		var initPass = st.password || genPass();
+		this._saved = {
+			enabled: !!st.enabled,
+			use_passwall: st.use_passwall !== false,
+			ssid: st.ssid || 'X28-Guest',
+			password: st.password || '',
+			band: st.band || '2g',
+			limit_mbps: st.limit_mbps || 0
+		};
 
-		this._enChk = E('input', { id: 'gw_en', type: 'checkbox', checked: st.enabled ? 'checked' : null });
-		this._pw2Chk = E('input', { id: 'gw_pw2', type: 'checkbox', checked: (st.use_passwall !== false) ? 'checked' : null });
+		this._enChk = E('input', { id: 'gw_en', type: 'checkbox', checked: st.enabled ? 'checked' : null, change: L.bind(this._updateDirtyState, this) });
+		this._pw2Chk = E('input', { id: 'gw_pw2', type: 'checkbox', checked: (st.use_passwall !== false) ? 'checked' : null, change: L.bind(this._updateDirtyState, this) });
 		this._ssidIn = E('input', {
 			id: 'gw_ssid', type: 'text', class: 'cbi-input-text nilia-suite-wide',
 			value: st.ssid || 'X28-Guest', input: L.bind(this._refreshQr, this)
@@ -362,15 +468,20 @@ return view.extend({
 			class: 'cbi-input-text nilia-suite-wide',
 			value: initPass, input: L.bind(this._refreshQr, this)
 		});
-		this._bandSel = E('select', { id: 'gw_band', class: 'cbi-input-select nilia-pw2b-sel' }, [
+		this._bandSel = E('select', { id: 'gw_band', class: 'cbi-input-select nilia-pw2b-sel', change: L.bind(this._updateDirtyState, this) }, [
 			E('option', { value: '2g', selected: (st.band !== '5g' && st.band !== 'both') ? 'selected' : null }, _('2.4 GHz (Best compatibility)')),
 			E('option', { value: '5g', selected: (st.band === '5g') ? 'selected' : null }, _('5 GHz (Faster)')),
 			E('option', { value: 'both', selected: (st.band === 'both') ? 'selected' : null }, _('Both 2.4 GHz + 5 GHz'))
 		]);
 		this._limIn = E('input', {
 			id: 'gw_lim', type: 'number', min: '0', max: '1000',
-			class: 'cbi-input-text nilia-suite-num', value: String(st.limit_mbps || 0)
+			class: 'cbi-input-text nilia-suite-num', value: String(st.limit_mbps || 0),
+			input: L.bind(this._updateDirtyState, this)
 		});
+		this._dirtyBanner = E('div', {
+			class: 'nilia-pw2b-badge nilia-pw2b-warn',
+			style: 'display:none;margin-top:10px;padding:8px 12px;width:100%;box-sizing:border-box;white-space:normal;line-height:1.5;border-radius:10px;'
+		}, _('Unsaved preview — click Save & Apply Guest Wi-Fi to activate these changes and disconnect previous guests (main Wi-Fi stays online).'));
 		this._applyBtn = E('button', {
 			type: 'button',
 			class: 'btn cbi-button cbi-button-positive important nilia-pw2b-btn',
@@ -396,6 +507,7 @@ return view.extend({
 						E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Radio Band')), this._bandSel]),
 						E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Speed Cap (Mbps, 0 = Unlimited)')), this._limIn])
 					]),
+					this._dirtyBanner,
 					E('div', { class: 'nilia-pw2b-autorow' }, [
 						E('div', { class: 'nilia-pw2b-controls' }, [
 							this._applyBtn,
@@ -403,9 +515,17 @@ return view.extend({
 								type: 'button',
 								class: 'btn cbi-button cbi-button-neutral nilia-pw2b-btn',
 								click: L.bind(function() {
+									this._ssidIn.value = rotateSsid(this._ssidIn.value);
 									this._passIn.value = genPass();
 									this._refreshQr();
-									this._toast(_('New password generated — click Save & Apply Guest Wi-Fi to apply and disconnect current guests.'), 'warning', 5000);
+								}, this)
+							}, _('Rotate SSID + Password')),
+							E('button', {
+								type: 'button',
+								class: 'btn cbi-button cbi-button-neutral nilia-pw2b-btn',
+								click: L.bind(function() {
+									this._passIn.value = genPass();
+									this._refreshQr();
 								}, this)
 							}, _('Generate Password')),
 							E('button', {
