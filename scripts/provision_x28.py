@@ -1385,8 +1385,14 @@ cat << 'WHPEOF' > /etc/hotplug.d/iface/16-x28-wan-reset
 WHPEOF
 chmod 755 /etc/hotplug.d/iface/16-x28-wan-reset
 
+# Allow per-rule Enable/Disable toggle in LuCI Watchcat without deleting rule settings
+if [ -f /etc/init.d/watchcat ] && ! grep -q 'config_get_bool enabled "$1" enabled' /etc/init.d/watchcat; then
+  sed -i '/^config_watchcat() {{/a\\tconfig_get_bool enabled "$1" enabled "1"\n\t[ "$enabled" = "1" ] || return 0' /etc/init.d/watchcat
+fi
+
 while uci -q delete watchcat.@watchcat[0]; do :; done
 ws=$(uci add watchcat watchcat)
+uci set "watchcat.${{ws}}.enabled=1"
 uci set "watchcat.${{ws}}.mode=run_script"
 uci set "watchcat.${{ws}}.period=5m"
 uci set "watchcat.${{ws}}.pinghosts=185.147.179.11 1.1.1.1"
@@ -1458,11 +1464,13 @@ cat << 'CEOF' > /etc/crontabs/root
 # Twice-daily 5:15 AM & 5:15 PM smart AdBlock-Fast refresh (HaGeZi Multi PRO, TIF, Popup, DoH, Malware, PersianBlocker + PW2 SIGHUP)
 15 5,17 * * * /usr/bin/x28-adblock-update >/dev/null 2>&1
 
-# Every 5 minutes: flash-friendly SIM monthly quota delta sample & 24h RF signal history logger
+# [Every 5 min] SIM Data Quota Sampling — flash-friendly monthly cellular quota delta sample
 */5 * * * * /usr/bin/x28-quota --sample >/dev/null 2>&1
+
+# [Every 5 min] 5G/LTE RF Signal Logger — 24h RSRP/RSRQ/Band/PCI history logger
 */5 * * * * /usr/bin/x28-rflog --sample >/dev/null 2>&1
 
-# Every minute: lightweight Telegram Bot command poll, SIM SMS OTP forwarder & instant alerts (no-op when disabled)
+# [Every minute] Telegram Bot & Instant Alerts — command poll, SIM SMS OTP forwarder & alerts (no-op when disabled)
 * * * * * /usr/bin/x28-tgbot --tick >/dev/null 2>&1
 CEOF
 /etc/init.d/cron enable && /etc/init.d/cron restart >/dev/null 2>&1

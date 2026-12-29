@@ -144,6 +144,56 @@ function identifyTask(cmd) {
 	};
 }
 
+function dowNameEn(d) {
+	var names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+	var idx = parseInt(d, 10) % 7;
+	return names[idx] || d;
+}
+
+function formatCronEnglish(expr) {
+	var p = String(expr || '').trim().split(/\s+/);
+	if (p.length !== 5) return expr;
+	var min = p[0], hr = p[1], dom = p[2], mon = p[3], dow = p[4];
+	if (min === '*' && hr === '*' && dom === '*' && mon === '*' && dow === '*')
+		return 'Every minute';
+	var mStep = min.match(/^\*\/(\d+)$/);
+	if (mStep && hr === '*' && dom === '*' && mon === '*' && dow === '*')
+		return 'Every ' + mStep[1] + ' min';
+	var hStep = hr.match(/^\*\/(\d+)$/);
+	if (/^\d+$/.test(min) && hStep && dom === '*' && mon === '*' && dow === '*')
+		return 'Every ' + hStep[1] + 'h at :' + pad2(min);
+	if (/^\d+$/.test(min) && hr === '*' && dom === '*' && mon === '*' && dow === '*')
+		return 'Hourly :' + pad2(min);
+	if (/^\d+$/.test(min) && /^\d+$/.test(hr) && dom === '*' && mon === '*' && dow === '*')
+		return 'Daily ' + pad2(hr) + ':' + pad2(min);
+	if (/^\d+$/.test(min) && /^\d+,\d+$/.test(hr) && dom === '*' && mon === '*' && dow === '*') {
+		var hrs = hr.split(',');
+		return 'Daily ' + pad2(hrs[0]) + ':' + pad2(min) + ' & ' + pad2(hrs[1]) + ':' + pad2(min);
+	}
+	if (/^\d+$/.test(min) && /^\d+$/.test(hr) && dom === '*' && mon === '*' && /^\d+$/.test(dow))
+		return 'Weekly ' + dowNameEn(dow) + ' ' + pad2(hr) + ':' + pad2(min);
+	return expr;
+}
+
+function isProseComment(line) {
+	var t = String(line || '').trim();
+	if (!t || t.charAt(0) !== '#') return false;
+	var m = line.match(CRON_LINE_RE);
+	if (m && isCronFields(m[3], m[4], m[5], m[6], m[7]) && m[8].trim() && m[8].trim().charAt(0) !== '#')
+		return false;
+	return true;
+}
+
+function buildCommentLine(label, expr, desc) {
+	var sched = formatCronEnglish(expr);
+	var cleanLabel = String(label || '').replace(/[\r\n]+/g, ' ').trim();
+	var cleanDesc = String(desc || '').replace(/[\r\n]+/g, ' ').trim();
+	if (cleanLabel && cleanDesc && cleanDesc !== cleanLabel) {
+		return '# [' + sched + '] ' + cleanLabel + ' — ' + cleanDesc;
+	}
+	return '# [' + sched + '] ' + (cleanLabel || cleanDesc || 'Scheduled Task');
+}
+
 function parseCrontab(raw) {
 	var lines = String(raw || '').replace(/\r\n/g, '\n').split('\n');
 	var tasks = [];
@@ -155,12 +205,40 @@ function parseCrontab(raw) {
 		var f1 = m[3], f2 = m[4], f3 = m[5], f4 = m[6], f5 = m[7], cmd = m[8].trim();
 		if (!isCronFields(f1, f2, f3, f4, f5)) continue;
 		if (!cmd || cmd.charAt(0) === '#') continue;
+
+		// Collect prose comment lines immediately preceding this cron job
+		var cStart = i;
+		var commentParts = [];
+		while (cStart > 0 && isProseComment(lines[cStart - 1])) {
+			cStart--;
+			commentParts.unshift(lines[cStart].replace(/^\s*#\s*/, '').trim());
+		}
+		var rawComment = commentParts.filter(Boolean).join(' ');
+		var cleanComment = rawComment.replace(/^\[[^\]]+\]\s*/, '').trim();
+		var meta = identifyTask(cmd);
+		var customTitle = null;
+		var customDesc = null;
+		if (!meta.builtin && cleanComment) {
+			var splitIdx = cleanComment.indexOf(' — ');
+			if (splitIdx !== -1) {
+				customTitle = cleanComment.slice(0, splitIdx).trim();
+				customDesc = cleanComment.slice(splitIdx + 3).trim();
+			} else {
+				customTitle = cleanComment;
+				customDesc = cmd;
+			}
+		}
 		tasks.push({
 			lineIdx: i,
+			commentStart: (cStart < i) ? cStart : -1,
+			rawComment: rawComment,
+			cleanComment: cleanComment,
+			customTitle: customTitle,
+			customDesc: customDesc,
 			enabled: !isComment,
 			expr: [f1, f2, f3, f4, f5].join(' '),
 			cmd: cmd,
-			meta: identifyTask(cmd)
+			meta: meta
 		});
 	}
 	return { lines: lines, tasks: tasks };
@@ -216,7 +294,9 @@ return view.extend({
 
 	_deleteTask: function(task) {
 		var parsed = parseCrontab(this._rawText);
-		parsed.lines.splice(task.lineIdx, 1);
+		var start = (task.commentStart >= 0) ? task.commentStart : task.lineIdx;
+		var count = task.lineIdx - start + 1;
+		parsed.lines.splice(start, count);
 		this._saveRaw(serializeLines(parsed.lines), _('Scheduled task removed.'));
 	},
 
@@ -308,6 +388,15 @@ return view.extend({
 			value: initCmd, placeholder: '/usr/bin/my-script >/dev/null 2>&1'
 		});
 
+		var initDesc = isEdit
+			? (existingTask.cleanComment || (existingTask.meta.builtin ? (existingTask.meta.title + ' — ' + existingTask.meta.desc) : ''))
+			: '';
+		var descIn = E('input', {
+			type: 'text', class: 'cbi-input-text nilia-suite-wide',
+			value: initDesc,
+			placeholder: _('Short description saved as # comment above this cron line')
+		});
+
 		var previewEl = E('div', { class: 'nilia-pw2b-stat-sub', style: 'margin-top:4px;' }, '');
 
 		var rowEveryMin = E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Interval')), everyMinIn]);
@@ -356,6 +445,7 @@ return view.extend({
 
 		ui.showModal(isEdit ? _('Edit Scheduled Task') : _('Add Scheduled Task'), [
 			E('div', { style: 'display:flex;flex-direction:column;gap:12px;margin-bottom:14px;' }, [
+				E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Task Description (Crontab Comment)')), descIn]),
 				E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Schedule Preset')), presetSel]),
 				rowEveryMin, rowHourly, rowDow, rowTime, rowCustom,
 				E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Command')), cmdIn]),
@@ -379,11 +469,22 @@ return view.extend({
 							return;
 						}
 						var parsed = parseCrontab(this._rawText);
-						var newLine = expr + ' ' + cmd;
+						var meta = identifyTask(cmd);
+						var descVal = descIn.value.trim();
+						var commentLine = descVal
+							? buildCommentLine(descVal, expr, '')
+							: buildCommentLine(meta.builtin ? meta.title : 'Custom Task', expr, meta.builtin ? meta.desc : '');
+						var cronLine = expr + ' ' + cmd;
 						if (isEdit) {
-							parsed.lines[existingTask.lineIdx] = existingTask.enabled ? newLine : ('# ' + newLine);
+							var finalCron = existingTask.enabled ? cronLine : ('# ' + cronLine);
+							if (existingTask.commentStart >= 0) {
+								var delCount = existingTask.lineIdx - existingTask.commentStart + 1;
+								parsed.lines.splice(existingTask.commentStart, delCount, commentLine, finalCron);
+							} else {
+								parsed.lines.splice(existingTask.lineIdx, 1, '', commentLine, finalCron);
+							}
 						} else {
-							parsed.lines.push(newLine);
+							parsed.lines.push('', commentLine, cronLine);
 						}
 						ui.hideModal();
 						this._saveRaw(serializeLines(parsed.lines),
@@ -443,15 +544,19 @@ return view.extend({
 					}, _('Delete')));
 				}
 			}
+			var displayTitle = m.builtin ? _(m.title) : (task.customTitle || _(m.title));
+			var displayDesc = m.builtin
+				? (task.cleanComment && task.cleanComment.indexOf(m.title) === -1 && /[\u0600-\u06FF]/.test(task.cleanComment) ? task.cleanComment : _(m.desc))
+				: (task.customDesc || _(m.desc));
 			return E('tr', { class: 'tr', style: task.enabled ? '' : 'opacity:0.72;' }, [
 				E('td', { class: 'td', style: 'width:64px;' }, E('label', { class: 'nilia-pw2b-autolabel', style: 'margin:0;' }, [toggle])),
 				E('td', { class: 'td' }, [
 					E('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;' }, [
-						E('strong', {}, _(m.title)),
+						E('strong', {}, displayTitle),
 						E('span', { class: 'nilia-pw2b-badge ' + (task.enabled ? 'nilia-pw2b-ok' : 'nilia-pw2b-neutral') },
 							task.enabled ? _('Enabled') : _('Disabled'))
 					]),
-					E('div', { class: 'nilia-pw2b-stat-sub', style: 'margin-top:3px;' }, _(m.desc)),
+					E('div', { class: 'nilia-pw2b-stat-sub', style: 'margin-top:3px;' }, displayDesc),
 					E('code', {
 						dir: 'ltr',
 						style: 'display:inline-block;margin-top:4px;font-size:11.5px;unicode-bidi:isolate;opacity:0.82;word-break:break-all;'
