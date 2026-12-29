@@ -3108,6 +3108,15 @@ body[data-page^="admin-status-realtime"] strong[style*="border-bottom"][style*="
 :root[data-theme="light"] .proton-load-tooltip::after {
     border-top-color: var(--nilia-tip-bg) !important;
 }
+html[dir="rtl"] .proton-load-tooltip {
+    left: 0 !important;
+    right: auto !important;
+    text-align: right !important;
+}
+html[dir="rtl"] .proton-load-tooltip::after {
+    left: 8px !important;
+    right: auto !important;
+}
 .cbi-tooltip {
     background: var(--nilia-tip-bg) !important;
     color: var(--nilia-tip-fg) !important;
