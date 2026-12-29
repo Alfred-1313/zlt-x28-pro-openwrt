@@ -1,0 +1,54 @@
+#!/usr/bin/lua
+-- Add the single-core check to the installed PassWall2 parser without replacing its protocol parsers.
+-- Run explicitly after installing the add-on or updating PassWall2.
+local fs=require "nixio.fs"
+local path="/usr/share/passwall2/subscribe.lua"
+local text=assert(fs.readfile(path))
+if text:find("X28_SINGLE_CORE_1",1,true) then print("guard present");return end
+local function inject(key,body)
+    local a,b=text:find(key,1,true)
+    assert(a and not text:find(key,b+1,true),"Unknown PassWall2 layout. No changes made.")
+    text=text:sub(1,a-1)..body..text:sub(b+1)
+end
+inject("local function update_node(manual)",[[
+-- X28_SINGLE_CORE_1
+local x28job=os.getenv("X28_DASH_JOB")=="1"
+local x28result="failed"
+local function update_node(manual)
+    local desired=uci_get("@global_subscribe[0]","x28_core")
+    local total=0
+    for _,row in ipairs(nodeResult) do
+        for _,n in ipairs(row.list or {}) do
+            total=total+1
+            if (desired=="Xray" or desired=="sing-box") and n.type~=desired then
+                error("Selected core does not support all imported nodes. No update committed.",0)
+            end
+        end
+    end
+    if x28job and manual==1 and (total==0 or total~=tonumber(arg[3])) then
+        error("Incomplete import. No update committed.",0)
+    end
+]])
+inject('if update_node(1) then uci_save(true) end','if update_node(1) then uci_save(true); x28result="complete" end')
+inject('local nodes_changed = update_node(0)',[[
+local nodes_changed = update_node(0)
+        x28result=#fail_list>0 and (nodes_changed and "partial" or "failed") or (nodes_changed and "complete" or "unchanged")
+]])
+inject('local f = assert(io.open("/tmp/links.conf", ', 'local f = assert(io.open(x28job and "/tmp/x28-pw2-job/links" or "/tmp/links.conf", ')
+inject('luci.sys.call("rm -f /tmp/links.conf")','if not x28job then luci.sys.call("rm -f /tmp/links.conf") end')
+inject('xpcall(execute, function(e)','xpcall(execute, function(e)\n        x28result="failed"')
+inject('update_lock:close()',[[if x28job then
+    local f=assert(io.open("/tmp/x28-pw2-job/done","w"))
+    f:write(x28result);f:close()
+end
+update_lock:close()]])
+local temp=path..".x28-new"
+assert(not fs.lstat(temp))
+assert(fs.writefile(temp,text))
+local ok=loadfile(temp)
+if not ok then fs.unlink(temp); error("Parser syntax did not pass. No changes made.") end
+local backup="/usr/share/passwall2/subscribe.lua.x28-original"
+if not fs.lstat(backup) then assert(fs.writefile(backup,assert(fs.readfile(path)))) end
+assert(fs.chmod(temp,"0755"))
+assert(os.rename(temp,path))
+print("guard ready")

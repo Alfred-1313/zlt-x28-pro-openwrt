@@ -1,6 +1,7 @@
 'use strict';
 'require baseclass';
 'require fs';
+'require rpc';
 
 /* Persian Xray routing view for NiliaCore. Drafts are kept in this tab only. */
 var svg = {
@@ -115,6 +116,11 @@ function testRoute(p,raw,network,port){
   return {out:p.fallback,uncertain:uncertain};
 }
 var errors={
+  running:'یک به‌روزرسانی در حال اجراست. بعد از پایان آن دوباره امتحان کن.',guard:'کنترل سازگاری وارد کردن کانفیگ نصب نیست. نسخهٔ افزونه را بررسی کن.',
+  core:'این هسته روی مودم در دسترس نیست.',incompatible:'همهٔ کانفیگ‌ها با این هسته سازگار نیستند.',mixed:'خروجی‌ها از یک هسته استفاده نمی‌کنند.',
+  compatibility:'بررسی کانفیگ توسط هسته موفق نبود. تغییری اعمال نشد.',duplicate:'این نام یا لینک قبلاً ثبت شده است.',
+  url:'لینک اشتراک معتبر نیست.',name:'نام دیگری انتخاب کن.',link:'هر خط باید یک لینک کانفیگ معتبر باشد، مانند vless:// یا ss://.',
+  uuid:'UUID معتبر وارد کن.',password:'رمز سرور معتبر نیست.',
   reverted:'تغییر ناموفق بود و تنظیمات قبلی برگشت.',
   locked:'یک ذخیرهٔ دیگر در جریان است. دوباره امتحان کن.', conflict:'تنظیمات در جای دیگری عوض شده. پیش از ویرایش صفحه را تازه کن.',
   pending:'تغییر ذخیره‌نشده در PassWall2 وجود دارد. ابتدا آن را اعمال یا لغو کن.', shared:'این گروه بین چند پروفایل مشترک است. ویرایش از PassWall2 انجام می‌شود.',
@@ -123,6 +129,7 @@ var errors={
   port:'پورت معتبر نیست.',domain_list:'دامنه معتبر نیست.',ip_list:'IP معتبر نیست.',source:'مبدأ معتبر نیست.',
   restart:'راه‌اندازی مجدد ناموفق بود. وضعیت PassWall2 را بررسی کن.', invalid:'مقادیر فرم معتبر نیستند.'
 };
+var sendPrivate=rpc.declare({object:'x28.passwall',method:'manage',params:['payload'],reject:true});
 async function call(cmd,q){
   var args=[cmd];if(q)args.push(JSON.stringify(q));
   var r=await fs.exec('/usr/bin/x28-routing',args);
@@ -143,7 +150,7 @@ function routeLink(title,sub,ico,active){
 }
 function shortcuts(current){
   var nav=el('nav','pw-nav',null,{'aria-label':'صفحات PassWall2'});
-  [['روتینگ','','route'],['مدیریت نودها','node_list','servers'],['اشتراک‌ها','node_subscribe','subscribe'],
+  [['روتینگ','','route'],['مدیریت نودها','node_list','servers'],['اشتراک‌ها','node_subscribe','subscribe'],['هسته','?panel=core','bolt'],
     ['DNS','?classic=dns','globe'],['کنترل دسترسی','acl','shield'],['گزارش‌ها','log','log']].forEach(function(o){
       nav.append(routeLink(o[0],o[1],o[2],current===o[1]));
   });
@@ -158,7 +165,7 @@ function shortcuts(current){
   nav.append(details);return nav;
 }
 function styleLink(){
-  return el('link','',null,{rel:'stylesheet',href:'/luci-static/niliacore/css/x28-routing.css?v=2'});
+  return el('link','',null,{rel:'stylesheet',href:'/luci-static/niliacore/css/x28-routing.css?v=3'});
 }
 function activateDNS(){
   // LuCI can translate the label and replace its text with an icon.
@@ -192,20 +199,21 @@ async function mount(){
   var url=new URL(location.href),classic=url.searchParams.get('classic');
   var css=styleLink();
   await new Promise(function(ok,fail){css.onload=ok;css.onerror=fail;document.head.append(css)});
-  var manual=classic||url.hash||url.searchParams.has('section')||document.querySelector('.cbi-section-error,.cbi-input-invalid,.cbi-value-error,.cbi-error');
-  if(id!=='settings'||manual){legacyNav(host,id,classic);return}
+  var manual=classic||url.searchParams.has('section')||document.querySelector('.cbi-section-error,.cbi-input-invalid,.cbi-value-error,.cbi-error');
+  if(!['settings','node_list','node_subscribe'].includes(id)||manual){legacyNav(host,id,classic);return}
   var cfg=await call('list');
   if(!list(cfg.profiles).length){legacyNav(host,id,'1');return}
   if(host.contains(document.activeElement)&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))return;
-  var root=app(cfg,true);
+  var start=id==='node_list'?'nodes':id==='node_subscribe'?'subs':url.searchParams.get('panel')==='core'?'core':'rules';
+  var root=app(cfg,true,start);
   root.id='pw-rebecca';
   host.prepend(root);
   host.classList.add('pw-dashboard-on');
   document.title='PassWall2 · مدیریت روتینگ';
 }
 
-function app(cfg,integrated) {
-  var root=el('div','rb-app',null,{dir:'rtl',lang:'fa'}), active, draft, page='rules', search='', strict=false, exact=false, reverse=false, busy=false;
+function app(cfg,integrated,initial) {
+  var root=el('div','rb-app',null,{dir:'rtl',lang:'fa'}), active, draft, page=initial||'rules', search='', strict=false, exact=false, reverse=false, busy=false;
   var container=el('div','rb-content'), live=el('div','rb-notice',null,{role:'status','aria-live':'polite'});
   if(!integrated)root.append(styleLink());
   root.append(live,container);
@@ -220,6 +228,196 @@ function app(cfg,integrated) {
     blocked=cfg.pending||active.shared;
   }
 
+
+  function meta(){return cfg.manager||{cores:[],subs:[],core:'',job:'idle'}}
+  function setPage(next,record){
+    page=next;
+    if(record&&integrated){
+      var key={rules:'',nodes:'node_list',subs:'node_subscribe',core:'?panel=core'}[page];
+      if(key!==undefined)history.pushState({x28:page},'',href(key));
+    }
+    render();
+  }
+  function navBar(){
+    var nav=shortcuts(({rules:'',out:'node_list',nodes:'node_list',subs:'node_subscribe',core:'?panel=core'})[page]);
+    var dest=['rules','nodes','subs','core'];
+    Array.from(nav.children).slice(0,4).forEach(function(a,i){
+      a.onclick=function(ev){if(ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey)return;ev.preventDefault();setPage(dest[i],true)};
+    });
+    return nav;
+  }
+  async function manage(q){
+    var res=await sendPrivate(JSON.stringify(Object.assign({version:cfg.version},q)));
+    if(!res||res.error)throw Error(errors[res&&res.error]||'ارتباط با ابزار مدیریت برقرار نشد.');
+    return res;
+  }
+  function ready(){
+    if(dirty){message('تغییرات روتینگ را ابتدا ذخیره یا لغو کن.',true);return false}
+    if(cfg.pending||busy||meta().job==='running'){message(cfg.pending?errors.pending:errors.running,true);return false}
+    return true;
+  }
+  var jobTimer;
+  async function pollJob(){
+    clearTimeout(jobTimer);
+    if(!root.isConnected)return;
+    try{
+      var next=await call('list'),state=(next.manager||{}).job;
+      if(state==='running'){jobTimer=setTimeout(pollJob,2500);return}
+      if(!dirty){update(next);pick(draft.id);render()}
+      var states={complete:'انجام شد. فهرست سرورها به‌روز شد.',unchanged:'دانلود انجام شد. تغییری در فهرست نبود.',partial:'بعضی اشتراک‌ها به‌روز نشدند.',failed:'درخواست انجام نشد. اتصال، فرمت لینک و سازگاری با هسته را بررسی کن.',timeout:'پاسخی از به‌روزرسانی دریافت نشد.'};
+      message(states[state]||'وضعیت را در گزارش‌ها بررسی کن.',!['complete','unchanged'].includes(state));
+    }catch(e){message('بررسی نتیجه متوقف شد. وضعیت اتصال یا گزارش‌ها را بررسی کن.',true)}
+  }
+  async function action(q,okText,alsoRefresh){
+    if(!ready())return;
+    var err=modal&&modal.querySelector('.rb-error');
+    if(err)err.textContent='';
+    busy=true;container.inert=true;
+    if(modal)modal.querySelectorAll('button').forEach(function(b){b.disabled=true});
+    try{
+      var res=await manage(q);
+      if(!res.started){
+        var prev=draft.id;update(res);pick(prev);
+      }
+      dismiss();
+      if(alsoRefresh&&res.created){
+        try{res=await manage({op:'refresh',id:res.created})}
+        catch(e){message('اشتراک ذخیره شد. به‌روزرسانی را دوباره بزن.',true);return}
+      }
+      if(res.started){
+        meta().job='running';message('درخواست در حال اجراست. نتیجه همین‌جا نمایش داده می‌شود.');
+        clearTimeout(jobTimer);jobTimer=setTimeout(pollJob,1800);
+      }else message(okText||'ذخیره شد.');
+    }catch(e){
+      if(err&&err.isConnected)err.textContent=e.message;else message(e.message,true)
+    }finally{
+      busy=false;container.inert=false;if(modal)modal.querySelectorAll('button').forEach(function(b){b.disabled=false});
+      if(!modal)render();
+    }
+  }
+  function subDialog(old){
+    if(!ready())return;
+    var name=input(old?old.name:'','نام اشتراک','مثلاً اشتراک اصلی');name.dir='auto';name.disabled=!!old;
+    var url=input('','لینک اشتراک','https://…');url.type='password';url.autocomplete='new-password';
+    var see=btn('نمایش لینک',function(){url.type=url.type==='password'?'text':'password';see.textContent=url.type==='password'?'نمایش لینک':'پنهان کردن'});
+    var err=el('p','rb-error',null,{role:'alert'});
+    function add(reload){
+      if(!name.value.trim()){err.textContent='یک نام برای اشتراک بنویس.';return}
+      try{var u=new URL(url.value.trim());if(!/^https?:$/.test(u.protocol)||u.username||u.password||/\s/.test(url.value.trim()))throw Error()}
+      catch(_){err.textContent='آدرس معتبر HTTP یا HTTPS وارد کن.';return}
+      action({op:'subscription',name:name.value.trim(),id:old?old.id:'',url:url.value.trim()},'اشتراک ذخیره شد.',reload);
+    }
+    dialog(old?'تغییر لینک اشتراک':'افزودن اشتراک',el('div','rb-form',[
+      field('نام اشتراک',name),field('لینک اشتراک',url,old?'لینک جدید جایگزین لینک فعلی می‌شود.':'لینک ساب را در این کادر قرار بده.'),el('div','rb-actions',[see]),
+      el('p','rb-copy','با «ذخیره و دریافت»، فهرست سرورها از ارائه‌دهنده دریافت می‌شود و ممکن است پراکسی لحظه‌ای قطع شود.'),err]),
+      [btn('انصراف',dismiss),btn('فقط ذخیره',function(){add(false)}),btn('ذخیره و دریافت',function(){add(true)},'subscribe','rb-primary')]);
+    (old?url:name).focus();
+  }
+  function refreshSub(id,label){
+    if(!ready())return;
+    confirmBox('به‌روزرسانی اشتراک','فهرست سرورهای «'+label+'» دوباره دریافت شود؟ ممکن است اتصال پراکسی برای لحظاتی قطع شود.',
+      function(){action({op:'refresh',id:id})},'به‌روزرسانی');
+  }
+  function subsPage(){
+    var subs=list(meta().subs);
+    var all=btn('به‌روزرسانی همه',function(){refreshSub('all','تمام اشتراک‌ها')},'restart');
+    all.disabled=!subs.length||busy||meta().job==='running';
+    var block=el('section','rb-panel rb-top pw-subscriptions',[
+      el('div','rb-flex',[el('div','',[el('h3','','اشتراک‌ها'),el('small','','برای اضافه کردن سرورهای یک ارائه‌دهنده، لینک ساب را وارد کن.')]),
+      el('div','rb-actions',[all,btn('افزودن ساب',function(){subDialog()},'add','rb-primary')])])
+    ]);
+    subs.forEach(function(s){
+      var updateOne=btn('به‌روزرسانی',function(){refreshSub(s.id,s.name)},'restart');
+      updateOne.disabled=meta().job==='running';
+      var interval=s.auto==='7'?'روزانه':s.auto==='8'?'دوره‌ای':s.auto?'هفتگی':'دستی';
+      var info=el('div','rb-pills',[tag(s.count+' سرور','blue'),tag(interval,'green'),s.traffic?tag(s.traffic):null,s.expires?tag(s.expires):null]);
+      var editLink=btn('تغییر لینک',function(){subDialog(s)},'edit');
+      block.append(el('div','pw-subrow',[el('div','pw-subname',[el('bdi','',s.name),info]),
+        el('div','rb-actions',[updateOne,editLink,routeLink('تنظیم زمان‌بندی','node_subscribe_config/'+encodeURIComponent(s.id),'settings')])]));
+    });
+    if(!subs.length)block.append(el('p','rb-empty','هنوز اشتراکی اضافه نشده است.'));
+    block.append(el('div','rb-foot',[routeLink('تنظیمات پیشرفتهٔ اشتراک‌ها','node_subscribe?classic=1','settings')]));
+    container.append(block);
+  }
+  function importLinks(){
+    if(!ready())return;
+    var box=input('','لینک کانفیگ','vless://…\nss://…',true);
+    var err=el('p','rb-error',null,{role:'alert'});
+    function add(){
+      var rows=lines(box.value);
+      if(!rows.length||rows.some(function(v){return !/^(vless|vmess|trojan|ss|hy2|hysteria2|tuic):\/\/.+/i.test(v)})){err.textContent=errors.link;return}
+      if(rows.length>120||new TextEncoder().encode(rows.join('\n')).length>44000){err.textContent='در هر بار حداکثر ۱۲۰ لینک و ۴۴ کیلوبایت وارد کن.';return}
+      action({op:'links',links:rows.map(function(v){return v.replace(/^[a-z0-9]+:/i,function(s){return s.toLowerCase()})}).join('\n')});
+    }
+    dialog('ورود کانفیگ با لینک',el('div','rb-form',[field('لینک کانفیگ',box,'هر لینک در یک خط. این بخش مخصوص کانفیگ تکی یا فهرست لینک‌هاست.'),err]),
+      [btn('انصراف',dismiss),btn('وارد کردن',add,'add','rb-primary')]);box.focus();
+  }
+  function manualNode(){
+    if(!ready())return;
+    var name=input('','نام کانفیگ','نام سرور');name.dir='auto';
+    var proto=select([['vless','VLESS'],['vmess','VMess'],['trojan','Trojan'],['shadowsocks','Shadowsocks']],'vless','پروتکل');
+    var addr=input('','آدرس سرور','server.example'),port=input('','پورت','443');port.inputMode='numeric';
+    var pass=input('','شناسه یا رمز','UUID');pass.type='password';pass.autocomplete='new-password';
+    var method=select(['aes-128-gcm','aes-256-gcm','chacha20-ietf-poly1305'].map(function(v){return [v,v]}),'aes-128-gcm','روش رمزنگاری');
+    var transport=select([['tcp','TCP'],['ws','WebSocket']],'tcp','انتقال');
+    var tls=el('input','',null,{type:'checkbox'});tls.checked=true;
+    var sni=input('','SNI','server.example'),path=input('/','مسیر وب‌سوکت','/'),host=input('','Host','server.example');
+    var err=el('p','rb-error',null,{role:'alert'}),extra=el('div','rb-grid');
+    var engine=meta().core||draft.core||'Xray';
+    function adjust(){
+      var ss=proto.value==='shadowsocks',uuid=['vless','vmess'].includes(proto.value);
+      pass.placeholder=uuid?'UUID':'Password';
+      extra.replaceChildren(field(uuid?'شناسهٔ UUID':'رمز سرور',pass),ss?field('روش رمزنگاری',method):field('انتقال',transport));
+      if(!ss){
+        if(transport.value==='ws')extra.append(field('مسیر وب‌سوکت',path),field('Host',host));
+        extra.append(el('label','pw-first',[tls,'TLS']));
+        if(tls.checked)extra.append(field('SNI',sni));
+      }
+    }
+    proto.onchange=transport.onchange=tls.onchange=adjust;adjust();
+    function add(){
+      if(!name.value.trim()||!addr.value.trim()||!pass.value||!/^\d+$/.test(port.value)||+port.value<1||+port.value>65535){err.textContent='نام، آدرس، پورت و شناسه یا رمز را کامل کن.';return}
+      action({op:'manual',name:name.value.trim(),protocol:proto.value,address:addr.value.trim(),port:port.value,
+        secret:pass.value,method:method.value,tls:tls.checked,sni:sni.value.trim(),host:host.value.trim(),path:path.value,transport:transport.value,core:engine},
+        'کانفیگ ذخیره شد. برای استفاده، سرور را انتخاب کن.');
+    }
+    dialog('کانفیگ خالی',el('div','rb-form',[el('div','rb-pills',[tag(engine,'blue'),'هستهٔ فعلی برای فرم دستی']),
+      el('div','rb-grid',[field('نام کانفیگ',name),field('پروتکل',proto),field('آدرس سرور',addr),field('پورت',port)]),extra,
+      el('small','','برای Reality، XHTTP و گزینه‌های پیشرفته از لینک کانفیگ یا ویرایشگر کامل نودها استفاده کن.'),err]),
+      [btn('انصراف',dismiss),btn('ثبت کانفیگ',add,'save','rb-primary')]);name.focus();
+  }
+  function corePage(){
+    var m=meta(),cores=list(m.cores),chosen=m.core||draft.core||'Xray';
+    var panel=el('section','rb-panel rb-top pw-cores',[
+       el('div','rb-flex',[el('h3','','یک هسته برای همهٔ خروجی‌ها'),tag(m.core||'انتخاب کلی انجام نشده',m.core?'green':'amber')]),
+       el('p','','با یک انتخاب، پروفایل روتینگ، کانفیگ‌های عادی و تنظیمات ورود از ساب هماهنگ می‌شوند. اگر سازگار نباشند هیچ تغییری ثبت نمی‌شود.')]);
+    var cards=el('div','pw-corecards'),review=el('div','pw-review');
+    function draw(){
+      cards.replaceChildren();review.replaceChildren();
+      cores.forEach(function(c){
+        var n=list(c.blocked).length;
+        var b=btn(c.name,function(){chosen=c.name;draw()},null,'pw-corecard');
+        b.setAttribute('aria-pressed',String(c.name===chosen));
+        b.replaceChildren(el('span','pw-emblem',c.name==='Xray'?'X':'S'),el('span','',[el('bdi','',c.name),el('small','',n?n+' مورد ناسازگار':'آمادهٔ بررسی')]),c.name===chosen?icon('check'):'');
+        cards.append(b);
+      });
+      var item=cores.find(function(c){return c.name===chosen});
+      if(!item){review.append(el('p','','هستهٔ قابل انتخاب پیدا نشد.'));return}
+      var failed=list(item.blocked);
+      var apply=btn('اعمال هسته برای همه',function(){
+        if(!ready())return;
+        confirmBox('تغییر هسته به '+chosen,'کانفیگ‌ها قبل از ثبت بررسی می‌شوند. اگر تغییر موفق باشد و سرویس روشن باشد، PassWall2 دوباره راه‌اندازی می‌شود. ادامه می‌دهی؟',function(){action({op:'core',core:chosen},'هستهٔ کلی به '+chosen+' تغییر کرد.')},'تأیید و اجرا');
+      },'check','rb-primary');
+      apply.disabled=!!failed.length||!m.guard||busy||m.job==='running';
+      if(!m.guard)review.append(el('p','rb-error',errors.guard));
+      if(failed.length){
+        review.append(el('p','rb-copy','برای انتخاب این هسته باید موارد زیر جایگزین شوند. هیچ کانفیگی حذف یا به هستهٔ دیگری منتقل نمی‌شود.'));
+        failed.forEach(function(v){review.append(el('div','pw-subrow',[el('bdi','',v.name),tag(v.reason,'amber')]))});
+      }else review.append(el('p','rb-copy','پیش از ذخیره، خروجی‌ها با خود '+chosen+' بررسی می‌شوند. گروه‌های ویژهٔ بدون استفاده مثل URLTest به‌عنوان سرور تبدیل نمی‌شوند.'));
+      review.append(el('div','rb-actions pw-corefoot',[apply]));
+    }
+    draw();panel.append(cards,review);container.append(panel);
+  }
   function selected(){return cfg.selected===draft.id}
   function updateStatus(badge){
     if(!integrated||typeof fetch!=='function')return;
@@ -253,6 +451,9 @@ function app(cfg,integrated) {
   }
   function serverPage(){
     var body=el('section','rb-panel rb-top pw-servers');
+    body.append(el('div','rb-flex pw-node-add',[el('h3','','مدیریت نودها'),el('div','rb-actions',[
+      btn('کانفیگ خالی',manualNode,'add'),btn('ورود با لینک',importLinks,'servers','rb-primary')
+    ])]));
     var fallback=select(options(draft.fallback,false),draft.fallback,'خروجی پیش‌فرض');
     fallback.disabled=blocked||draft.chained;
     var searchNode=input('','جست‌وجوی سرور','نام یا پروتکل سرور');searchNode.dir='auto';
@@ -260,7 +461,7 @@ function app(cfg,integrated) {
     function choose(id){draft.fallback=id;render();markChanged()}
     fallback.onchange=function(){choose(fallback.value)};
     var bench=el('a','pw-link',[icon('test'),'تست پایداری'],{href:L.url('admin','services','proxy-stability')});
-    body.append(el('div','rb-flex',[field('خروجی پیش‌فرض',fallback,'مسیر مقصدهایی که هیچ قانونی شامل آن‌ها نمی‌شود.'),el('div','rb-actions',[routeLink('افزودن یا ویرایش نود','node_list','add'),bench])]),
+    body.append(el('div','rb-flex',[field('خروجی پیش‌فرض',fallback,'مسیر مقصدهایی که هیچ قانونی شامل آن‌ها نمی‌شود.'),el('div','rb-actions',[routeLink('ویرایشگر کامل','node_list?classic=1','settings'),bench])]),
       el('div','pw-node-search',[icon('search'),searchNode]),grid);
     function drawServers(){
       grid.replaceChildren();
@@ -444,7 +645,13 @@ function app(cfg,integrated) {
     ]);
     container.append(titlebox);
     updateStatus(status);
-    if(integrated)container.append(shortcuts(''));
+    if(integrated)container.append(navBar());
+    if(meta().job==='running')container.append(el('p','rb-copy','به‌روزرسانی در حال اجراست…'));
+    if(page==='nodes'||page==='subs'||page==='core'){
+      change();
+      if(page==='nodes')serverPage();else if(page==='subs')subsPage();else corePage();
+      return;
+    }
     var nav=el('div','rb-tabs');
     [['rules','قوانین روتینگ','route'],['out','خروجی‌ها','servers']].forEach(function(o){
       var b=btn(o[1],function(){page=o[0];render()},o[2],page===o[0]?'is-tab':'');b.setAttribute('aria-pressed',String(page===o[0]));nav.append(b);
@@ -542,6 +749,13 @@ function app(cfg,integrated) {
   update(cfg);
   if(!cfg.profiles.length){container.append(el('p','rb-copy','پروفایل Xray Shunt پیدا نشد. ابتدا در PassWall2 یک پروفایل بساز.'),el('a','rb-link','باز کردن PassWall2',{href:href('?classic=1')}));return root}
   pick(cfg.selected);render();
+  if(meta().job==='running')jobTimer=setTimeout(pollJob,1900);
+  if(integrated)window.addEventListener('popstate',function(e){
+    if(root.isConnected){
+      var u=new URL(location.href);
+      setPage((e.state&&e.state.x28)||(u.pathname.endsWith('/node_list')?'nodes':u.pathname.endsWith('/node_subscribe')?'subs':u.searchParams.get('panel')==='core'?'core':'rules'),false);
+    }
+  });
   function protect(e){
     if(!root.isConnected){window.removeEventListener('beforeunload',protect);return}
     if(dirty){e.preventDefault();e.returnValue=''}

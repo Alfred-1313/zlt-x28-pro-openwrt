@@ -9045,3 +9045,13 @@ html[dir="rtl"] .nilia-cp-client-sub[dir="ltr"] {
 .nilia-cron-icon-btn.is-running svg {
     animation: nilia-spin 900ms linear infinite;
 }
+
+/* Keep PassWall2's native CBI form out of the first paint while the panel mounts.
+   The animation ends at visible, so the native UI is usable if the script fails. */
+@keyframes x28-pw-pending{from{visibility:hidden}to{visibility:visible}}
+body[data-page^="admin-services-passwall2"] #maincontent:not(.pw-dashboard-on):not(.pw-native-on){
+    animation:x28-pw-pending 7s steps(1,end) both!important;
+}
+body[data-page^="admin-services-passwall2"] #maincontent.pw-native-on > #tabmenu,
+body[data-page^="admin-services-passwall2"] #maincontent.pw-native-on > ul.cbi-tabmenu:not(:has(li[data-tab])),
+body[data-page^="admin-services-passwall2"] #maincontent.pw-native-on ul.cbi-tabmenu:has(a[href*="/passwall2/node_subscribe"]){display:none!important}

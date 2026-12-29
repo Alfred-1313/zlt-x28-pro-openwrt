@@ -1,0 +1,18 @@
+#!/bin/sh
+# rpcd executable-plugin protocol.  rpcd invokes this file as
+#   x28.passwall list
+# at startup and as
+#   x28.passwall call manage
+# for a request.  The request body is JSON on stdin.
+case "$1" in
+    list)
+        printf '%s\n' '{"manage":{"payload":"String"}}'
+        ;;
+    call)
+        case "$2" in
+            manage) exec /usr/bin/x28-routing rpc ;;
+            *) exit 1 ;;
+        esac
+        ;;
+    *) exit 1 ;;
+esac

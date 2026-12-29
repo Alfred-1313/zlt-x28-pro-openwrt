@@ -264,3 +264,32 @@
 .rb-app .pw-stat small{overflow-wrap:break-word}
 .rb-app .pw-id,.rb-app .pw-commands{min-width:0;max-width:100%}
 .rb-app .pw-name,.rb-app .pw-live{white-space:normal}
+
+.rb-app .pw-subrow,.rb-app .pw-node-add,.rb-app .pw-corefoot{padding:16px 2px;border-top:1px solid #414141;margin-top:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+.rb-app .pw-node-add{border-top:0;border-bottom:1px solid #414141;margin:0 0 15px;padding-top:0}
+.rb-app .pw-subname,.rb-app .pw-review{min-width:0;overflow-wrap:anywhere}
+.rb-app .pw-subname>bdi{display:block;font-size:16px;font-weight:700;margin:0 0 6px}
+.rb-app .pw-corecards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:22px 0}
+.rb-app .rb-btn.pw-corecard{background:#1d1d1d;border:1px solid #444;padding:15px 18px;min-height:78px;height:auto;text-align:start;justify-content:start;gap:14px;white-space:normal;border-radius:13px}
+.rb-app .rb-btn.pw-corecard[aria-pressed=true]{background:#382129;border-color:#ee3d69;color:#fff}
+.rb-app .pw-emblem{background:#363638;color:#f5f5f5;font:700 20px Arial;display:grid;place-items:center;height:42px;width:42px;border-radius:12px;flex-shrink:0}
+.rb-app .pw-corecard[aria-pressed=true] .pw-emblem{background:#d2003a}
+.rb-app .pw-corecard bdi{display:block;direction:ltr;font:700 17px/1.5 Arial}
+.rb-app .pw-corecard svg{margin-inline-start:auto}
+.rb-app .pw-corefoot{justify-content:end}
+.rb-app .pw-servers h3,.rb-app .pw-cores h3,.rb-app .pw-subscriptions h3{margin:0}
+.rb-app .pw-review .pw-subrow{padding:9px 0;margin:2px 0}
+.rb-app .pw-subscriptions .pw-subrow .rb-actions{max-width:100%}
+.rb-app .pw-nav{gap:4px 10px}
+.rb-app .pw-servers .rb-actions,.rb-app .pw-subscriptions .rb-actions{flex-wrap:wrap}
+.rb-app .pw-native .pw-nav{background:inherit}
+#maincontent.pw-dashboard-on>form,#maincontent.pw-dashboard-on .cbi-tabmenu{display:none!important}
+@container rbview (max-width:680px){
+ .rb-app .pw-corecards{grid-template-columns:minmax(0,1fr)}
+ .rb-app .pw-nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+ .rb-app .pw-nav .pw-more{grid-column:auto}
+ .rb-app .pw-nav .pw-pop{min-width:175px}
+ .rb-app .pw-subrow,.rb-app .pw-node-add{padding:12px 0}
+ .rb-app .pw-subscriptions .rb-actions,.rb-app .pw-node-add .rb-actions{gap:5px}
+ .rb-app .pw-subscriptions .rb-actions .rb-btn{font-size:11px}
+}

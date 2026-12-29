@@ -6,7 +6,7 @@ const js=fs.readFileSync(base+'/luci-static/resources/x28/passwall.js','utf8');
 const css=fs.readFileSync(base+'/luci-static/niliacore/css/x28-routing.css','utf8');
 const font=fs.readFileSync(base+'/luci-static/niliacore/fonts/vazirmatn-fa.woff2');
 const rule={network:'tcp,udp',out:'_direct',port:'',inbound:'',protocol:'',source:'',domain_list:'',ip_list:''};
-const data={enabled:true,selected:'profile',version:'version',nodes:[{id:'n1',name:'برلین',kind:'Xray',protocol:'VLESS'}],profiles:[
+const data={manager:{core:'',job:'idle',guard:true,cores:[{name:'Xray',blocked:[]},{name:'sing-box',blocked:[{name:'نمونه',reason:'xhttp'}]}],subs:[{id:'s1',name:'اشتراک اصلی',count:14,auto:'7'}]},enabled:true,selected:'profile',version:'version',nodes:[{id:'n1',name:'برلین',kind:'Xray',protocol:'VLESS'}],profiles:[
  {id:'profile',name:'قوانین ایران',group:'IR',fallback:'n1',rules:[
    {...rule,id:'Example',remarks:'سایت‌های داخلی',domain_list:'domain:example.org\nfull:bank.example',ip_list:'192.0.2.0/24'},
    {...rule,id:'Block',remarks:'تبلیغات',out:'_blackhole',domain_list:'domain:ads.example',network:'tcp',port:'443'},
@@ -15,7 +15,7 @@ const data={enabled:true,selected:'profile',version:'version',nodes:[{id:'n1',na
  ]},
  {id:'empty',name:'خالی',group:'LAB',rules:[],fallback:'_direct'}
 ]};
-const logic=new Function('view','return (function(){'+js.slice(0,js.indexOf('return baseclass.extend'))+'return {testRoute,cleanDest,cidr}})()')({});
+const logic=new Function('view','var rpc={declare:()=>{}};return (function(){'+js.slice(0,js.indexOf('return baseclass.extend'))+'return {testRoute,cleanDest,cidr}})()')({});
 const p=data.profiles[0];
 assert.equal(logic.testRoute(p,'a.example.org','tcp','443').rule.id,'Example');
 assert.equal(logic.testRoute(p,'badexample.org','tcp','443').rule,undefined);
@@ -49,7 +49,8 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   await page.goto('https://fixture.test/');
   await page.evaluate(async({js,data})=>{
     window.calls=[];window.db=data;window.rejectSave=false;
-    var v=new Function('fs','baseclass','L',js)({exec:async (file,args)=>{
+    window.ops=[];
+    var v=new Function('fs','baseclass','L','rpc',js)({exec:async (file,args)=>{
       if(file!='/usr/bin/x28-routing')throw Error('unexpected command');
       let [cmd,param]=args;window.calls.push(cmd);
       if(cmd==='switch'){let q=JSON.parse(param);data.enabled=q.enabled;data.selected=q.id;}
@@ -58,7 +59,12 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
         let q=JSON.parse(param);Object.assign(data.profiles.find(p=>p.id===q.id),q);
       }
       return {code:0,stdout:JSON.stringify(cmd==='restart'?{restarted:true}:data)};
-    }},{extend:o=>o},{url:(...a)=>'/'+a.join('/')});
+    }},{extend:o=>o},{url:(...a)=>'/'+a.join('/')},{declare:()=>async payload=>{
+      const q=JSON.parse(payload);window.ops.push(q.op);
+      if(q.op==='subscription')data.manager.subs.push({name:q.name,count:0,id:'new'});
+      if(q.op==='core')data.manager.core=q.core;
+      return structuredClone(data);
+    }});
     window.panel=v;await v.mount();
   },{js,data});
   const $=s=>page.locator(s), button=(name)=>page.getByRole('button',{name,exact:true}).first();
@@ -71,8 +77,41 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   await $('.rb-row').first().waitFor();
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.rb-row')).display==='grid');
   await fits();await shot('pw2-desktop');
+  const tab=async name=>page.getByRole('link',{name,exact:true}).first().click();
+  for(const width of [1190,390]){
+    await page.setViewportSize({width,height:900});
+    await tab('اشتراک‌ها');await fits();
+    assert.equal(await $('.pw-subrow').count(),1);
+    await shot('subs-'+width);await click('افزودن ساب');await click('فقط ذخیره');
+    assert(await $('dialog .rb-error').isVisible());await click('انصراف');
+    await click('به‌روزرسانی همه');await click('انصراف');
+    await tab('هسته');await click('sing-box');await fits();await shot('core-'+width);
+    assert(await button('اعمال هسته برای همه').isDisabled());
+    await click('Xray');assert(!await button('اعمال هسته برای همه').isDisabled());
+    await tab('مدیریت نودها');await fits();
+    await click('کانفیگ خالی');await click('ثبت کانفیگ');
+    assert(await $('dialog .rb-error').isVisible());
+    await click('انصراف');await click('ورود با لینک');await click('وارد کردن');
+    assert(await $('dialog .rb-error').isVisible());await click('انصراف');
+    assert(!await $('#native').isVisible());await tab('روتینگ');assert(!await $('#native').isVisible());
+  }
+  await page.setViewportSize({width:1190,height:900});
+  await tab('اشتراک‌ها');await click('افزودن ساب');
+  await page.getByLabel('نام اشتراک',{exact:true}).fill('تست');
+  await page.getByLabel('لینک اشتراک',{exact:true}).fill('https://example.org/sub');
+  await click('فقط ذخیره');assert.equal(await $('.pw-subrow').count(),2);
+  await click('به‌روزرسانی همه');await $('dialog .rb-primary').click();
+  await tab('مدیریت نودها');await click('ورود با لینک');
+  await $('dialog textarea').fill('vless://example.invalid');await click('وارد کردن');
+  await click('کانفیگ خالی');
+  for(const [label,v] of [['نام کانفیگ','Test'],['آدرس سرور','example.org'],['پورت','443'],['شناسه یا رمز','eeeeeeee-aaaa-bbbb-cccc-dddddddddddd']]){
+    await page.getByLabel(label,{exact:true}).fill(v);
+  }
+  await click('ثبت کانفیگ');await tab('هسته');await click('Xray');await click('اعمال هسته برای همه');await click('تأیید و اجرا');
+  assert.deepEqual(await page.evaluate(()=>ops),['subscription','refresh','links','manual','core']);
+  await tab('روتینگ');
   assert(!await $('#native').isVisible());assert.equal(await $('#native input').inputValue(),'keep');
-  assert.equal(await $('.pw-live').textContent(),'هسته در حال اجراست');
+  await page.waitForFunction(()=>document.querySelector('.pw-live').textContent==='هسته در حال اجراست');
   await click('فیلتر مستقیم');assert.equal(await $('.rb-row').count(),2);
   await click('فیلتر مسدود');assert.equal(await $('.rb-row').count(),1);
   await click('فیلتر همهٔ قوانین');
@@ -140,6 +179,7 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   await page.evaluate(async()=>{
     document.querySelector('#pw-rebecca').remove();
     document.querySelector('main').className='';
+    history.replaceState(null,'','?classic=1');
     document.body.dataset.page='admin-services-passwall2-node_list';
     await panel.mount()
   });

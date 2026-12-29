@@ -17,7 +17,8 @@
       "ubus": {
         "file": [
           "exec"
-        ]
+        ],
+        "x28.passwall": [ "manage" ]
       }
     }
   }

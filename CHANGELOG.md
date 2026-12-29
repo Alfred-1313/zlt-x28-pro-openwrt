@@ -2,6 +2,15 @@
 
 All notable changes to **NiliaCore X28 Pro Suite** for **ZLT X28** & **ZLT X28 PRO** (OpenWrt 23.05.5) are documented in this file.
 
+## [v1.2.0] - 2026-12-30
+
+### PassWall2 dashboard
+- Added subscription management with add, edit, refresh-one, refresh-all and bounded link import.
+- Added manual VLESS, VMess, Trojan and Shadowsocks node creation with validation.
+- Added a global Xray or sing-box core selector. Existing nodes are migrated with compatible transport fields, VLESS encryption is normalized for Xray, and sing-box URL-test groups become Xray balancers.
+- Added a protected rpcd endpoint for dashboard actions and a guarded subscription importer that prevents mixed-core imports.
+- Fixed dashboard tab navigation so internal tabs keep one live view instead of showing stale native forms. Classic PassWall2 pages remain available.
+
 ## [v1.0.0] - 2026-12-28
 
 ### Theme, Navigation & UX

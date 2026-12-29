@@ -1,6 +1,7 @@
 #!/usr/bin/lua
 -- Restricted PassWall2 Xray shunt editor. No credentials or server addresses in responses.
 local json, uci, fs = require("luci.jsonc"), require("uci"), require("nixio.fs")
+local manager = require("x28_pw2")
 local base = "/etc/config"
 local live = base .. "/passwall2"
 local tmp = "/tmp/x28-routing-work"
@@ -39,8 +40,8 @@ local function inspect(c)
             cfg.selected = v.node or ""
         elseif v[".type"] == "nodes" and v.protocol == "_shunt" then
             profiles[id]=v
-            if v.type=="Xray" then
-                table.insert(cfg.profiles,{id=id, name=v.remarks or id,group=v.shunt_group or "",fallback=v.default_node or "_direct", chained=not not v.default_proxy_tag})
+            if v.type=="Xray" or v.type=="sing-box" then
+                table.insert(cfg.profiles,{id=id,core=v.type, name=v.remarks or id,group=v.shunt_group or "",fallback=v.default_node or "_direct", chained=not not v.default_proxy_tag})
             end
         elseif v[".type"] == "nodes" and v.protocol and v.protocol:sub(1,1) ~= "_" then
             table.insert(cfg.nodes,{id=id,name=v.remarks or id,kind=v.type or "",protocol=v.protocol})
@@ -69,6 +70,7 @@ local function inspect(c)
 end
 local function current()
     local cfg=inspect(uci.cursor())
+    cfg.manager=manager.summary(uci.cursor())
     cfg.version=version()
     cfg.pending=fs.access("/tmp/.uci/passwall2") and (fs.stat("/tmp/.uci/passwall2","size") or 0)>0 or false
     return cfg
@@ -242,17 +244,25 @@ end
 
 local function transact(cmd,q)
     local cfg=guard(q)
+    check(not manager.busy(),"running")
+    if cmd=="manage" and (q.op=="refresh" or q.op=="links") then
+        return manager.job(uci.cursor(),q)
+    end
     if cmd=="restart" then
         check(cfg.enabled and cfg.selected==q.id and byid(cfg.profiles,q.id),"inactive")
         check(restart(),"restart")
         return {restarted=true}
     end
-    check(cmd=="save" or cmd=="validate" or cmd=="switch")
+    check(cmd=="save" or cmd=="validate" or cmd=="switch" or cmd=="manage")
     local before=read(live)
     check(fs.mkdir(tmp.."/delta","0700"),"io")
     write(tmp.."/passwall2",before)
     local c=uci.cursor(tmp,tmp.."/delta")
-    if cmd=="switch" then switch(c,q) else mutation(c,q) end
+    local created
+    if cmd=="manage" then
+        created=manager.write(c,q,tmp)
+        if q.op=="precheck" then return {valid=true} end
+    elseif cmd=="switch" then switch(c,q) else mutation(c,q) end
     if cmd=="validate" then return {valid=true} end
     local after=read(tmp.."/passwall2")
     guard(q)
@@ -262,7 +272,7 @@ local function transact(cmd,q)
         replace(after)
         check(read(live)==before,"conflict")
         check(os.rename(staged,live),"io")
-        if cmd=="switch" and not restart() then
+        if (cmd=="switch" or (cmd=="manage" and q.op=="core" and cfg.enabled)) and not restart() then
             check(read(live)==after,"conflict")
             replace(before)
             check(os.rename(staged,live),"io")
@@ -274,16 +284,27 @@ local function transact(cmd,q)
         if reason~="locked" then fs.unlink(staged) end
         error(reason,0)
     end
-    return current()
+    local state=current()
+    state.created=created
+    return state
 end
 local function main()
     local cmd=arg[1] or "list"
     if cmd=="list" then return current() end
-    check(cmd=="validate" or cmd=="save" or cmd=="restart" or cmd=="switch")
-    check(arg[2] and #arg[2]<54000,"size")
-    local request=json.parse(arg[2])
+    local raw=arg[2]
+    if cmd=="rpc" then
+        local data=json.parse(io.read("*a") or "")
+        check(type(data)=="table" and type(data.payload)=="string")
+        raw=data.payload
+        cmd="manage"
+    else
+        check(cmd=="validate" or cmd=="save" or cmd=="restart" or cmd=="switch")
+    end
+    check(raw and #raw<54000,"size")
+    local request=json.parse(raw)
     check(fs.mkdir(tmp,"0700"),"locked")
     local ok,res=pcall(transact,cmd,request)
+    fs.unlink(tmp.."/verify.json")
     fs.unlink(tmp.."/passwall2")
     fs.unlink(tmp.."/delta/passwall2")
     fs.rmdir(tmp.."/delta")
