@@ -488,7 +488,7 @@
 		'Success Flag:': 'پرچم موفقیت:',
 		'Download misc Backup': 'دانلود پشتیبان misc',
 		'Reading & Verifying…': 'در حال خواندن و تایید…',
-		'NiliaCore X28 Pro Suite — GitHub OTA': 'مجموعه NiliaCore X28 Pro — بروزرسانی گیت‌هاب',
+		'NiliaCore Suite — GitHub OTA': 'مجموعه NiliaCore — بروزرسانی گیت‌هاب',
 		'Installed Suite Version': 'نسخه نصب‌شده مجموعه',
 		'Check GitHub Releases': 'بررسی نسخه‌های گیت‌هاب',
 		'Checking GitHub…': 'در حال بررسی گیت‌هاب…',

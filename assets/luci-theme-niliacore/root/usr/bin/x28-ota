@@ -68,7 +68,13 @@ else
 	local tag = tostring(d.tag_name):gsub("^v", "")
 	out.latest = tag
 	out.release_url = tostring(d.html_url or out.release_url)
-	out.notes = tostring(d.body or ""):sub(1, 4000)
+	local body = tostring(d.body or "")
+	if #body > 16384 then
+		local cut = body:sub(1, 16384)
+		local nl = cut:match(".*\n()")
+		body = (nl and nl > 1000) and (cut:sub(1, nl - 1) .. "\nâ€¦") or (cut .. "â€¦")
+	end
+	out.notes = body
 	if type(d.assets) == "table" then
 		for _, a in ipairs(d.assets) do
 			local n = tostring(a.name or "")
@@ -193,7 +199,7 @@ cmd_apply() {
 	fi
 
 	[ -n "$tar_url" ] || { echo '{"ok":false,"error":"No downloadable x28-niliacore-suite tarball found in latest GitHub release."}' >&2; exit 1; }
-	[ -n "$sha_url" ] || { echo '{"ok":false,"error":"Missing SHA-256 checksum asset in GitHub release — update aborted."}' >&2; exit 1; }
+	[ -n "$sha_url" ] || { echo '{"ok":false,"error":"Missing SHA-256 checksum asset in GitHub release â€” update aborted."}' >&2; exit 1; }
 	is_valid_gh_url "$tar_url" || { echo '{"ok":false,"error":"Invalid release tarball URL."}' >&2; exit 1; }
 	is_valid_gh_url "$sha_url" || { echo '{"ok":false,"error":"Invalid release SHA-256 checksum URL."}' >&2; exit 1; }
 	is_valid_ver "$latest" || { echo '{"ok":false,"error":"Invalid release version tag."}' >&2; exit 1; }
@@ -226,7 +232,7 @@ cmd_apply() {
 	printf 'etc/config/*\n./etc/config/*\n' > "${WORK_DIR}/exclude.lst"
 	tar -xzf "${WORK_DIR}/suite.tar.gz" -C / -X "${WORK_DIR}/exclude.lst" || {
 		rm -rf "$WORK_DIR"
-		echo '{"ok":false,"error":"Extraction failed — use Rollback if needed."}' >&2; exit 1
+		echo '{"ok":false,"error":"Extraction failed â€” use Rollback if needed."}' >&2; exit 1
 	}
 	fix_perms
 	printf '%s\n' "$latest" > "$VER_FILE"

@@ -400,7 +400,7 @@ return view.extend({
 				])
 			]),
 
-			E('h3', { class: 'nilia-suite-subhead' }, _('NiliaCore X28 Pro Suite — GitHub OTA')),
+			E('h3', { class: 'nilia-suite-subhead' }, _('NiliaCore Suite — GitHub OTA')),
 			E('div', { class: 'cbi-section nilia-pw2b-card' }, [
 				E('div', { class: 'nilia-pw2b-topbar' }, [
 					E('div', { class: 'nilia-pw2b-stat' }, [
