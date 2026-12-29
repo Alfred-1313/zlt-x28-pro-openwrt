@@ -544,7 +544,7 @@ return view.extend({
 		var viewNode = E('div', { class: 'cbi-map nilia-pw2b-page' }, [
 			E('h2', { name: 'content' }, _('Proxy Stability & Long-Term Media Test')),
 			E('div', { class: 'cbi-map-descr' },
-				_('Runs a parallel long-term stability benchmark against real public Instagram Reels and YouTube endpoints through an isolated Xray instance without interrupting active connections. Results are sorted strictly by lowest packet loss first. Uses Sticky Primary + Failover-Only mode (stays pinned on 1 IP/country so Google and Instagram never flag country-hopping; only switches to a backup if your primary goes down). Standalone module — preserved across PassWall 2 updates.')
+				_('Benchmarks proxy servers in parallel against real Instagram Reels & YouTube media without dropping active sessions, ranking by lowest packet loss with Sticky Primary failover.')
 			),
 			E('div', { class: 'cbi-section nilia-pw2b-card' }, [
 				E('div', { class: 'nilia-pw2b-topbar' }, [

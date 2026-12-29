@@ -478,12 +478,12 @@ return view.extend({
 		]);
 		this._limIn = E('input', {
 			id: 'gw_lim', type: 'number', min: '0', max: '1000',
-			class: 'cbi-input-text nilia-suite-num', value: String(st.limit_mbps || 0),
+			class: 'cbi-input-text nilia-suite-wide', value: String(st.limit_mbps || 0),
 			input: L.bind(this._updateDirtyState, this)
 		});
 		this._dirtyBanner = E('div', {
 			class: 'nilia-pw2b-badge nilia-pw2b-warn',
-			style: 'display:none;margin-top:10px;padding:8px 12px;width:100%;box-sizing:border-box;white-space:normal;line-height:1.5;border-radius:10px;'
+			style: 'display:none;margin-top:12px;padding:8px 12px;width:100%;box-sizing:border-box;white-space:normal;line-height:1.5;border-radius:8px;'
 		}, _('Unsaved preview — click Save & Apply Guest Wi-Fi to activate these changes and disconnect previous guests (main Wi-Fi stays online).'));
 		this._applyBtn = E('button', {
 			type: 'button',
@@ -501,18 +501,30 @@ return view.extend({
 			E('div', { class: 'cbi-map-descr' },
 				_('One-click isolated guest network on 192.168.79.0/24 with AP client isolation and firewall blocking access to your home LAN, LuCI, and SSH. QR code renders 100% offline.')),
 			E('div', { class: 'nilia-guest-split' }, [
-				E('div', { class: 'cbi-section nilia-pw2b-card' }, [
+				E('div', { class: 'cbi-section nilia-pw2b-card nilia-guest-form-card' }, [
 					E('div', { class: 'nilia-suite-formgrid' }, [
-						E('label', { class: 'nilia-pw2b-autolabel nilia-suite-span2' }, [this._enChk, E('span', {}, _('Enable Isolated Guest Wi-Fi'))]),
-						E('label', { class: 'nilia-pw2b-autolabel nilia-suite-span2' }, [this._pw2Chk, E('span', {}, _('Route Guest Wi-Fi through PassWall 2'))]),
+						E('div', { class: 'nilia-form-toggles nilia-suite-span2', style: 'margin-top:0;' }, [
+							E('label', { class: 'nilia-pw2b-autolabel' }, [this._enChk, E('span', {}, _('Enable Isolated Guest Wi-Fi'))]),
+							E('label', { class: 'nilia-pw2b-autolabel' }, [this._pw2Chk, E('span', {}, _('Route Guest Wi-Fi through PassWall 2'))])
+						]),
 						E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Guest Network Name (SSID)')), this._ssidIn]),
-						E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('WPA2 Password (8–63 chars)')), this._passIn]),
+						E('div', { class: 'nilia-suite-field' }, [
+							E('label', { for: 'gw_pass' }, _('WPA2 Password (8–63 chars)')),
+							E('div', { class: 'nilia-input-group' }, [
+								this._passIn,
+								E('button', {
+									type: 'button',
+									class: 'btn cbi-button cbi-button-neutral',
+									click: L.bind(this._copyPassword, this)
+								}, _('Copy'))
+							])
+						]),
 						E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Radio Band')), this._bandSel]),
 						E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Speed Cap (Mbps, 0 = Unlimited)')), this._limIn])
 					]),
 					this._dirtyBanner,
-					E('div', { class: 'nilia-pw2b-autorow' }, [
-						E('div', { class: 'nilia-pw2b-controls' }, [
+					E('div', { class: 'nilia-form-footer' }, [
+						E('div', { class: 'nilia-form-footer-start' }, [
 							this._applyBtn,
 							E('button', {
 								type: 'button',
@@ -530,12 +542,7 @@ return view.extend({
 									this._passIn.value = genPass();
 									this._refreshQr();
 								}, this)
-							}, _('Generate Password')),
-							E('button', {
-								type: 'button',
-								class: 'btn cbi-button cbi-button-neutral nilia-pw2b-btn',
-								click: L.bind(this._copyPassword, this)
-							}, _('Copy Password'))
+							}, _('Generate Password'))
 						])
 					])
 				]),
@@ -543,7 +550,14 @@ return view.extend({
 					E('span', { class: 'nilia-pw2b-stat-lbl' }, _('Scan to Join Guest Wi-Fi')),
 					this._qrBox,
 					this._qrSsid,
-					this._qrPass,
+					E('div', { style: 'display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;' }, [
+						this._qrPass,
+						E('button', {
+							type: 'button',
+							class: 'btn cbi-button cbi-button-neutral nilia-rf-act-btn',
+							click: L.bind(this._copyPassword, this)
+						}, _('Copy Password'))
+					]),
 					E('span', { class: 'nilia-pw2b-stat-sub' }, _('Isolated Subnet · 192.168.79.0/24 · LAN Blocked'))
 				])
 			]),

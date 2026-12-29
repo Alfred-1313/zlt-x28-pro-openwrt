@@ -56,6 +56,7 @@
 	var hintBar = null;
 	var toastEl = null;
 	var activeModal = null;
+	var confirmPopover = null;
 
 	function isFa() {
 		return document.documentElement.lang === 'fa';
@@ -193,6 +194,14 @@
 			'.nilia-sm-modal-code{font-family:var(--nilia-font-mono,monospace);padding:1px 6px;border-radius:5px;background:var(--nilia-surface-2,rgba(255,255,255,.07));border:1px solid var(--nilia-border-subtle,rgba(255,255,255,.1));color:var(--nilia-accent,#ffd16b);font-weight:600;}',
 			'.nilia-sm-modal-actions{display:flex;flex-direction:column;gap:8px;}',
 			'.nilia-sm-modal-row{display:flex;gap:8px;}',
+
+			/* Topbar Safe Mode Arm Confirmation Popover */
+			'.nilia-sm-popover{position:fixed;z-index:2550;width:min(312px,calc(100vw - 24px));padding:14px 16px;border-radius:var(--nilia-radius-md,12px);background:var(--nilia-surface-card,#11141b);border:1px solid var(--nilia-border-default,#333b4d);box-shadow:var(--nilia-shadow-menu,0 16px 36px rgba(0,0,0,.35));color:var(--nilia-fg,#f1f5f9);display:flex;flex-direction:column;gap:10px;}',
+			'.nilia-sm-popover-head{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;color:var(--nilia-fg,#f1f5f9);}',
+			'.nilia-sm-popover-ico{color:var(--nilia-accent,#004ccd);display:inline-flex;flex-shrink:0;}',
+			'.nilia-sm-popover-desc{margin:0;font-size:12.5px;line-height:1.5;color:var(--nilia-fg-secondary,#9ba8bd);}',
+			'.nilia-sm-popover-acts{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding-top:4px;}',
+			'.nilia-sm-popover-acts .nilia-sm-act{flex:0 0 auto;min-height:32px;padding:0 12px;font-size:12px;}',
 			'@media (max-width:600px){.nilia-sm-bar{bottom:12px;right:12px;left:12px;min-width:0;max-width:none;}html[dir="rtl"] .nilia-sm-bar{left:12px;right:12px;}}'
 		].join('\n');
 		(document.head || document.documentElement).appendChild(st);
@@ -683,6 +692,104 @@
 		});
 	}
 
+	function closeArmPopover() {
+		if (confirmPopover && confirmPopover.parentNode) {
+			confirmPopover.parentNode.removeChild(confirmPopover);
+		}
+		confirmPopover = null;
+		if (topbarBtn) topbarBtn.setAttribute('aria-expanded', 'false');
+	}
+
+	function openArmPopover() {
+		if (confirmPopover) {
+			closeArmPopover();
+			return;
+		}
+		if (!topbarBtn) return;
+		var pop = document.createElement('div');
+		pop.id = 'nilia-safemode-popover';
+		pop.className = 'nilia-sm-popover';
+		pop.setAttribute('role', 'dialog');
+		pop.setAttribute('aria-label', tr('Arm Safe Mode', 'فعال‌سازی حالت امن'));
+		pop.setAttribute('data-nilia-no-i18n', '1');
+
+		var head = document.createElement('div');
+		head.className = 'nilia-sm-popover-head';
+		var ico = document.createElement('span');
+		ico.className = 'nilia-sm-popover-ico';
+		ico.appendChild(createShieldIcon(16, false));
+		head.appendChild(ico);
+		var title = document.createElement('span');
+		title.textContent = tr('Arm 3-min safety timer?', 'فعال‌سازی تایمر ایمنی ۳ دقیقه‌ای؟');
+		head.appendChild(title);
+		pop.appendChild(head);
+
+		var desc = document.createElement('p');
+		desc.className = 'nilia-sm-popover-desc';
+		desc.textContent = tr(
+			'Snapshots your working config. If you lose access to the panel, changes revert automatically after 3 minutes.',
+			'از تنظیمات سالم فعلی نسخه پشتیبان می‌گیرد. در صورت قطع دسترسی به پنل، تغییرات پس از ۳ دقیقه خودکار بازگردانی می‌شوند.'
+		);
+		pop.appendChild(desc);
+
+		var acts = document.createElement('div');
+		acts.className = 'nilia-sm-popover-acts';
+
+		var cancelBtn = document.createElement('button');
+		cancelBtn.type = 'button';
+		cancelBtn.className = 'nilia-sm-act nilia-sm-act-neutral';
+		cancelBtn.textContent = tr('Cancel', 'انصراف');
+		cancelBtn.addEventListener('click', function () { closeArmPopover(); });
+
+		var armBtn = document.createElement('button');
+		armBtn.type = 'button';
+		armBtn.className = 'nilia-sm-act nilia-sm-act-primary';
+		armBtn.textContent = tr('Arm Safe Mode', 'فعال‌سازی حالت امن');
+		armBtn.addEventListener('click', function () {
+			closeArmPopover();
+			armSafeMode(DEFAULT_TIMEOUT);
+		});
+
+		acts.appendChild(cancelBtn);
+		acts.appendChild(armBtn);
+		pop.appendChild(acts);
+
+		document.body.appendChild(pop);
+		confirmPopover = pop;
+		topbarBtn.setAttribute('aria-expanded', 'true');
+
+		var rect = topbarBtn.getBoundingClientRect();
+		var popRect = pop.getBoundingClientRect();
+		var top = Math.min(window.innerHeight - popRect.height - 12, rect.bottom + 8);
+		var left;
+		if (document.documentElement.dir === 'rtl') {
+			left = Math.max(12, Math.min(window.innerWidth - popRect.width - 12, rect.left));
+		} else {
+			left = Math.max(12, Math.min(window.innerWidth - popRect.width - 12, rect.right - popRect.width));
+		}
+		pop.style.top = Math.round(top) + 'px';
+		pop.style.left = Math.round(left) + 'px';
+
+		var onDocClick = function (e) {
+			if (!confirmPopover) { cleanup(); return; }
+			if (confirmPopover.contains(e.target) || (topbarBtn && topbarBtn.contains(e.target))) return;
+			closeArmPopover();
+			cleanup();
+		};
+		var onKeyDown = function (e) {
+			if (e.key === 'Escape') {
+				closeArmPopover();
+				cleanup();
+			}
+		};
+		function cleanup() {
+			document.removeEventListener('mousedown', onDocClick, true);
+			document.removeEventListener('keydown', onKeyDown, true);
+		}
+		document.addEventListener('mousedown', onDocClick, true);
+		document.addEventListener('keydown', onKeyDown, true);
+	}
+
 	function injectTopbarButton() {
 		var menubarInner = document.getElementById('menubar-inner');
 		if (!menubarInner) return false;
@@ -717,10 +824,11 @@
 				ev.preventDefault();
 				ev.stopPropagation();
 				if (state.armed) {
+					closeArmPopover();
 					state.barMinimized = !state.barMinimized;
 					ensureFloatingBar();
 				} else {
-					armSafeMode(DEFAULT_TIMEOUT);
+					openArmPopover();
 				}
 			});
 

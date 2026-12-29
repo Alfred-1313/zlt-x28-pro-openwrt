@@ -399,6 +399,7 @@
 
 		/* Proxy Stability & Long-Term Media Test */
 		'Proxy Stability & Long-Term Media Test': 'تست پایداری پروکسی و رسانه طولانی‌مدت',
+		'Benchmarks proxy servers in parallel against real Instagram Reels & YouTube media without dropping active sessions, ranking by lowest packet loss with Sticky Primary failover.': 'بنچمارک هم‌زمان سرورهای پروکسی با تست واقعی اینستاگرام و یوتیوب بدون قطع ارتباطات فعال؛ رتبه‌بندی بر اساس کمترین اتلاف بسته با پشتیبان خودکار.',
 		'Runs a parallel long-term stability benchmark against real public Instagram Reels and YouTube endpoints through an isolated Xray instance without interrupting active connections. Results are sorted strictly by lowest packet loss first. Uses Sticky Primary + Failover-Only mode (stays pinned on 1 IP/country so Google and Instagram never flag country-hopping; only switches to a backup if your primary goes down). Standalone module — preserved across PassWall 2 updates.': 'اجرای بنچمارک هم‌زمان پایداری طولانی‌مدت روی سرورهای واقعی اینستاگرام و یوتیوب از طریق هسته ایزوله Xray بدون قطع اتصالات فعال. نتایج بر اساس کمترین اتلاف بسته رتبه‌بندی می‌شوند و در حالت سرور اصلی ثابت + پشتیبان خودکار بدون تغییر کشور IP عمل می‌کند.',
 		'Active Default Proxy': 'پروکسی پیش‌فرض فعال',
 		'Direct (No Proxy)': 'مستقیم (بدون پروکسی)',
@@ -1200,6 +1201,8 @@
 		'More Characters': 'کاراکترهای بیشتر وارد کنید',
 		'Strong': 'قوی',
 		'Medium': 'متوسط',
+		'Good': 'عالی',
+		'Fair': 'متوسط',
 		'Weak': 'ضعیف',
 		'Given password confirmation did not match, password not changed!': 'تکرار رمز عبور مطابقت ندارد، رمز عبور تغییر نکرد!',
 		'The system password has been successfully changed.': 'رمز عبور سیستم با موفقیت تغییر یافت.',

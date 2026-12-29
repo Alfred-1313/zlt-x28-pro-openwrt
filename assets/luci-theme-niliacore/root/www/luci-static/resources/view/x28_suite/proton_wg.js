@@ -222,22 +222,22 @@ return view.extend({
 				'فقط یک‌بار با حساب پروتون VPN خود وارد شوید. رمز عبور شما هرگز روی مودم ذخیره نمی‌شود — تنها توکن نشست ۳۰ روزه نگه داشته می‌شود تا هر زمان سروری قطع شد با ۱ کلیک خلوت‌ترین سرور جدید را بگیرید و مستقیم روی شانت ایران وصل کنید.'
 			)));
 
-			this.pvCard.appendChild(E('div', { 'style': 'display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;' }, [
-				E('div', {}, [
-					E('label', { 'style': 'display:block;font-size:12.5px;font-weight:600;margin-bottom:4px;' }, tr('ProtonVPN Email / Username', 'ایمیل یا نام کاربری پروتون')),
+			this.pvCard.appendChild(E('div', { 'class': 'nilia-suite-formgrid' }, [
+				E('label', { 'class': 'nilia-suite-field' }, [
+					E('span', {}, tr('ProtonVPN Email / Username', 'ایمیل یا نام کاربری پروتون')),
 					userIn
 				]),
-				E('div', {}, [
-					E('label', { 'style': 'display:block;font-size:12.5px;font-weight:600;margin-bottom:4px;' }, tr('Password (used once, never stored)', 'رمز عبور (یک‌بارمصرف، ذخیره نمی‌شود)')),
+				E('label', { 'class': 'nilia-suite-field' }, [
+					E('span', {}, tr('Password (used once, never stored)', 'رمز عبور (یک‌بارمصرف، ذخیره نمی‌شود)')),
 					passIn
 				])
 			]));
 
 			this.pvCard.appendChild(hvBox);
 			this.pvCard.appendChild(errBox);
-			this.pvCard.appendChild(E('div', { 'class': 'nilia-wg-actions-row' }, [
+			this.pvCard.appendChild(E('div', { 'class': 'nilia-form-footer' }, [
 				E('span', { 'style': 'font-size:12px;color:var(--nilia-fg-muted);' }, tr('Supports both Free & Plus ProtonVPN accounts.', 'از هر دو حساب رایگان (Free) و پلاس (Plus) پشتیبانی می‌کند.')),
-				loginBtn
+				E('div', { 'class': 'nilia-form-footer-end' }, [loginBtn])
 			]));
 			return;
 		}
@@ -385,8 +385,8 @@ return view.extend({
 			])
 		]));
 
-		this.pvCard.appendChild(E('div', { 'class': 'nilia-wg-actions-row' }, [
-			E('div', { 'style': 'display:flex;flex-wrap:wrap;gap:16px;align-items:center;' }, [
+		this.pvCard.appendChild(E('div', { 'class': 'nilia-form-footer' }, [
+			E('div', { 'class': 'nilia-form-toggles', 'style': 'margin-top:0;' }, [
 				E('label', { 'for': 'nilia-pv-act-chk', 'style': 'display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;font-weight:500;' }, [
 					actChk,
 					E('span', {}, tr('Activate immediately on Iran Shunt', 'اتصال فوری به شانت ایران'))
@@ -396,7 +396,7 @@ return view.extend({
 					E('span', {}, tr('Register 1-year persistent cert (default: 7-day auto-clean)', 'ثبت گواهی دائمی ۱ ساله (پیش‌فرض: ۷ روزه بدون پر کردن ظرفیت حساب)'))
 				])
 			]),
-			fetchBtn
+			E('div', { 'class': 'nilia-form-footer-end' }, [fetchBtn])
 		]));
 	},
 
@@ -773,12 +773,12 @@ return view.extend({
 					this.pasteBox
 				]),
 				this.previewList,
-				E('div', { 'class': 'nilia-wg-actions-row' }, [
+				E('div', { 'class': 'nilia-form-footer' }, [
 					E('label', { 'for': 'nilia-wg-act-chk', 'style': 'display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;font-weight:500;' }, [
 						this.activateChk,
 						E('span', {}, tr('Activate immediately on Iran Shunt (keeps Iran Direct rules)', 'بلافاصله به شانت ایران متصل شود (قوانین ایران مستقیم حفظ می‌شود)'))
 					]),
-					E('div', { 'class': 'nilia-wg-table-actions' }, [clearBtn, this.importBtn])
+					E('div', { 'class': 'nilia-form-footer-end' }, [clearBtn, this.importBtn])
 				])
 			])
 		]);

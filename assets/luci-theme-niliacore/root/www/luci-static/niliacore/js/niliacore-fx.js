@@ -271,8 +271,9 @@
             '<div class="nilia-credit-pill">' +
                 '<a class="nilia-credit-author" href="https://parham.id.ir/" target="_blank" rel="noopener noreferrer" data-nilia-tip="Parham Ghafouri — parham.id.ir">' +
                     '<svg class="nilia-credit-monogram" viewBox="0 0 32 32" aria-hidden="true">' +
-                        '<rect width="32" height="32" rx="8" fill="#ffd16b"/>' +
-                        '<g fill="#1d1606"><path fill-rule="evenodd" d="M7 5h10a8 8 0 0 1 0 16h-4v5l-6 2V5Zm6 5v6h4a3 3 0 0 0 0-6Z"/><circle cx="23" cy="25" r="3"/></g>' +
+                        '<rect class="nilia-brand-mark-bg" width="32" height="32" rx="8"/>' +
+                        '<path class="nilia-brand-mark-fg" d="M9.5 22.5V9.8L22.5 22.2V14.8" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>' +
+                        '<circle class="nilia-brand-mark-dot" cx="22.5" cy="9.5" r="2.4"/>' +
                     '</svg>' +
                     '<span class="nilia-credit-sub">Engineered by</span>' +
                     '<span>Parham Ghafouri</span>' +

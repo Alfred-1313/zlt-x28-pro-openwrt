@@ -18,6 +18,13 @@ function rsrqTone(v) {
 	return 'bad';
 }
 
+function qualityLabel(tone) {
+	if (tone === 'ok') return _('Good');
+	if (tone === 'warn') return _('Fair');
+	if (tone === 'bad') return _('Weak');
+	return '';
+}
+
 function formatRat(rat) {
 	var r = String(rat || '').trim().toUpperCase();
 	if (!r || r === '—') return '—';
@@ -197,21 +204,23 @@ return view.extend({
 		if (this._kRat) this._kRat.textContent = formatRat(cur.rat);
 		if (this._kBand) this._kBand.textContent = cur.band ? ('Band ' + cur.band) : '—';
 		if (this._kCell) {
-			dom.content(this._kCell, E('span', { dir: 'ltr', style: 'unicode-bidi:isolate;display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;font-family:var(--nilia-font-mono);font-size:13px;' }, [
-				E('span', { style: 'color:var(--nilia-fg-muted);font-weight:500;' }, 'EARFCN'),
-				E('strong', {}, String(cur.earfcn || '—')),
-				E('span', { style: 'color:var(--nilia-fg-muted);' }, '·'),
-				E('span', { style: 'color:var(--nilia-fg-muted);font-weight:500;' }, 'PCI'),
-				E('strong', {}, String(cur.pci || '—'))
-			]));
+			dom.content(this._kCell, E('span', { class: 'nilia-rf-kpi-val', dir: 'ltr' }, String(cur.earfcn || '—') + ' / ' + String(cur.pci || '—')));
 		}
 		if (this._kRsrp) {
-			this._kRsrp.textContent = (cur.rsrp != null) ? (cur.rsrp + ' dBm') : '—';
-			this._kRsrp.className = 'nilia-pw2b-badge nilia-pw2b-' + rsrpTone(cur.rsrp);
+			var tRsrp = rsrpTone(cur.rsrp);
+			var qRsrp = qualityLabel(tRsrp);
+			dom.content(this._kRsrp, [
+				E('span', { class: 'nilia-rf-kpi-val is-' + tRsrp, dir: 'ltr' }, (cur.rsrp != null) ? (cur.rsrp + ' dBm') : '—'),
+				qRsrp ? E('span', { class: 'nilia-rf-kpi-tag is-' + tRsrp }, qRsrp) : ''
+			]);
 		}
 		if (this._kRsrq) {
-			this._kRsrq.textContent = (cur.rsrq != null) ? (cur.rsrq + ' dB') : '—';
-			this._kRsrq.className = 'nilia-pw2b-badge nilia-pw2b-' + rsrqTone(cur.rsrq);
+			var tRsrq = rsrqTone(cur.rsrq);
+			var qRsrq = qualityLabel(tRsrq);
+			dom.content(this._kRsrq, [
+				E('span', { class: 'nilia-rf-kpi-val is-' + tRsrq, dir: 'ltr' }, (cur.rsrq != null) ? (cur.rsrq + ' dB') : '—'),
+				qRsrq ? E('span', { class: 'nilia-rf-kpi-tag is-' + tRsrq }, qRsrq) : ''
+			]);
 		}
 		if (this._kLock) {
 			if (activeLock && activeLock !== 'off') {
@@ -372,9 +381,9 @@ return view.extend({
 	render: function(d) {
 		this._kRat = E('strong', { dir: 'ltr', style: 'unicode-bidi:isolate;' }, '—');
 		this._kBand = E('strong', { dir: 'ltr', style: 'unicode-bidi:isolate;' }, '—');
-		this._kCell = E('div', {}, E('strong', {}, '—'));
-		this._kRsrp = E('span', { class: 'nilia-pw2b-badge nilia-pw2b-neutral', dir: 'ltr' }, '—');
-		this._kRsrq = E('span', { class: 'nilia-pw2b-badge nilia-pw2b-neutral', dir: 'ltr' }, '—');
+		this._kCell = E('div', { class: 'nilia-rf-kpi-row' }, E('span', { class: 'nilia-rf-kpi-val' }, '—'));
+		this._kRsrp = E('div', { class: 'nilia-rf-kpi-row' }, E('span', { class: 'nilia-rf-kpi-val' }, '—'));
+		this._kRsrq = E('div', { class: 'nilia-rf-kpi-row' }, E('span', { class: 'nilia-rf-kpi-val' }, '—'));
 		this._kLock = E('div', {}, E('strong', {}, '—'));
 		this._enChk = E('input', {
 			type: 'checkbox',
@@ -427,9 +436,9 @@ return view.extend({
 						E('label', { class: 'nilia-pw2b-autolabel' }, [this._enChk, E('span', {}, _('Background Logging'))]),
 						E('span', { class: 'nilia-pw2b-stat-sub' }, _('Samples signal in RAM every 5 min (~0.05% CPU, ~14 KB RAM, zero data/speed test).'))
 					]),
-					E('div', { class: 'nilia-pw2b-controls' }, [
+					E('div', { class: 'nilia-pw2b-controls', style: 'gap:12px;' }, [
 						this._snapBtn,
-						E('button', { type: 'button', class: 'btn cbi-button cbi-button-neutral nilia-pw2b-btn', click: L.bind(this._handleClear, this) }, _('Clear History'))
+						E('button', { type: 'button', class: 'btn cbi-button cbi-button-remove nilia-pw2b-btn', click: L.bind(this._handleClear, this) }, _('Clear History'))
 					])
 				]),
 				E('div', { class: 'nilia-suite-kpis nilia-suite-kpis-6' }, [

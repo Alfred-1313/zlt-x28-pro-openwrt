@@ -297,7 +297,8 @@ return view.extend({
 		var btns = { all: this._btnAll, in: this._btnIn, out: this._btnOut };
 		Object.keys(btns).forEach(function(k) {
 			if (!btns[k]) return;
-			btns[k].className = 'btn cbi-button nilia-pw2b-use ' + (k === dir ? 'cbi-button-action important' : 'cbi-button-neutral');
+			btns[k].className = 'nilia-seg-btn' + (k === dir ? ' is-active' : '');
+			btns[k].setAttribute('aria-pressed', k === dir ? 'true' : 'false');
 		});
 		this._renderMessages();
 	},
@@ -619,9 +620,9 @@ return view.extend({
 				E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Phone Book')), this._contactSelect]),
 				E('label', { class: 'nilia-suite-field nilia-suite-span2' }, [E('span', {}, _('Message')), this._textInput])
 			]),
-			E('div', { class: 'nilia-pw2b-autorow nilia-sms-foot', style: 'flex-wrap:wrap' }, [
-				E('div', { class: 'nilia-pw2b-controls' }, [this._encBadge, this._charCount]),
-				E('div', { class: 'nilia-pw2b-controls' }, [
+			E('div', { class: 'nilia-form-footer' }, [
+				E('div', { class: 'nilia-form-footer-start' }, [this._encBadge, this._charCount]),
+				E('div', { class: 'nilia-form-footer-end' }, [
 					E('button', {
 						type: 'button',
 						class: 'btn cbi-button cbi-button-neutral nilia-pw2b-btn',
@@ -650,10 +651,10 @@ return view.extend({
 				self._renderMessages();
 			}
 		});
-		this._btnAll = E('button', { type: 'button', class: 'btn cbi-button cbi-button-action important nilia-pw2b-use', click: function() { self._setFilter('all'); } }, _('All'));
-		this._btnIn = E('button', { type: 'button', class: 'btn cbi-button cbi-button-neutral nilia-pw2b-use', click: function() { self._setFilter('in'); } }, _('Received'));
-		this._btnOut = E('button', { type: 'button', class: 'btn cbi-button cbi-button-neutral nilia-pw2b-use', click: function() { self._setFilter('out'); } }, _('Sent'));
-		this._matchBadge = E('span', { class: 'nilia-pw2b-badge nilia-pw2b-neutral nilia-pw2b-num' }, '0');
+		this._btnAll = E('button', { type: 'button', class: 'nilia-seg-btn is-active', 'aria-pressed': 'true', click: function() { self._setFilter('all'); } }, _('All'));
+		this._btnIn = E('button', { type: 'button', class: 'nilia-seg-btn', 'aria-pressed': 'false', click: function() { self._setFilter('in'); } }, _('Received'));
+		this._btnOut = E('button', { type: 'button', class: 'nilia-seg-btn', 'aria-pressed': 'false', click: function() { self._setFilter('out'); } }, _('Sent'));
+		this._matchBadge = E('span', { class: 'nilia-muted-count' }, '0');
 		this._listWrap = E('div', {});
 
 		this._rebuildContacts(data[1]);
@@ -698,15 +699,11 @@ return view.extend({
 						this._kpiRate
 					])
 				]),
-				E('div', { class: 'nilia-pw2b-autorow nilia-pw2b-topbar' }, [
-					E('div', { class: 'nilia-pw2b-controls' }, [
+				E('div', { class: 'nilia-form-footer' }, [
+					E('div', { class: 'nilia-form-footer-start' }, [
 						this._pollBtn,
 						E('a', { class: 'btn cbi-button cbi-button-neutral nilia-pw2b-btn', href: L.url('admin/status/quota') }, _('Carrier Balance & Quota')),
 						E('a', { class: 'btn cbi-button cbi-button-neutral nilia-pw2b-btn', href: L.url('admin/services/telegram') }, _('Telegram OTP Forward'))
-					]),
-					E('div', { class: 'nilia-pw2b-controls' }, [
-						E('a', { class: 'btn cbi-button cbi-button-neutral nilia-pw2b-btn', href: L.url('admin/services/telephony/contacts') }, _('Phone Book')),
-						E('a', { class: 'btn cbi-button cbi-button-neutral nilia-pw2b-btn', href: L.url('admin/services/telephony/api') }, _('API Keys'))
 					])
 				])
 			]),
@@ -716,9 +713,11 @@ return view.extend({
 				E('div', { class: 'nilia-pw2b-topbar' }, [
 					this._searchInput,
 					E('div', { class: 'nilia-pw2b-controls' }, [
-						this._btnAll,
-						this._btnIn,
-						this._btnOut,
+						E('div', { class: 'nilia-seg-group', role: 'group', 'aria-label': _('Filter messages') }, [
+							this._btnAll,
+							this._btnIn,
+							this._btnOut
+						]),
 						this._matchBadge
 					])
 				]),

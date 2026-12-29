@@ -534,16 +534,22 @@ return view.extend({
 					E('div', { class: 'nilia-suite-kpi' }, [E('span', { class: 'nilia-pw2b-stat-lbl' }, _('Daily Average')), this._avgVal]),
 					E('div', { class: 'nilia-suite-kpi' }, [E('span', { class: 'nilia-pw2b-stat-lbl' }, _('Next Cycle Reset')), this._resetVal])
 				]),
-				E('div', { class: 'nilia-suite-formrow' }, [
+				E('div', { class: 'nilia-form-grid-4' }, [
 					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Package Cap (GB, 0 = Unlimited)')), this._capIn]),
 					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Reset Day (1–28)')), this._dayIn]),
 					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Warn %')), this._warnIn]),
-					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Critical %')), this._critIn]),
+					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Critical %')), this._critIn])
+				]),
+				E('div', { class: 'nilia-form-toggles' }, [
 					E('label', { class: 'nilia-pw2b-autolabel' }, [this._enChk, E('span', {}, _('Track Quota'))]),
-					E('label', { class: 'nilia-pw2b-autolabel' }, [this._ovChk, E('span', {}, _('Show on Overview'))]),
-					E('div', { class: 'nilia-pw2b-controls' }, [
-						E('button', { type: 'button', class: 'btn cbi-button cbi-button-positive important nilia-pw2b-btn', click: L.bind(this._handleSave, this) }, _('Save Settings')),
-						E('button', { type: 'button', class: 'btn cbi-button cbi-button-neutral nilia-pw2b-btn', click: L.bind(this._handleReset, this) }, _('Reset Cycle'))
+					E('label', { class: 'nilia-pw2b-autolabel' }, [this._ovChk, E('span', {}, _('Show on Overview'))])
+				]),
+				E('div', { class: 'nilia-form-footer' }, [
+					E('div', { class: 'nilia-form-footer-start' }, [
+						E('button', { type: 'button', class: 'btn cbi-button cbi-button-positive important nilia-pw2b-btn', click: L.bind(this._handleSave, this) }, _('Save Settings'))
+					]),
+					E('div', { class: 'nilia-form-footer-end' }, [
+						E('button', { type: 'button', class: 'btn cbi-button cbi-button-remove nilia-pw2b-btn', click: L.bind(this._handleReset, this) }, _('Reset Cycle'))
 					])
 				])
 			]),
@@ -557,8 +563,7 @@ return view.extend({
 					]),
 					E('div', { class: 'nilia-pw2b-controls' }, [
 						this._balCheckBtn,
-						this._balScanBtn,
-						this._balSaveBtn
+						this._balScanBtn
 					])
 				]),
 				E('div', { class: 'nilia-suite-kpis' }, [
@@ -567,12 +572,17 @@ return view.extend({
 					E('div', { class: 'nilia-suite-kpi' }, [E('span', { class: 'nilia-pw2b-stat-lbl' }, _('Inquiry Mode')), this._balMethodVal]),
 					E('div', { class: 'nilia-suite-kpi' }, [E('span', { class: 'nilia-pw2b-stat-lbl' }, _('Status')), E('div', {}, [this._balStateBadge])])
 				]),
-				E('div', { class: 'nilia-suite-formrow' }, [
+				E('div', { class: 'nilia-form-grid-4' }, [
 					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Carrier Preset')), this._balPresetSel]),
 					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Mode')), this._balMethodSel]),
 					this._balSmsToWrap,
 					this._balSmsTextWrap,
 					this._balUssdWrap
+				]),
+				E('div', { class: 'nilia-form-footer' }, [
+					E('div', { class: 'nilia-form-footer-start' }, [
+						this._balSaveBtn
+					])
 				]),
 				this._balReplyBox
 			]),

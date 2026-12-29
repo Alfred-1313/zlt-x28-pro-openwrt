@@ -246,7 +246,7 @@ return view.extend({
 		});
 		this._thIn = E('input', {
 			id: 'tg_th', type: 'number', min: '55', max: '100',
-			class: 'cbi-input-text nilia-suite-num',
+			class: 'cbi-input-text nilia-suite-wide',
 			value: String(st.temp_threshold || 82)
 		});
 
@@ -275,8 +275,7 @@ return view.extend({
 
 		this._detectBtn = E('button', {
 			type: 'button',
-			class: 'btn cbi-button cbi-button-neutral nilia-rf-act-btn',
-			style: 'white-space:nowrap;flex-shrink:0;',
+			class: 'btn cbi-button cbi-button-neutral',
 			click: L.bind(this._handleDetectChat, this)
 		}, _('Detect Chat ID'));
 
@@ -299,23 +298,19 @@ return view.extend({
 			E('div', { class: 'cbi-map-descr' },
 				_('Control your modem remotely via Telegram, forward incoming SIM OTP SMS messages automatically, and receive instant alerts on quota, failover, temperature, or new Wi-Fi devices. Strict Chat ID allowlist enforced.')),
 			E('div', { class: 'cbi-section nilia-pw2b-card' }, [
-				E('div', { class: 'nilia-pw2b-topbar', style: 'margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--nilia-border-subtle);' }, [
+				E('div', { class: 'nilia-pw2b-topbar', style: 'margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--nilia-border-subtle);' }, [
 					E('div', { class: 'nilia-pw2b-stat' }, [
 						E('span', { class: 'nilia-pw2b-stat-lbl' }, _('Telegram Routing via PassWall 2')),
 						E('div', { class: 'nilia-qov-nums' }, [this._routeBadge]),
 						this._routeMeta
-					]),
-					E('div', { class: 'nilia-pw2b-controls' }, [
-						this._checkBtn,
-						this._testBtn
 					])
 				]),
 				E('div', { class: 'nilia-suite-formgrid' }, [
 					E('label', { class: 'nilia-pw2b-autolabel nilia-suite-span2' }, [this._enChk, E('span', {}, _('Enable Telegram Bot & Instant Alerts (1-min cron tick)'))]),
 					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Bot Token (@BotFather)')), this._tokIn]),
 					E('div', { class: 'nilia-suite-field' }, [
-						E('span', {}, _('Allowed Chat ID')),
-						E('div', { style: 'display:flex;gap:8px;align-items:center;' }, [this._chatIn, this._detectBtn]),
+						E('label', { for: 'tg_chat' }, _('Allowed Chat ID')),
+						E('div', { class: 'nilia-input-group' }, [this._chatIn, this._detectBtn]),
 						E('span', { class: 'nilia-pw2b-stat-sub', style: 'margin-top:4px;' },
 							_('Send /start to your bot in Telegram, then click Detect Chat ID to auto-fill it.')),
 						this._detectBox
@@ -323,7 +318,7 @@ return view.extend({
 					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Telegram API Base (optional Worker/Mirror)')), this._apiIn]),
 					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Thermal Alert Threshold (°C)')), this._thIn])
 				]),
-				E('div', { class: 'nilia-pw2b-autorow nilia-suite-checks' }, [
+				E('div', { class: 'nilia-suite-checks-grid' }, [
 					E('label', { class: 'nilia-pw2b-autolabel' }, [this._aSms, E('span', {}, _('Forward SIM SMS / OTP'))]),
 					E('label', { class: 'nilia-pw2b-autolabel' }, [this._aQuota, E('span', {}, _('SIM Quota 80% / 95%'))]),
 					E('label', { class: 'nilia-pw2b-autolabel' }, [this._aFail, E('span', {}, _('PassWall 2 Failover'))]),
@@ -331,9 +326,11 @@ return view.extend({
 					E('label', { class: 'nilia-pw2b-autolabel' }, [this._aCli, E('span', {}, _('New Unknown Device'))]),
 					E('label', { class: 'nilia-pw2b-autolabel' }, [this._aWan, E('span', {}, _('WAN Status'))])
 				]),
-				E('div', { class: 'nilia-pw2b-autorow' }, [
-					E('div', { class: 'nilia-pw2b-controls' }, [
-						E('button', { type: 'button', class: 'btn cbi-button cbi-button-positive important nilia-pw2b-btn', click: L.bind(this._handleSave, this) }, _('Save Settings'))
+				E('div', { class: 'nilia-form-footer' }, [
+					E('div', { class: 'nilia-form-footer-start' }, [
+						E('button', { type: 'button', class: 'btn cbi-button cbi-button-positive important nilia-pw2b-btn', click: L.bind(this._handleSave, this) }, _('Save Settings')),
+						this._testBtn,
+						this._checkBtn
 					])
 				])
 			]),

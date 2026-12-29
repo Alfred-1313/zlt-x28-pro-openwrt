@@ -546,8 +546,7 @@ return view.extend({
 		}, tr('Start Local Speed Test', 'شروع تست سرعت داخلی'));
 
 		var streamSel = E('select', {
-			'class': 'cbi-input-select',
-			'style': 'width:auto;min-width:110px;',
+			'class': 'cbi-input-select nilia-suite-wide',
 			'change': function(ev) { self.streams = parseInt(ev.target.value, 10) || 4; }
 		}, [
 			E('option', { 'value': '1' }, tr('1 Stream', '۱ رشته')),
@@ -556,8 +555,7 @@ return view.extend({
 		]);
 
 		var durSel = E('select', {
-			'class': 'cbi-input-select',
-			'style': 'width:auto;min-width:96px;',
+			'class': 'cbi-input-select nilia-suite-wide',
 			'change': function(ev) { self.durationSec = parseInt(ev.target.value, 10) || 6; }
 		}, [
 			E('option', { 'value': '4' }, tr('4 sec / phase', '۴ ثانیه')),
@@ -632,11 +630,13 @@ return view.extend({
 						]),
 						sparkSvg
 					]),
-					E('div', { 'class': 'nilia-spd-controls' }, [
-						E('div', { 'class': 'nilia-spd-opts' }, [
-							E('span', {}, tr('Parallel streams:', 'تعداد رشته هم‌زمان:')),
-							streamSel,
-							E('span', {}, tr('Duration:', 'مدت هر مرحله:')),
+					E('div', { 'class': 'nilia-suite-formgrid' }, [
+						E('label', { 'class': 'nilia-suite-field' }, [
+							E('span', {}, tr('Parallel Streams', 'تعداد رشته هم‌زمان')),
+							streamSel
+						]),
+						E('label', { 'class': 'nilia-suite-field' }, [
+							E('span', {}, tr('Phase Duration', 'مدت هر مرحله')),
 							durSel
 						])
 					])
@@ -645,19 +645,19 @@ return view.extend({
 
 			this.verdictBox,
 
-			E('div', { 'class': 'nilia-spd-iperf-card' }, [
-				E('div', { 'style': 'display:flex;flex-direction:column;gap:6px;' }, [
+			E('div', { 'class': 'cbi-section nilia-pw2b-card' }, [
+				E('div', { 'class': 'nilia-pw2b-topbar' }, [
 					E('div', { 'style': 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;' }, [
-						E('strong', {}, tr('Native iPerf3 Server (Optional · Power Users)', 'سرور بومی iPerf3 (اختیاری · کاربران حرفه‌ای)')),
+						E('h3', { 'style': 'margin:0;font-size:15px;' }, tr('Native iPerf3 Server (Optional)', 'سرور بومی iPerf3 (اختیاری)')),
 						this.iperfStatus
 					]),
-					E('div', { 'style': 'font-size:12.5px;color:var(--nilia-fg-muted);' }, tr(
-						'Off by default to save resources. Turn it on when you want to test with the iPerf3 desktop/mobile app:',
-						'به‌صورت پیش‌فرض خاموش است تا منبعی مصرف نکند. در صورت نیاز به تست با اپلیکیشن یا دستور iPerf3 روشنش کنید:'
-					)),
-					E('div', { 'class': 'nilia-spd-cmd' }, 'iperf3 -c ' + lanIp + ' -P 4   |   iperf3 -c ' + lanIp + ' -R -P 4')
+					iperf.installed ? this.iperfBtn : E('span', { 'class': 'nilia-spd-chip' }, tr('iperf3 package not installed', 'پکیج iperf3 نصب نیست'))
 				]),
-				iperf.installed ? this.iperfBtn : E('span', { 'class': 'nilia-spd-chip' }, tr('iperf3 package not installed', 'پکیج iperf3 نصب نیست'))
+				E('div', { 'style': 'font-size:12.5px;color:var(--nilia-fg-muted);margin-top:8px;' }, tr(
+					'Off by default to save resources. Turn it on when testing with the desktop or mobile iPerf3 app:',
+					'به‌صورت پیش‌فرض خاموش است تا منبعی مصرف نکند. در صورت نیاز به تست با اپلیکیشن iPerf3 روشنش کنید:'
+				)),
+				E('div', { 'class': 'nilia-spd-cmd', 'style': 'margin-top:8px;' }, 'iperf3 -c ' + lanIp + ' -P 4   |   iperf3 -c ' + lanIp + ' -R -P 4')
 			])
 		]);
 
