@@ -286,86 +286,178 @@ return network.registerProtocol('x28_mipc', {
     ui.addNotification(null, E('p', _('Could not apply candidate: %s').format(e.message || e)), 'danger');
    });
   };
+  var tuneProgress = function() {
+   return fs.exec('/sbin/x28-autotune', ['--progress']).then(function(res) {
+    var line = ((res && res.stdout) || '').trim();
+    if (!line) return null;
+    var f = line.split('\t');
+    return {
+     pct: Math.max(0, Math.min(100, parseInt(f[0], 10) || 0)),
+     step: parseInt(f[1], 10) || 0,
+     total: parseInt(f[2], 10) || 0,
+     phase: f[3] || '',
+     label: f[4] || '',
+     started: parseInt(f[5], 10) || 0
+    };
+   }).catch(function() { return null; });
+  };
+  var fmtElapsed = function(sec) {
+   var s = Math.max(0, Math.floor(sec || 0));
+   var m = Math.floor(s / 60);
+   var r = s % 60;
+   return (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r;
+  };
+  var buildProgressCard = function(prog, parsed, fallbackStartMs) {
+   var count = (parsed && parsed.rows) ? parsed.rows.length : 0;
+   var total = (prog && prog.total > 0) ? prog.total : Math.max(12, count + 1);
+   var step = (prog && prog.step > 0) ? prog.step : Math.min(total, count + 1);
+   var pct = prog ? prog.pct : Math.min(92, Math.max(6, Math.round((count / total) * 85) + 6));
+   var phase = (prog && prog.phase) ? prog.phase : (count ? 'measure1' : 'init');
+   var curLabel = (prog && prog.label) ? prog.label : '';
+   var phaseMap = {
+    init: _('Initializing modem & pausing proxy...'),
+    servers: _('Finding fastest nearby speed-test servers...'),
+    scan: _('Scanning cellular operators...'),
+    widen: _('Preparing per-EARFCN frequency tests...'),
+    connect: curLabel ? _('Connecting to %s...').format(curLabel) : _('Connecting to candidate...'),
+    measure1: curLabel ? _('Measuring direct speed (1/2): %s').format(curLabel) : _('Measuring direct cellular speed (1/2)...'),
+    measure2: curLabel ? _('Measuring direct speed (2/2): %s').format(curLabel) : _('Measuring direct cellular speed (2/2)...'),
+    apply: curLabel ? _('Applying best configuration: %s...').format(curLabel) : _('Applying best configuration...'),
+    done: _('Completed')
+   };
+   var statusText = phaseMap[phase] || _('Testing direct cellular speed on each configuration...');
+   var elapsedSec = (prog && prog.started > 0)
+    ? Math.max(0, Math.floor(Date.now() / 1000) - prog.started)
+    : Math.max(0, Math.floor((Date.now() - (fallbackStartMs || Date.now())) / 1000));
+   var topSpeed = 0;
+   if (parsed && parsed.rows) {
+    parsed.rows.forEach(function(r) { if (r.speed > topSpeed) topSpeed = r.speed; });
+   }
+   var metaItems = [
+    E('span', {}, _('Step %d of %d').format(step, total)),
+    E('span', { 'dir': 'ltr' }, _('Elapsed: %s').format(fmtElapsed(elapsedSec)))
+   ];
+   if (topSpeed > 0) {
+    metaItems.push(E('span', { 'class': 'nilia-tune-best-live' }, _('Best so far: %s Mbps').format(topSpeed.toFixed(1))));
+   }
+   return E('div', { 'class': 'nilia-tune-prog' }, [
+    E('div', { 'class': 'nilia-tune-prog-head' }, [
+     E('div', { 'class': 'nilia-tune-prog-title' }, [
+      E('span', { 'class': 'nilia-tune-dot', 'aria-hidden': 'true' }),
+      E('span', {}, statusText)
+     ]),
+     E('span', { 'class': 'nilia-tune-pct', 'dir': 'ltr' }, pct + '%')
+    ]),
+    E('div', { 'class': 'nilia-tune-bar-track', 'role': 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) }, [
+     E('div', { 'class': 'nilia-tune-bar-fill', 'style': 'transform:scaleX(' + (pct / 100).toFixed(3) + ')' })
+    ]),
+    E('div', { 'class': 'nilia-tune-prog-meta' }, metaItems)
+   ]);
+  };
+  var showFinishedModal = function(parsed) {
+   var summaryText = parsed.best
+    ? _('Auto-tune finished. Currently applied: %s. You can lock any tested configuration below or restore your previous settings.').format(parsed.best)
+    : _('Auto-tune finished, but no speed-test server responded. You can restore your previous settings.');
+   var actions = [];
+   if (parsed.fastest && parsed.fastest !== parsed.best) {
+    actions.push(E('button', {
+     'class': 'btn cbi-button-apply',
+     'click': function(ev) { applyCandidateWithFeedback(parsed.fastest, ev.currentTarget); }
+    }, _('Apply & Lock Fastest (%s)').format(parsed.fastest)));
+   }
+   actions.push(E('button', {
+    'class': 'btn cbi-button-neutral',
+    'click': function() {
+     tuneExec('--restore').then(function() { window.location.reload(); }).catch(function(e) {
+      ui.addNotification(null, E('p', _('Could not restore: %s').format(e.message || e)), 'danger');
+     });
+    }
+   }, _('Restore Previous')));
+   actions.push(E('button', {
+    'class': 'btn cbi-button-positive',
+    'click': function() { window.location.reload(); }
+   }, _('Confirm & Save')));
+   ui.showModal(_('Auto-tune Results'), [
+    E('p', { 'class': 'nilia-tune-summary' }, summaryText),
+    buildTuneTable(parsed, applyCandidateWithFeedback, false),
+    E('div', { 'class': 'right' }, actions)
+   ]);
+  };
+  var openRunningModal = function(startJob) {
+   var box = E('div', { 'class': 'nilia-tune-modal-body' });
+   var fallbackStart = Date.now();
+   var stopped = false;
+   box.appendChild(buildProgressCard({ pct: 3, step: 0, total: 12, phase: 'init', label: '', started: 0 }, { rows: [] }, fallbackStart));
+   var poll = function() {
+    return Promise.all([
+     tuneRead('/tmp/x28-autotune'),
+     tuneRead('/tmp/x28-autotune.state'),
+     tuneProgress()
+    ]).then(function(all) {
+     if (stopped) return;
+     var parsed = parseTune(all[0]);
+     var state = ((all[1] && all[1].stdout) || '').trim();
+     var prog = all[2];
+     while (box.firstChild) box.removeChild(box.firstChild);
+     box.appendChild(buildProgressCard(prog, parsed, fallbackStart));
+     if (parsed.rows.length) {
+      box.appendChild(buildTuneTable(parsed, null, true));
+     }
+     if (state !== 'running') {
+      showFinishedModal(parsed);
+      return;
+     }
+     return new Promise(function(resolve) { window.setTimeout(resolve, 2500); }).then(poll);
+    });
+   };
+   ui.showModal(_('Auto-tune running'), [box, E('div', { 'class': 'right' }, [
+    E('button', { 'class': 'btn cbi-button-neutral', 'click': function() {
+     stopped = true;
+     ui.hideModal();
+     ui.addNotification(null, E('p', _('Auto-tune continues in the background. You can reopen the Carrier tab anytime to check live progress or lock the winning band.')), 'info');
+    } }, _('Run in Background')),
+    E('button', { 'class': 'btn cbi-button-negative', 'click': function() {
+     stopped = true;
+     tuneExec('--stop').catch(function(e) { ui.addNotification(null, E('p', _('Could not restore: %s').format(e.message || e)), 'danger'); }).finally(function() { window.location.reload(); });
+    } }, _('Stop and restore'))
+   ])]);
+   if (startJob) {
+    return tuneExec('--start').then(poll).catch(function(e) {
+     stopped = true;
+     ui.hideModal();
+     ui.addNotification(null, E('p', _('Auto-tune could not be started: %s').format(e.message || e)), 'danger');
+    });
+   }
+   return poll();
+  };
   option = section.taboption('carrier', form.Button, 'autotune', _('Auto-tune'),
    _('Tests automatic mode, 4G+5G FDD/TDD Carrier Aggregation presets, seen band pairs, and each detected nearby EARFCN directly over the cellular link (bypassing proxy/VPN) while keeping your current roaming setting. After testing, displays a ranked speed table so you can apply and lock the winning band or EARFCN, or restore your previous settings.'));
   option.inputtitle = _('Auto-tune');
   option.inputstyle = 'apply';
   option.onclick = function() {
-   var box = E('div', { 'class': 'nilia-tune-modal-body' }, [
-    E('div', { 'class': 'nilia-tune-status' }, _('Resetting and waiting for the first connection...'))
-   ]);
-   var stopped = false;
-   var showFinishedModal = function(parsed) {
-    var summaryText = parsed.best
-     ? _('Auto-tune finished. Currently applied: %s. You can lock any tested configuration below or restore your previous settings.').format(parsed.best)
-     : _('Auto-tune finished, but no speed-test server responded. You can restore your previous settings.');
-    var actions = [];
-    if (parsed.fastest && parsed.fastest !== parsed.best) {
-     actions.push(E('button', {
-      'class': 'btn cbi-button-apply',
-      'click': function(ev) { applyCandidateWithFeedback(parsed.fastest, ev.currentTarget); }
-     }, _('Apply & Lock Fastest (%s)').format(parsed.fastest)));
+   return tuneRead('/tmp/x28-autotune.state').then(function(stRes) {
+    if (((stRes && stRes.stdout) || '').trim() === 'running') {
+     return openRunningModal(false);
     }
-    actions.push(E('button', {
-     'class': 'btn cbi-button-neutral',
-     'click': function() {
-      tuneExec('--restore').then(function() { window.location.reload(); }).catch(function(e) {
-       ui.addNotification(null, E('p', _('Could not restore: %s').format(e.message || e)), 'danger');
-      });
-     }
-    }, _('Restore Previous')));
-    actions.push(E('button', {
-     'class': 'btn cbi-button-positive',
-     'click': function() { window.location.reload(); }
-    }, _('Confirm & Save')));
-    ui.showModal(_('Auto-tune Results'), [
-     E('p', { 'class': 'nilia-tune-summary' }, summaryText),
-     buildTuneTable(parsed, applyCandidateWithFeedback, false),
-     E('div', { 'class': 'right' }, actions)
-    ]);
-   };
-   var poll = function() {
-    return tuneRead('/tmp/x28-autotune').then(function(res) {
-     var parsed = parseTune(res);
-     while (box.firstChild) box.removeChild(box.firstChild);
-     box.appendChild(buildTuneTable(parsed, null, true));
-     return tuneRead('/tmp/x28-autotune.state').then(function(stRes) {
-      return { state: (stRes.stdout || '').trim(), parsed: parsed };
-     });
-    }).then(function(info) {
-     if (stopped) return;
-     if (info.state !== 'running') {
-      showFinishedModal(info.parsed);
-      return;
-     }
-     return new Promise(function(resolve) { window.setTimeout(resolve, 5000); }).then(poll);
+    return new Promise(function(resolve) {
+     ui.showModal(_('Auto-tune'), [
+      E('p', _('This tests your cellular bands directly (keeping your current roaming setting) and briefly drops the connection at each step. When finished, you will see the ranked speed results and can confirm, lock any tested band, or restore your previous settings.')),
+      E('div', { 'class': 'right' }, [
+       E('button', { 'class': 'btn', 'click': function() { ui.hideModal(); resolve(); } }, _('Cancel')),
+       E('button', { 'class': 'btn cbi-button-apply', 'click': function() {
+        openRunningModal(true).then(resolve);
+       } }, _('Start'))
+      ])
+     ]);
     });
-   };
-   return new Promise(function(resolve) {
-    ui.showModal(_('Auto-tune'), [
-     E('p', _('This tests your cellular bands directly (keeping your current roaming setting) and briefly drops the connection at each step. When finished, you will see the ranked speed results and can confirm, lock any tested band, or restore your previous settings.')),
-     E('div', { 'class': 'right' }, [
-      E('button', { 'class': 'btn', 'click': function() { ui.hideModal(); resolve(); } }, _('Cancel')),
-      E('button', { 'class': 'btn cbi-button-apply', 'click': function() {
-       ui.showModal(_('Auto-tune running'), [box, E('div', { 'class': 'right' }, [
-        E('button', { 'class': 'btn cbi-button-negative', 'click': function() {
-         stopped = true;
-         tuneExec('--stop').catch(function(e) { ui.addNotification(null, E('p', _('Could not restore: %s').format(e.message || e)), 'danger'); }).finally(function() { window.location.reload(); });
-        } }, _('Stop and restore'))
-       ])]);
-       tuneExec('--start').then(poll).catch(function(e) {
-        ui.hideModal();
-        ui.addNotification(null, E('p', _('Auto-tune could not be started: %s').format(e.message || e)), 'danger');
-       }).then(resolve);
-      } }, _('Start'))
-     ])
-    ]);
    });
   };
   option = section.taboption('carrier', form.DummyValue, 'autotune_restore', _('Before auto-tune'),
    _('Puts back the Carrier settings that were in place before the last auto-tune, or lets you apply any tested band from the last run.'));
   option.renderWidget = function() {
    var wrap = E('div', { 'class': 'nilia-tune-history' });
+   var liveSlot = E('div', { 'class': 'nilia-tune-live-slot' });
+   var tableSlot = E('div', {});
    var restoreBtn = E('button', {
     type: 'button',
     class: 'btn cbi-button cbi-button-neutral',
@@ -377,13 +469,41 @@ return network.registerProtocol('x28_mipc', {
      });
     }
    }, _('Restore'));
-   wrap.appendChild(E('div', { 'class': 'nilia-tune-hist-bar' }, [restoreBtn]));
-   tuneLast().then(function(res) {
-    var parsed = parseTune(res);
-    if (parsed.rows.length) {
-     wrap.appendChild(buildTuneTable(parsed, applyCandidateWithFeedback, false));
-    }
-   });
+   var viewLiveBtn = E('button', {
+    type: 'button',
+    class: 'btn cbi-button cbi-button-apply',
+    style: 'display:none',
+    click: function() { openRunningModal(false); }
+   }, _('View Live Progress'));
+   wrap.appendChild(E('div', { 'class': 'nilia-tune-hist-bar' }, [restoreBtn, viewLiveBtn]));
+   wrap.appendChild(liveSlot);
+   wrap.appendChild(tableSlot);
+   var inlineStart = Date.now();
+   var refreshInline = function(isFirst) {
+    if (!isFirst && !document.body.contains(wrap)) return;
+    Promise.all([
+     tuneRead('/tmp/x28-autotune.state'),
+     tuneLast(),
+     tuneProgress()
+    ]).then(function(all) {
+     if (!isFirst && !document.body.contains(wrap)) return;
+     var state = ((all[0] && all[0].stdout) || '').trim();
+     var parsed = parseTune(all[1]);
+     var prog = all[2];
+     while (liveSlot.firstChild) liveSlot.removeChild(liveSlot.firstChild);
+     while (tableSlot.firstChild) tableSlot.removeChild(tableSlot.firstChild);
+     if (state === 'running') {
+      viewLiveBtn.style.display = '';
+      liveSlot.appendChild(buildProgressCard(prog, parsed, inlineStart));
+      if (parsed.rows.length) tableSlot.appendChild(buildTuneTable(parsed, null, true));
+      window.setTimeout(function() { refreshInline(false); }, 3000);
+     } else {
+      viewLiveBtn.style.display = 'none';
+      if (parsed.rows.length) tableSlot.appendChild(buildTuneTable(parsed, applyCandidateWithFeedback, false));
+     }
+    });
+   };
+   refreshInline(true);
    return wrap;
   };
   option = section.taboption('carrier', form.Flag, 'roaming', _('Allow roaming'),

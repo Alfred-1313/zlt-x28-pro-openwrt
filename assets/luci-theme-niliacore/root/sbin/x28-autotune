@@ -16,6 +16,7 @@
 OUT=${X28_AUTOTUNE_FILE:-/tmp/x28-autotune}
 STATE=$OUT.state
 PID=$OUT.pid
+PROG=$OUT.progress
 CANDS=$OUT.candidates
 CELLS_LOG=$OUT.cells
 LOAD_NET=$OUT.loadnet
@@ -61,6 +62,23 @@ pw2_resume() {
 		rm -f /tmp/x28-pw2-autotune.paused
 		[ -x /etc/init.d/passwall2 ] && /etc/init.d/passwall2 start >/dev/null 2>&1 || true
 	fi
+}
+
+set_progress() {
+	local pct="$1" step="$2" total="$3" phase="$4" lbl="$5"
+	[ "$pct" -lt 0 ] 2>/dev/null && pct=0
+	[ "$pct" -gt 100 ] 2>/dev/null && pct=100
+	printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$pct" "$step" "$total" "$phase" "$lbl" "${STARTED_AT:-$(date +%s)}" > "$PROG.tmp" 2>/dev/null && mv -f "$PROG.tmp" "$PROG" 2>/dev/null || true
+}
+
+calc_pct() {
+	awk -v s="$1" -v t="$2" -v f="$3" 'BEGIN {
+		if (t < 1) t = 1
+		p = int(14 + ((s - 1 + f) / t) * 80)
+		if (p < 14) p = 14
+		if (p > 94) p = 94
+		print p
+	}'
 }
 
 # Fetch and probe nearest speedtest.net servers directly over cellular, keeping only live HTTP 200 hosts.
@@ -237,13 +255,18 @@ try() {
 		[ -n "$label" ] || continue
 		[ -n "$celllock" ] || celllock='-'
 		[ "$(cat "$STATE" 2>/dev/null)" = running ] || return 1
+		STEP_CUR=$((STEP_CUR + 1))
+		[ "$STEP_CUR" -gt "$STEP_TOTAL" ] && STEP_TOTAL="$STEP_CUR"
+		set_progress "$(calc_pct "$STEP_CUR" "$STEP_TOTAL" 0.05)" "$STEP_CUR" "$STEP_TOTAL" connect "$label"
 		printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$label" "$mode" "$lte" "$bands" "$plmn" "$celllock" >> "$CANDS"
 		apply "$mode" "$lte" "$bands" "$plmn" "$celllock"
 		rm -f "$LOAD_NET"
 		wait_up
 		case $? in
 			0)
+				set_progress "$(calc_pct "$STEP_CUR" "$STEP_TOTAL" 0.40)" "$STEP_CUR" "$STEP_TOTAL" measure1 "$label"
 				r1="$(measure sample)"
+				set_progress "$(calc_pct "$STEP_CUR" "$STEP_TOTAL" 0.72)" "$STEP_CUR" "$STEP_TOTAL" measure2 "$label"
 				r2="$(measure)"
 				# If sample 1 hit a cold-bearer 0.0 while sample 2 succeeded, retake sample 1 once.
 				if [ "$r1" = "0.0" ] && [ "$r2" != "0.0" ]; then
@@ -293,10 +316,15 @@ run() {
 	: > "$OUT"
 	: > "$CANDS"
 	: > "$CELLS_LOG"
-	rm -f "$LOAD_NET"
+	rm -f "$LOAD_NET" "$PROG"
+	STARTED_AT="$(date +%s)"
+	STEP_CUR=0
+	STEP_TOTAL=12
+	set_progress 3 0 "$STEP_TOTAL" init ""
 	pw2_pause
 	apply auto none - - -
 	wait_up || true
+	set_progress 8 0 "$STEP_TOTAL" servers ""
 	dev="$(ifdev)"
 	if [ -z "$CUSTOM" ]; then
 		s="$(discover_servers)"
@@ -306,6 +334,7 @@ run() {
 	# Stage 1: automatic (+ partner PLMNs only if roaming is enabled).
 	s=""
 	if [ "$ROAM_PREF" = "1" ]; then
+		set_progress 11 0 "$STEP_TOTAL" scan ""
 		s="$(/sbin/x28-plmn-scan 2>/dev/null | operators)"
 		[ "$(echo "$s" | grep -c .)" -gt 1 ] || s=""
 	fi
@@ -323,6 +352,8 @@ $stage1"
 	stage2="$(band_candidates < "$CELLS_LOG" | awk -F'\t' -v p="$plmn" -v n="$pre" \
 		'{ printf "%s%s\t%s\t%s\t%s\t%s\t%s\n", n, $1, $2, $3, $4, p, $6 }')"
 	if [ -n "$stage2" ]; then
+		local c2="$(echo "$stage2" | grep -c .)"
+		STEP_TOTAL=$((STEP_CUR + c2 + 3))
 		try "$stage2" || { pw2_resume; return 1; }
 		all="$all
 $stage2"
@@ -332,19 +363,26 @@ $stage2"
 	stage3="$(earfcn_candidates < "$CELLS_LOG" | awk -F'\t' -v p="$plmn" -v n="$pre" \
 		'{ printf "%s%s\t%s\t%s\t%s\t%s\t%s\n", n, $1, $2, $3, $4, p, $6 }')"
 	if [ -n "$stage3" ]; then
+		local c3="$(echo "$stage3" | grep -c .)"
+		STEP_TOTAL=$((STEP_CUR + c3))
+		set_progress "$(calc_pct "$STEP_CUR" "$STEP_TOTAL" 0.95)" "$STEP_CUR" "$STEP_TOTAL" widen ""
 		apply auto none - "$plmn" -
 		wait_up || true
 		try "$stage3" || { pw2_resume; return 1; }
 		all="$all
 $stage3"
+	else
+		STEP_TOTAL="$STEP_CUR"
 	fi
 	pick "$all"
 	fast="$(fastest < "$OUT")"
+	set_progress 96 "$STEP_TOTAL" "$STEP_TOTAL" apply "$label"
 	apply "$mode" "$lte" "$bands" "$plmn" "$celllock"
 	wait_up || { label=automatic; apply auto none - - -; }
 	printf 'best\t%s\n' "${win:+$label}" >> "$OUT"
 	[ -n "$fast" ] && printf 'fastest\t%s\n' "$fast" >> "$OUT"
 	persist_results
+	set_progress 100 "$STEP_TOTAL" "$STEP_TOTAL" done "$label"
 	[ -n "$win" ] && win="most bandwidth" || win="no configuration moved any data"
 	logger -t x28-autotune "kept $label ($win; fastest=${fast:-none})"
 	rm -f "$RUN" "$LOAD_NET"
@@ -450,12 +488,13 @@ case "$1" in
 		fi
 		;;
 	--state) cat "$STATE" 2>/dev/null || echo idle ;;
+	--progress) cat "$PROG" 2>/dev/null || true ;;
 	--start)
 		[ "$(cat "$STATE" 2>/dev/null)" = running ] && exit 0
 		uncommitted && exit 1
 		echo running > "$STATE"
 		[ -e "$RUN" ] || rm -f "$BAK"
-		rm -f "$PID"; : > "$OUT"; : > "$CANDS"; : > "$CELLS_LOG"
+		rm -f "$PID" "$PROG"; : > "$OUT"; : > "$CANDS"; : > "$CELLS_LOG"
 		( r=failed; "$0" run >/dev/null 2>&1 && r=done; [ "$(cat "$STATE")" = running ] && echo "$r" > "$STATE" ) >/dev/null 2>&1 &
 		;;
 	--apply) shift; apply_candidate "$1" ;;
