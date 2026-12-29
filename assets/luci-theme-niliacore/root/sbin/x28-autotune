@@ -1,12 +1,16 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
-# Auto-tune (#599 + NiliaCore Carrier-Agnostic CA Suite):
-# - 100% carrier-agnostic: tests automatic, all hardware FDD LTE + 5G NR (unlocks multi-band FDD CA + 5G EN-DC
-#   on any operator when a tower traps the modem on standalone TDD), all hardware TDD LTE + 5G NR, 4G-only CA,
-#   and dynamically discovered strongest band pairs/singles.
-# - Preserves the user's roaming preference (default 0 / off — never forces roaming=1).
-# - Measures download bandwidth directly via the cellular L3 device (--interface) so PassWall 2 / VPN never skews tests.
-# - Captures live Carrier Aggregation (AT+ECAINFO?) and 5G EN-DC (x28-nrband signal) MID-DOWNLOAD while streams are active.
+# Auto-tune (#599 + NiliaCore Carrier-Agnostic CA & Per-EARFCN Suite):
+# - 100% carrier-agnostic:
+#   Stage 1: automatic (+ partner PLMNs only when roaming=1).
+#   Stage 2A: universal hardware duplex presets (4G+5G FDD + CA, 4G+5G TDD + CA, 4G only CA).
+#   Stage 2B: dynamically discovered strongest band pairs & single bands.
+#   Stage 2C: dynamically discovered distinct EARFCNs (up to top 4 strongest frequencies, e.g. multi-EARFCN
+#             single-band TD-LTE operators like Band 42 42490/42690/42890 or multi-frequency FDD towers),
+#             tested individually via EARFCN-only cell lock (keeping intra-band CA & 5G EN-DC allowed).
+# - Preserves user's roaming preference (default 0 / off — never forces roaming=1).
+# - Enforces IPv4 (-4) on IPv4 WANs, pre-probes nearest local Ookla servers for HTTP 200, pauses/resumes PassWall 2,
+#   and captures live CA (AT+ECAINFO?) + 5G EN-DC (x28-nrband signal) MID-DOWNLOAD while streams are active.
 # - Persists tested candidates & results so LuCI shows a ranked table with 1-click Apply & Lock or Restore.
 
 OUT=${X28_AUTOTUNE_FILE:-/tmp/x28-autotune}
@@ -89,33 +93,57 @@ http://$h/download?size=100000000"
 	echo "$ok" | sed '/^$/d' | head -n 8
 }
 
-# Universal carrier-agnostic base presets: automatic, FDD+5G CA, TDD+5G CA, 4G-only CA.
+# Candidate format (6 tab-separated fields):
+#   label<TAB>netmode<TAB>lteband_mode<TAB>bands<TAB>plmn<TAB>celllock
 base_presets() {
-	printf '4G+5G FDD + CA\tauto\tallow\t%s\t-\n' "$FDD_BANDS"
-	printf '4G+5G TDD + CA\tauto\tallow\t%s\t-\n' "$TDD_BANDS"
-	printf '4G only (CA)\t4g\tnone\t-\t-\n'
+	printf '4G+5G FDD + CA\tauto\tallow\t%s\t-\t-\n' "$FDD_BANDS"
+	printf '4G+5G TDD + CA\tauto\tallow\t%s\t-\t-\n' "$TDD_BANDS"
+	printf '4G only (CA)\t4g\tnone\t-\t-\t-\n'
 }
 
-# Dynamic band pairs and single bands from observed x28-modem-status lines (deduped strongest 3 bands).
+# Dynamic band pairs and single bands from observed x28-modem-status lines (strongest 3 bands).
 band_candidates() {
 	awk -F'\t' '($1 == "serving" || $1 == "cell") && $3 ~ /^[0-9]+$/ && $4 ~ /^-?[0-9.]+$/ {
 		if (!($3 in best) || $4 + 0 > best[$3]) best[$3] = $4 + 0 }
 		END {
 			for (n = 0; n < 3; n++) { k = ""; for (x in best) if (k == "" || best[x] > best[k]) k = x; if (k == "") break; b[n + 1] = k; delete best[k] }
-			for (i = 1; i <= n; i++) for (j = i + 1; j <= n; j++) printf "4G+5G bands %s+%s\tauto\tallow\t%s %s\t-\n", b[i], b[j], b[i], b[j]
-			for (i = 1; i <= n; i++) printf "4G+5G band %s\tauto\tallow\t%s\t-\n", b[i], b[i] }'
+			for (i = 1; i <= n; i++) for (j = i + 1; j <= n; j++) printf "4G+5G bands %s+%s\tauto\tallow\t%s %s\t-\t-\n", b[i], b[j], b[i], b[j]
+			for (i = 1; i <= n; i++) printf "4G+5G band %s\tauto\tallow\t%s\t-\t-\n", b[i], b[i] }'
 }
 
-# Legacy combined helper (used by selftest).
+# Dynamic per-EARFCN candidates from observed x28-modem-status lines (up to top 4 strongest distinct EARFCNs,
+# only emitted when >=2 distinct EARFCNs are detected so single-band multi-EARFCN operators like B42 42490/42690/42890
+# and multi-frequency FDD towers get benchmarked per channel with intra-band CA & 5G EN-DC still enabled).
+earfcn_candidates() {
+	awk -F'\t' '($1 == "serving" || $1 == "cell") && $2 ~ /^[0-9]+:[0-9]+$/ && $3 ~ /^[0-9]+$/ && $4 ~ /^-?[0-9.]+$/ {
+		split($2, p, ":"); ef = p[1]
+		if (ef + 0 >= 0 && ef + 0 <= 46589) {
+			if (!(ef in best) || $4 + 0 > best[ef]) { best[ef] = $4 + 0; band[ef] = $3 }
+		}
+	}
+	END {
+		total = 0; for (x in best) total++
+		if (total < 2) exit
+		for (n = 0; n < 4; n++) {
+			k = ""
+			for (x in best) if (k == "" || best[x] > best[k]) k = x
+			if (k == "") break
+			printf "EARFCN %s (B%s)\tauto\tnone\t-\t-\t%s\n", k, band[k], k
+			delete best[k]
+		}
+	}'
+}
+
+# Combined helper (used by selftest).
 candidates() {
-	printf 'automatic\tauto\tnone\t-\t-\n'
+	printf 'automatic\tauto\tnone\t-\t-\t-\n'
 	base_presets
 	band_candidates
 }
 
 operators() {
 	awk -F'\t' '$1 ~ /^[0-9][0-9][0-9][0-9][0-9][0-9]?$/ && $4 != 3 && ($3 == 7 || $3 == 12 || $3 == 13) && !seen[$1]++ {
-		printf "network %s\tauto\tnone\t-\t%s\n", ($2 == "" || $2 == $1) ? $1 : $2 " (" $1 ")", $1 }'
+		printf "network %s\tauto\tnone\t-\t%s\t-\n", ($2 == "" || $2 == $1) ? $1 : $2 " (" $1 ")", $1 }'
 }
 
 # Label of the highest Mbit/s, requiring >=15% gain over automatic to override automatic.
@@ -141,14 +169,15 @@ save() {
 
 clear_carrier() { local o; for o in $CARRIER; do uci -q delete "network.$IF.$o"; done; }
 
-# apply <netmode> <lteband_mode> <bands|-> <plmn|->: preserves user's roaming preference (default 0).
+# apply <netmode> <lteband_mode> <bands|-> <plmn|-> [celllock|-]: preserves user's roaming preference (default 0).
 apply() {
-	local b roam="${ROAM_PREF:-0}"
+	local b roam="${ROAM_PREF:-0}" cl="${5:--}"
 	clear_carrier
 	uci set "network.$IF.roaming=$roam"; uci set "network.$IF.netmode=$1"
 	uci set "network.$IF.lteband_mode=$2"; uci set "network.$IF.nrband_mode=none"
 	for b in $3; do [ "$b" = - ] || uci add_list "network.$IF.lteband_list=$b"; done
 	[ "${4:--}" = - ] || uci set "network.$IF.plmn=$4"
+	[ "$cl" = - ] || uci set "network.$IF.celllock=$cl"
 	uci commit network
 	ifup "$IF"
 }
@@ -160,7 +189,7 @@ wait_up() {
 		sleep 4
 		until [ "$(ifstatus "$IF" 2>/dev/null | jsonfilter -e '@.up')" = true ] &&
 			{ [ "$(uci -q get "network.$IF.iptype")" = 2 ] || [ -n "$(ifstatus "$IF" 2>/dev/null | jsonfilter -e '@["ipv4-address"][0].address' -e '@.data.x28_passthrough_ip')" ]; }; do
-			[ "$i" -ge 55 ] && return 1
+			[ "$i" -ge 95 ] && return 1
 			case "$(ifstatus "$IF" 2>/dev/null | jsonfilter -e '@.errors[*].code')" in *OPERATOR_FAILED*) return 2 ;; esac
 			sleep 1; i=$((i + 1))
 		done
@@ -203,18 +232,23 @@ net() {
 }
 
 try() {
-	local label mode lte bands plmn r1 r2 res note netinfo
-	while IFS='	' read -r label mode lte bands plmn; do
+	local label mode lte bands plmn celllock r1 r2 res note netinfo
+	while IFS='	' read -r label mode lte bands plmn celllock; do
 		[ -n "$label" ] || continue
+		[ -n "$celllock" ] || celllock='-'
 		[ "$(cat "$STATE" 2>/dev/null)" = running ] || return 1
-		printf '%s\t%s\t%s\t%s\t%s\n' "$label" "$mode" "$lte" "$bands" "$plmn" >> "$CANDS"
-		apply "$mode" "$lte" "$bands" "$plmn"
+		printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$label" "$mode" "$lte" "$bands" "$plmn" "$celllock" >> "$CANDS"
+		apply "$mode" "$lte" "$bands" "$plmn" "$celllock"
 		rm -f "$LOAD_NET"
 		wait_up
 		case $? in
 			0)
 				r1="$(measure sample)"
 				r2="$(measure)"
+				# If sample 1 hit a cold-bearer 0.0 while sample 2 succeeded, retake sample 1 once.
+				if [ "$r1" = "0.0" ] && [ "$r2" != "0.0" ]; then
+					r1="$(measure sample)"
+				fi
 				note="$r1/$r2"
 				;;
 			2) r1=0 r2=0 note=refused ;;
@@ -235,9 +269,10 @@ EOF
 
 pick() {
 	win="$(best < "$OUT")"
-	IFS='	' read -r label mode lte bands plmn <<EOF
+	IFS='	' read -r label mode lte bands plmn celllock <<EOF
 $(echo "$1" | awk -F'\t' -v l="${win:-automatic}" '$1 == l' | head -n 1)
 EOF
+	[ -n "$celllock" ] || celllock='-'
 }
 
 persist_results() {
@@ -246,7 +281,7 @@ persist_results() {
 }
 
 run() {
-	local all stage1 stage2 label mode lte bands plmn win fast s pre dev
+	local all stage1 stage2 stage3 label mode lte bands plmn celllock win fast s pre dev
 	[ "$(cat /tmp/x28-plmn-scan.state 2>/dev/null)" = running ] && { echo 'a network search is running' >&2; return 1; }
 	stopped() { [ "$(cat "$STATE" 2>/dev/null)" != running ]; }
 	stopped && return 1
@@ -260,7 +295,7 @@ run() {
 	: > "$CELLS_LOG"
 	rm -f "$LOAD_NET"
 	pw2_pause
-	apply auto none - -
+	apply auto none - - -
 	wait_up || true
 	dev="$(ifdev)"
 	if [ -z "$CUSTOM" ]; then
@@ -274,28 +309,39 @@ run() {
 		s="$(/sbin/x28-plmn-scan 2>/dev/null | operators)"
 		[ "$(echo "$s" | grep -c .)" -gt 1 ] || s=""
 	fi
-	all="$(printf 'automatic\tauto\tnone\t-\t-\n%s' "$s")"
+	all="$(printf 'automatic\tauto\tnone\t-\t-\t-\n%s' "$s")"
 	try "$all" || { pw2_resume; return 1; }
 	# Stage 2A: universal carrier-agnostic presets (FDD+5G CA, TDD+5G CA, 4G-only CA) on winning network.
 	pick "$all"
 	[ "$plmn" = - ] && pre="" || pre="$label, "
 	stage1="$(base_presets | awk -F'\t' -v p="$plmn" -v n="$pre" \
-		'{ printf "%s%s\t%s\t%s\t%s\t%s\n", n, $1, $2, $3, $4, p }')"
+		'{ printf "%s%s\t%s\t%s\t%s\t%s\t%s\n", n, $1, $2, $3, $4, p, $6 }')"
 	try "$stage1" || { pw2_resume; return 1; }
 	all="$all
 $stage1"
-	# Stage 2B: strongest band pairs/singles observed across ALL passes so far (both FDD and TDD bands discovered!).
+	# Stage 2B: strongest band pairs/singles observed across passes so far (both FDD and TDD bands discovered!).
 	stage2="$(band_candidates < "$CELLS_LOG" | awk -F'\t' -v p="$plmn" -v n="$pre" \
-		'{ printf "%s%s\t%s\t%s\t%s\t%s\n", n, $1, $2, $3, $4, p }')"
+		'{ printf "%s%s\t%s\t%s\t%s\t%s\t%s\n", n, $1, $2, $3, $4, p, $6 }')"
 	if [ -n "$stage2" ]; then
 		try "$stage2" || { pw2_resume; return 1; }
 		all="$all
 $stage2"
 	fi
+	# Stage 2C: per-EARFCN frequency benchmarking (top 4 strongest distinct EARFCNs seen across all cells).
+	# Widen AT+EPBSE back to all bands once before locking individual EARFCNs so band-lock transitions never stall cell locks.
+	stage3="$(earfcn_candidates < "$CELLS_LOG" | awk -F'\t' -v p="$plmn" -v n="$pre" \
+		'{ printf "%s%s\t%s\t%s\t%s\t%s\t%s\n", n, $1, $2, $3, $4, p, $6 }')"
+	if [ -n "$stage3" ]; then
+		apply auto none - "$plmn" -
+		wait_up || true
+		try "$stage3" || { pw2_resume; return 1; }
+		all="$all
+$stage3"
+	fi
 	pick "$all"
 	fast="$(fastest < "$OUT")"
-	apply "$mode" "$lte" "$bands" "$plmn"
-	wait_up || { label=automatic; apply auto none - -; }
+	apply "$mode" "$lte" "$bands" "$plmn" "$celllock"
+	wait_up || { label=automatic; apply auto none - - -; }
 	printf 'best\t%s\n' "${win:+$label}" >> "$OUT"
 	[ -n "$fast" ] && printf 'fastest\t%s\n' "$fast" >> "$OUT"
 	persist_results
@@ -306,7 +352,7 @@ $stage2"
 }
 
 apply_candidate() {
-	local want="$1" src line label mode lte bands plmn
+	local want="$1" src line label mode lte bands plmn celllock
 	[ -n "$want" ] || { echo 'candidate label required' >&2; return 1; }
 	uncommitted && return 1
 	src=""
@@ -317,15 +363,16 @@ apply_candidate() {
 	[ -n "$line" ] || { echo "candidate not found: $want" >&2; return 1; }
 	ROAM_PREF="$(uci -q get "network.$IF.roaming")"
 	[ "$ROAM_PREF" = "1" ] || ROAM_PREF="0"
-	IFS='	' read -r label mode lte bands plmn <<EOF
+	IFS='	' read -r label mode lte bands plmn celllock <<EOF
 $line
 EOF
-	apply "$mode" "$lte" "$bands" "$plmn"
+	[ -n "$celllock" ] || celllock='-'
+	apply "$mode" "$lte" "$bands" "$plmn" "$celllock"
 	for f in "$OUT" "$LAST"; do
 		[ -s "$f" ] || continue
 		awk -F'\t' -v l="$label" '$1 != "best" { print } END { printf "best\t%s\n", l }' "$f" > "$f.tmp" && mv -f "$f.tmp" "$f"
 	done
-	logger -t x28-autotune "user locked candidate: $label (mode=$mode lte=$lte bands=$bands plmn=$plmn roaming=$ROAM_PREF)"
+	logger -t x28-autotune "user locked candidate: $label (mode=$mode lte=$lte bands=$bands plmn=$plmn celllock=$celllock roaming=$ROAM_PREF)"
 }
 
 uncommitted() {
@@ -364,12 +411,19 @@ stop() {
 
 selftest() {
 	got=$(printf 'rat\tlte_ca\nserving\t1500:496\t3\t-82.0\t-10.0\ncell\t1500:134\t3\t-89.0\t-17.5\ncell\t2850:105\t7\t-110.0\t-18.5\ncell\t300:1\t1\t-95.5\t-12\nnrcell\t650000:134\tn78\t?\t?\ncell\t9:9\t?\t?\t?\n' | candidates | tr '\t\n' '|;')
-	want='automatic|auto|none|-|-;4G+5G FDD + CA|auto|allow|1 3 5 7 8 20 28 32|-;4G+5G TDD + CA|auto|allow|38 40 41 42 43|-;4G only (CA)|4g|none|-|-;4G+5G bands 3+1|auto|allow|3 1|-;4G+5G bands 3+7|auto|allow|3 7|-;4G+5G bands 1+7|auto|allow|1 7|-;4G+5G band 3|auto|allow|3|-;4G+5G band 1|auto|allow|1|-;4G+5G band 7|auto|allow|7|-;'
+	want='automatic|auto|none|-|-|-;4G+5G FDD + CA|auto|allow|1 3 5 7 8 20 28 32|-|-;4G+5G TDD + CA|auto|allow|38 40 41 42 43|-|-;4G only (CA)|4g|none|-|-|-;4G+5G bands 3+1|auto|allow|3 1|-|-;4G+5G bands 3+7|auto|allow|3 7|-|-;4G+5G bands 1+7|auto|allow|1 7|-|-;4G+5G band 3|auto|allow|3|-|-;4G+5G band 1|auto|allow|1|-|-;4G+5G band 7|auto|allow|7|-|-;'
 	[ "$got" = "$want" ] || { echo "candidates got $got"; return 1; }
+	# Multi-EARFCN single-band operator test (e.g. Zitel Band 42: 42490 / 42690 / 42890)
+	got=$(printf 'serving\t42490:12\t42\t-92.0\t-11.0\ncell\t42690:34\t42\t-88.5\t-10.0\ncell\t42890:56\t42\t-95.0\t-13.0\ncell\t42490:99\t42\t-98.0\t-14.0\n' | earfcn_candidates | tr '\t\n' '|;')
+	want='EARFCN 42690 (B42)|auto|none|-|-|42690;EARFCN 42490 (B42)|auto|none|-|-|42490;EARFCN 42890 (B42)|auto|none|-|-|42890;'
+	[ "$got" = "$want" ] || { echo "earfcn_candidates got $got"; return 1; }
+	# Single-EARFCN tower should emit nothing (avoid redundant test)
+	got=$(printf 'serving\t42490:12\t42\t-92.0\t-11.0\ncell\t42490:99\t42\t-98.0\t-14.0\n' | earfcn_candidates)
+	[ -z "$got" ] || { echo "single earfcn should be empty, got $got"; return 1; }
 	got=$(printf '43235\tIrancell\t7\t1\n43211\t43211\t7\t2\n43211\t43211\t7\t2\n43299\tX\t2\t1\n43298\tY\t7\t3\n' | operators | tr '\t\n' '|;')
-	[ "$got" = 'network Irancell (43235)|auto|none|-|43235;network 43211|auto|none|-|43211;' ] || { echo "operators got $got"; return 1; }
-	got=$(printf 'automatic\t12.5\tlte\t-82\n4G only (CA)\t12.5\tlte\t-82\n4G+5G FDD + CA\t72.1\tendc\t-87\n' | best)
-	[ "$got" = '4G+5G FDD + CA' ] || { echo "best got $got"; return 1; }
+	[ "$got" = 'network Irancell (43235)|auto|none|-|43235|-;network 43211|auto|none|-|43211|-;' ] || { echo "operators got $got"; return 1; }
+	got=$(printf 'automatic\t12.5\tlte\t-82\nEARFCN 42690 (B42)\t84.0\tlte_ca\t-88\n' | best)
+	[ "$got" = 'EARFCN 42690 (B42)' ] || { echo "best earfcn got $got"; return 1; }
 	got=$(printf 'automatic\t50.0\n4G only (CA)\t55.0\n' | best)
 	[ "$got" = automatic ] || { echo "best under margin got $got"; return 1; }
 	got=$(printf 'automatic\t50.0\n4G only (CA)\t55.0\n' | fastest)

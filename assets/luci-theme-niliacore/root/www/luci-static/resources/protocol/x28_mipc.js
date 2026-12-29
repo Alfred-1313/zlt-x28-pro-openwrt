@@ -287,7 +287,7 @@ return network.registerProtocol('x28_mipc', {
    });
   };
   option = section.taboption('carrier', form.Button, 'autotune', _('Auto-tune'),
-   _('Tests automatic mode, 4G only, and seen 4G band combinations directly over the cellular link (bypassing proxy/VPN) while keeping your current roaming setting. After testing, displays a ranked speed table so you can apply and lock the winning band or restore your previous settings.'));
+   _('Tests automatic mode, 4G+5G FDD/TDD Carrier Aggregation presets, seen band pairs, and each detected nearby EARFCN directly over the cellular link (bypassing proxy/VPN) while keeping your current roaming setting. After testing, displays a ranked speed table so you can apply and lock the winning band or EARFCN, or restore your previous settings.'));
   option.inputtitle = _('Auto-tune');
   option.inputstyle = 'apply';
   option.onclick = function() {
