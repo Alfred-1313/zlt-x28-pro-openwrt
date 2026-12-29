@@ -1,13 +1,25 @@
 #!/usr/bin/lua
--- NiliaCore X28 Pro Suite — 1-Click ProtonVPN / WireGuard -> PassWall 2 Iran Shunt Manager
--- Parses standard WireGuard .conf files, writes native Xray WireGuard outbound nodes
--- directly into PassWall 2 (no kernel wg0 interface or firewall zone needed), binds to
--- iran_shunt so Iranian Direct & AdBlock rules keep working, and runs live isolated Xray probes.
+-- NiliaCore X28 Pro Suite — 1-Click ProtonVPN API & WireGuard -> PassWall 2 Iran Shunt Manager
+-- Supports:
+--   1. Direct ProtonVPN Account API (via SHA-256 verified protonvpn-wg-confgen ARM64 binary):
+--      login once (SRP-6a, 30-day session, password NEVER persisted), list live servers/countries,
+--      auto-fetch lowest-load WireGuard configs, and bind straight to PassWall 2 iran_shunt!
+--   2. Manual WireGuard .conf import (single or multi-file) for ProtonVPN, Mullvad, WARP, etc.
+--   3. Native PassWall 2 Xray WireGuard outbound nodes (noKernelTun = true, zero wg0/firewall hacks).
+--   4. Isolated temporary Xray live handshake + HTTP 204 latency probes without disrupting traffic.
 
 local jsonc = require "luci.jsonc"
 local uci   = require "luci.model.uci".cursor()
 local sys   = require "luci.sys"
 local nixio = require "nixio"
+
+local PV_BIN    = "/usr/bin/protonvpn-wg-confgen"
+local PV_VER    = "0.20.0"
+local PV_URL    = "https://github.com/hatemosphere/protonvpn-wg-confgen/releases/download/v0.20.0/protonvpn-wg-confgen_0.20.0_linux_arm64.tar.gz"
+local PV_SHA256 = "441a0627ac407ec010eceaaabea317db3f1cc8e7ff56490fd014f7139059e8bc"
+local PV_DIR    = "/etc/x28-proton"
+local PV_ACCT   = PV_DIR .. "/account.json"
+local PV_SRVS   = PV_DIR .. "/servers.json"
 
 local function out(tbl)
 	io.write(jsonc.stringify(tbl) .. "\n")
@@ -15,6 +27,33 @@ end
 
 local function trim(s)
 	return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function sh_quote(s)
+	return "'" .. tostring(s or ""):gsub("'", "'\\''") .. "'"
+end
+
+local function file_exists(p)
+	local f = io.open(p, "r")
+	if f then f:close(); return true end
+	return false
+end
+
+local function read_file(p)
+	local f = io.open(p, "r")
+	if not f then return nil end
+	local d = f:read("*a")
+	f:close()
+	return d
+end
+
+local function write_file(p, data, mode)
+	local f = io.open(p, "w")
+	if not f then return false end
+	f:write(data or "")
+	f:close()
+	if mode then sys.call("chmod " .. mode .. " " .. sh_quote(p) .. " 2>/dev/null") end
+	return true
 end
 
 local function b64decode(data)
@@ -46,7 +85,6 @@ local function clean_remark(filename, fallback_ep)
 	local name = trim(filename or "")
 	if name ~= "" then
 		name = name:gsub("%.conf$", ""):gsub("%.txt$", "")
-		-- Make ProtonVPN filenames crisp: nl-free-104.protonvpn.udp -> ProtonVPN · NL-FREE-104
 		local pv = name:match("^([%w%-]+)%.protonvpn")
 		if pv then
 			return "ProtonVPN · " .. pv:upper()
@@ -60,13 +98,19 @@ local function parse_wg_conf(text, filename, custom_name, group_name)
 	local section = ""
 	local priv, pub, psk, endpoint, mtu, keepalive, dns_str
 	local addrs = {}
-	local comment_hint = nil
+	local comment_name, comment_city, comment_country, comment_load
 
 	for raw_line in (tostring(text or "") .. "\n"):gmatch("([^\r\n]*)\r?\n") do
 		local line = trim(raw_line)
 		if line:sub(1, 1) == "#" then
-			local hint = line:match("^#%s*Key for%s+(.+)$") or line:match("^#%s*Server:%s*(.+)$")
-			if hint and not comment_hint then comment_hint = trim(hint) end
+			local n = line:match("^#%s*%-%s*Name:%s*(.+)$")
+			if n then comment_name = trim(n) end
+			local c = line:match("^#%s*%-%s*City:%s*(.+)$")
+			if c then comment_city = trim(c) end
+			local co = line:match("^#%s*%-%s*Country:%s*(.+)$")
+			if co then comment_country = trim(co) end
+			local ld = line:match("^#%s*%-%s*Load:%s*(.+)$")
+			if ld then comment_load = trim(ld) end
 		elseif line:match("^%[.+%]$") then
 			section = line:sub(2, -2):lower()
 		elseif line ~= "" then
@@ -112,15 +156,16 @@ local function parse_wg_conf(text, filename, custom_name, group_name)
 
 	local remark = trim(custom_name or "")
 	if remark == "" then
-		remark = clean_remark(filename, host)
-		if (not filename or filename == "") and comment_hint then
-			remark = "ProtonVPN · " .. comment_hint
+		if comment_name then
+			remark = "ProtonVPN · " .. comment_name .. (comment_city and (" (" .. comment_city .. ")") or "")
+		else
+			remark = clean_remark(filename, host)
 		end
 	end
 
 	local grp = trim(group_name or "")
 	if grp == "" then
-		if (filename and filename:lower():find("proton")) or remark:lower():find("proton") or (addrs[1] == "10.2.0.2/32") then
+		if comment_name or (filename and filename:lower():find("proton")) or remark:lower():find("proton") or (addrs[1] == "10.2.0.2/32") then
 			grp = "ProtonVPN"
 		else
 			grp = "WireGuard"
@@ -138,7 +183,11 @@ local function parse_wg_conf(text, filename, custom_name, group_name)
 		local_address = addrs,
 		mtu = (mtu and mtu:match("^%d+$")) and mtu or "1420",
 		keepalive = (keepalive and keepalive:match("^%d+$")) and keepalive or "25",
-		dns = dns_str
+		dns = dns_str,
+		server_name = comment_name,
+		city = comment_city,
+		country = comment_country,
+		load = comment_load
 	}, nil
 end
 
@@ -179,6 +228,495 @@ end
 local function restart_passwall2()
 	sys.call("/etc/init.d/passwall2 restart >/dev/null 2>&1")
 end
+
+local function upsert_wg_node(parsed, activate)
+	local existing_id = nil
+	uci:foreach("passwall2", "nodes", function(s)
+		if not existing_id and s.protocol == "wireguard" and s.address == parsed.address and tostring(s.port) == tostring(parsed.port) and s.wireguard_public_key == parsed.public_key then
+			existing_id = s[".name"]
+		end
+	end)
+
+	math.randomseed(os.time() + (nixio.getpid and nixio.getpid() or 1))
+	local sec_id = existing_id
+	local updated = false
+	if sec_id then
+		updated = true
+	else
+		sec_id = sanitize_id("wg_")
+		while uci:get("passwall2", sec_id) do
+			sec_id = sanitize_id("wg_")
+		end
+		uci:section("passwall2", "nodes", sec_id, {})
+	end
+
+	uci:set("passwall2", sec_id, "type", "Xray")
+	uci:set("passwall2", sec_id, "protocol", "wireguard")
+	uci:set("passwall2", sec_id, "remarks", parsed.remarks)
+	uci:set("passwall2", sec_id, "group", parsed.group)
+	uci:set("passwall2", sec_id, "address", parsed.address)
+	uci:set("passwall2", sec_id, "port", parsed.port)
+	uci:set("passwall2", sec_id, "wireguard_secret_key", parsed.secret_key)
+	uci:set("passwall2", sec_id, "wireguard_public_key", parsed.public_key)
+	if parsed.preshared_key then
+		uci:set("passwall2", sec_id, "wireguard_preSharedKey", parsed.preshared_key)
+	else
+		uci:delete("passwall2", sec_id, "wireguard_preSharedKey")
+	end
+	uci:set_list("passwall2", sec_id, "wireguard_local_address", parsed.local_address)
+	uci:set("passwall2", sec_id, "wireguard_mtu", parsed.mtu)
+	uci:set("passwall2", sec_id, "wireguard_keepAlive", parsed.keepalive)
+
+	if activate then
+		ensure_iran_shunt()
+		uci:set("passwall2", "iran_shunt", "default_node", sec_id)
+		local gsec = get_global_section()
+		if gsec then
+			uci:set("passwall2", gsec, "node", "iran_shunt")
+			uci:set("passwall2", gsec, "enabled", "1")
+		end
+	end
+
+	uci:commit("passwall2")
+	if activate then
+		restart_passwall2()
+	end
+	return sec_id, updated
+end
+
+-- ── ProtonVPN API Helpers ──────────────────────────────────────────
+
+local function ensure_pv_dir()
+	sys.call("mkdir -p " .. sh_quote(PV_DIR) .. " && chmod 700 " .. sh_quote(PV_DIR))
+end
+
+local function is_pv_cli_installed()
+	return sys.call("test -x " .. sh_quote(PV_BIN)) == 0
+end
+
+local function install_pv_cli()
+	if is_pv_cli_installed() then return true, nil end
+	local tmp = "/tmp/x28-pv-inst-" .. (nixio.getpid and nixio.getpid() or os.time())
+	local cmd = string.format(
+		"mkdir -p %s && curl -sSL --connect-timeout 15 --max-time 90 %s -o %s/pv.tar.gz && " ..
+		"GOT=$(sha256sum %s/pv.tar.gz | awk '{print $1}') && " ..
+		"[ \"$GOT\" = %s ] && tar -xzf %s/pv.tar.gz -C %s && " ..
+		"cp -f %s/protonvpn-wg-confgen %s && chmod 755 %s && rm -rf %s",
+		sh_quote(tmp), sh_quote(PV_URL), sh_quote(tmp),
+		sh_quote(tmp), sh_quote(PV_SHA256), sh_quote(tmp), sh_quote(tmp),
+		sh_quote(tmp), sh_quote(PV_BIN), sh_quote(PV_BIN), sh_quote(tmp)
+	)
+	local rc = sys.call(cmd .. " >/dev/null 2>&1")
+	if rc ~= 0 or not is_pv_cli_installed() then
+		sys.call("rm -rf " .. sh_quote(tmp))
+		return false, "Failed to download or SHA-256 verify protonvpn-wg-confgen v" .. PV_VER
+	end
+	return true, nil
+end
+
+local function load_pv_account()
+	local raw = read_file(PV_ACCT)
+	if not raw then return nil end
+	local parsed = jsonc.parse(raw)
+	if type(parsed) == "table" and parsed.username and parsed.username ~= "" then
+		return parsed
+	end
+	return nil
+end
+
+local function summarize_servers(raw_json)
+	local list = jsonc.parse(raw_json or "")
+	if type(list) ~= "table" then return {}, {} end
+
+	local by_country = {}
+	local compact = {}
+	for _, s in ipairs(list) do
+		local online = false
+		if type(s.endpoints) == "table" then
+			for _, ep in ipairs(s.endpoints) do
+				if ep.online then online = true; break end
+			end
+		end
+		if online then
+			local cc = tostring(s.country or "??")
+			if not by_country[cc] then
+				by_country[cc] = { code = cc, count = 0, min_load = 100, tier = s.tier or "Free" }
+			end
+			by_country[cc].count = by_country[cc].count + 1
+			local ld = tonumber(s.load) or 100
+			if ld < by_country[cc].min_load then by_country[cc].min_load = ld end
+			compact[#compact + 1] = {
+				name = s.name,
+				country = cc,
+				city = s.city or "",
+				tier = s.tier or "Free",
+				load = ld,
+				score = tonumber(s.score) or 99
+			}
+		end
+	end
+
+	table.sort(compact, function(a, b)
+		if a.load ~= b.load then return a.load < b.load end
+		return a.score < b.score
+	end)
+
+	local countries = {}
+	for _, v in pairs(by_country) do countries[#countries + 1] = v end
+	table.sort(countries, function(a, b)
+		if a.count ~= b.count then return a.count > b.count end
+		return a.code < b.code
+	end)
+
+	return countries, compact
+end
+
+local function get_proton_api_status()
+	local acct = load_pv_account()
+	local has_session = (sys.call("find " .. sh_quote(PV_DIR) .. " -name '*session*' 2>/dev/null | grep -q .") == 0)
+	local countries, servers = {}, {}
+	if acct and file_exists(PV_SRVS) then
+		countries, servers = summarize_servers(read_file(PV_SRVS))
+	end
+	return {
+		cli_installed = is_pv_cli_installed(),
+		cli_version = PV_VER,
+		logged_in = (acct ~= nil and has_session),
+		username = acct and acct.username or "",
+		default_countries = acct and acct.default_countries or "NL,CH,NO,RO,PL",
+		updated_at = acct and acct.updated_at or "",
+		total_servers = #servers,
+		countries = countries,
+		servers = servers
+	}
+end
+
+local function cmd_pv_install()
+	local ok, err = install_pv_cli()
+	if not ok then
+		out({ ok = false, error = err })
+		return
+	end
+	out({ ok = true, installed = true, version = PV_VER })
+end
+
+local function cmd_pv_login(b64_arg)
+	local payload = jsonc.parse(b64decode(b64_arg))
+	if type(payload) ~= "table" or trim(payload.username) == "" or tostring(payload.password or "") == "" then
+		out({ ok = false, error = "Username and password are required" })
+		return
+	end
+
+	local ok_inst, err_inst = install_pv_cli()
+	if not ok_inst then
+		out({ ok = false, error = err_inst })
+		return
+	end
+
+	ensure_pv_dir()
+	local pid = nixio.getpid and nixio.getpid() or os.time()
+	local pw_file  = "/tmp/x28-pv-pw-" .. pid
+	local out_file = "/tmp/x28-pv-out-" .. pid
+	local err_file = "/tmp/x28-pv-err-" .. pid
+
+	write_file(pw_file, tostring(payload.password), "600")
+
+	local extra = ""
+	if trim(payload.hv_token) ~= "" then
+		extra = extra .. " --hv-token " .. sh_quote(trim(payload.hv_token))
+		if trim(payload.hv_type) ~= "" then
+			extra = extra .. " --hv-type " .. sh_quote(trim(payload.hv_type))
+		end
+	end
+
+	local cmd = string.format(
+		"XDG_CONFIG_HOME=%s HOME=%s %s --username %s --password-stdin --clear-session --list-servers --p2p-only=false --json%s < %s > %s 2> %s",
+		sh_quote(PV_DIR), sh_quote(PV_DIR), sh_quote(PV_BIN),
+		sh_quote(trim(payload.username)), extra,
+		sh_quote(pw_file), sh_quote(out_file), sh_quote(err_file)
+	)
+	local rc = sys.call(cmd)
+	-- Immediately destroy password temp file
+	sys.call("rm -f " .. sh_quote(pw_file))
+
+	local stdout_s = read_file(out_file) or ""
+	local stderr_s = read_file(err_file) or ""
+	sys.call("rm -f " .. sh_quote(out_file) .. " " .. sh_quote(err_file))
+
+	if rc ~= 0 or trim(stdout_s) == "" then
+		local needs_hv = (stderr_s:find("9001") ~= nil or stderr_s:lower():find("human verification") ~= nil)
+		local needs_2fa = (stderr_s:lower():find("2fa") ~= nil or stderr_s:lower():find("two%-factor") ~= nil)
+		out({
+			ok = false,
+			needs_hv = needs_hv,
+			needs_2fa = needs_2fa,
+			error = trim(stderr_s) ~= "" and trim(stderr_s) or "ProtonVPN authentication failed"
+		})
+		return
+	end
+
+	write_file(PV_SRVS, stdout_s, "600")
+	local countries, servers = summarize_servers(stdout_s)
+	local def_c = trim(payload.countries)
+	if def_c == "" then
+		def_c = (#countries > 0) and countries[1].code or "NL"
+	end
+	write_file(PV_ACCT, jsonc.stringify({
+		username = trim(payload.username),
+		default_countries = def_c,
+		updated_at = os.date("%Y-%m-%d %H:%M")
+	}), "600")
+
+	out({
+		ok = true,
+		username = trim(payload.username),
+		total_servers = #servers,
+		countries = countries,
+		servers = servers
+	})
+end
+
+local function cmd_pv_servers(refresh_flag)
+	local acct = load_pv_account()
+	if not acct then
+		out({ ok = false, error = "Not logged into ProtonVPN" })
+		return
+	end
+
+	if refresh_flag == "1" or not file_exists(PV_SRVS) then
+		if not is_pv_cli_installed() then
+			out({ ok = false, error = "ProtonVPN CLI not installed" })
+			return
+		end
+		local pid = nixio.getpid and nixio.getpid() or os.time()
+		local out_file = "/tmp/x28-pv-srvs-" .. pid
+		local err_file = "/tmp/x28-pv-serr-" .. pid
+		local cmd = string.format(
+			"XDG_CONFIG_HOME=%s HOME=%s %s --username %s --list-servers --p2p-only=false --json </dev/null > %s 2> %s",
+			sh_quote(PV_DIR), sh_quote(PV_DIR), sh_quote(PV_BIN),
+			sh_quote(acct.username), sh_quote(out_file), sh_quote(err_file)
+		)
+		local rc = sys.call(cmd)
+		local stdout_s = read_file(out_file) or ""
+		local stderr_s = read_file(err_file) or ""
+		sys.call("rm -f " .. sh_quote(out_file) .. " " .. sh_quote(err_file))
+
+		if rc ~= 0 or trim(stdout_s) == "" then
+			out({ ok = false, error = trim(stderr_s) ~= "" and trim(stderr_s) or "Session expired or API unreachable" })
+			return
+		end
+		write_file(PV_SRVS, stdout_s, "600")
+		acct.updated_at = os.date("%Y-%m-%d %H:%M")
+		write_file(PV_ACCT, jsonc.stringify(acct), "600")
+	end
+
+	local countries, servers = summarize_servers(read_file(PV_SRVS))
+	out({
+		ok = true,
+		username = acct.username,
+		updated_at = acct.updated_at or "",
+		total_servers = #servers,
+		countries = countries,
+		servers = servers
+	})
+end
+
+local function probe_wg_endpoint(secret_key, local_addrs, pub_key, ep_host, ep_port, psk, mtu, keepalive)
+	local pid = nixio.getpid and nixio.getpid() or math.random(10000, 50000)
+	local port = 19800 + ((pid + math.random(1, 90)) % 180)
+	local cfg_path = "/tmp/x28-wg-probe-" .. pid .. "-" .. port .. ".json"
+
+	local addrs = local_addrs
+	if type(addrs) == "string" then addrs = { addrs }
+	elseif type(addrs) ~= "table" or #addrs == 0 then addrs = { "10.2.0.2/32" } end
+
+	local host = tostring(ep_host or "")
+	if host:find(":") and not host:match("^%[") then host = "[" .. host .. "]" end
+	local endpoint = host .. ":" .. tostring(ep_port or "51820")
+
+	local peer = { publicKey = pub_key, endpoint = endpoint }
+	if psk and psk ~= "" then peer.preSharedKey = psk end
+	if keepalive and tonumber(keepalive) then peer.keepAlive = tonumber(keepalive) end
+
+	local cfg = {
+		log = { loglevel = "none" },
+		inbounds = {
+			{ listen = "127.0.0.1", port = port, protocol = "socks", settings = { udp = false } }
+		},
+		outbounds = {
+			{
+				protocol = "wireguard",
+				settings = {
+					secretKey = secret_key,
+					address = addrs,
+					peers = { peer },
+					mtu = tonumber(mtu) or 1420,
+					noKernelTun = true
+				}
+			}
+		}
+	}
+
+	write_file(cfg_path, jsonc.stringify(cfg), "600")
+
+	local sh_cmd = string.format(
+		"(/usr/bin/xray run -c %s >/dev/null 2>&1 & XPID=$!; " ..
+		"sleep 1; " ..
+		"RES=$(curl -4 -sS -o /dev/null -w '%%{http_code} %%{time_total}' --socks5-hostname 127.0.0.1:%d --connect-timeout 4 --max-time 6 http://www.gstatic.com/generate_204 2>/dev/null); " ..
+		"kill $XPID 2>/dev/null; wait $XPID 2>/dev/null; rm -f %s; echo \"$RES\")",
+		sh_quote(cfg_path), port, sh_quote(cfg_path)
+	)
+	local res = trim(sys.exec(sh_cmd))
+	local code_s, sec_s = res:match("^(%d+)%s+([%d%.]+)$")
+	local code = tonumber(code_s) or 0
+	local ms = sec_s and math.floor(tonumber(sec_s) * 1000 + 0.5) or 0
+	return (code == 204 or code == 200), code, ms
+end
+
+local function cmd_pv_fetch(b64_arg)
+	local acct = load_pv_account()
+	if not acct then
+		out({ ok = false, error = "Please sign in to ProtonVPN first" })
+		return
+	end
+	if not is_pv_cli_installed() then
+		out({ ok = false, error = "ProtonVPN CLI not installed" })
+		return
+	end
+
+	local payload = jsonc.parse(b64decode(b64_arg)) or {}
+	local server    = trim(payload.server or "")
+	local countries = trim(payload.countries or "")
+	local activate  = (payload.activate == true or payload.activate == 1 or payload.activate == "1")
+	local persistent = (payload.persistent == true or payload.persistent == 1 or payload.persistent == "1")
+	local netshield = tonumber(payload.netshield) or 0
+	if netshield < 0 or netshield > 2 then netshield = 0 end
+
+	if server == "" and countries == "" then
+		countries = acct.default_countries or "NL"
+	end
+
+	local pid = nixio.getpid and nixio.getpid() or os.time()
+	local conf_file = "/tmp/x28-pv-gen-" .. pid .. ".conf"
+	local err_file  = "/tmp/x28-pv-gerr-" .. pid
+
+	local target_flag
+	if server ~= "" then
+		target_flag = "--server " .. sh_quote(server)
+	else
+		target_flag = "--countries " .. sh_quote(countries)
+	end
+
+	local save_flag = persistent and ("--duration 365d --device-name " .. sh_quote("NiliaCore-X28-" .. (server ~= "" and server or countries))) or "--no-save"
+
+	local cmd = string.format(
+		"XDG_CONFIG_HOME=%s HOME=%s %s --username %s %s --p2p-only=false --accelerator --netshield %d %s --output %s </dev/null > %s 2>&1",
+		sh_quote(PV_DIR), sh_quote(PV_DIR), sh_quote(PV_BIN),
+		sh_quote(acct.username), target_flag, netshield, save_flag,
+		sh_quote(conf_file), sh_quote(err_file)
+	)
+	local rc = sys.call(cmd)
+	local log_s = read_file(err_file) or ""
+	local conf_s = read_file(conf_file)
+	sys.call("rm -f " .. sh_quote(conf_file) .. " " .. sh_quote(err_file))
+
+	if rc ~= 0 or not conf_s or trim(conf_s) == "" then
+		out({ ok = false, error = trim(log_s) ~= "" and trim(log_s) or "Failed to generate ProtonVPN WireGuard config" })
+		return
+	end
+
+	local parsed, perr = parse_wg_conf(conf_s, "", "", "ProtonVPN")
+	if not parsed then
+		out({ ok = false, error = "Parsed config error: " .. tostring(perr) })
+		return
+	end
+
+	-- Smart Anti-Censorship Auto-Hunt: verify reachability via isolated Xray probe.
+	-- If in Auto mode and the initial IP is blocked on the local ISP, automatically
+	-- hunt across different /16 subnets using the same fresh Proton PrivateKey!
+	local verified, _, probe_ms = probe_wg_endpoint(
+		parsed.secret_key, parsed.local_address, parsed.public_key,
+		parsed.address, parsed.port, parsed.preshared_key, parsed.mtu, parsed.keepalive
+	)
+	local skipped = 0
+
+	if not verified and server == "" and file_exists(PV_SRVS) then
+		local wanted = {}
+		for cc in countries:gmatch("[^,%s]+") do wanted[cc:upper()] = true end
+		local raw_list = jsonc.parse(read_file(PV_SRVS) or "") or {}
+		local seen_pfx = {}
+		local first_pfx = tostring(parsed.address):match("^(%d+%.%d+)%.")
+		if first_pfx then seen_pfx[first_pfx] = true end
+
+		local cands = {}
+		for _, srv in ipairs(raw_list) do
+			if wanted[tostring(srv.country or ""):upper()] and type(srv.endpoints) == "table" and srv.endpoints[1] and srv.endpoints[1].online then
+				local ep = srv.endpoints[1]
+				local pfx = tostring(ep.entry_ip or ""):match("^(%d+%.%d+)%.")
+				if pfx and not seen_pfx[pfx] and ep.public_key and ep.public_key ~= "" then
+					seen_pfx[pfx] = true
+					cands[#cands + 1] = {
+						name = srv.name, country = srv.country, city = srv.city or "",
+						load = tonumber(srv.load) or 100, ip = ep.entry_ip, pub = ep.public_key
+					}
+				end
+			end
+		end
+		table.sort(cands, function(a, b) return a.load < b.load end)
+
+		for i = 1, math.min(#cands, 5) do
+			local c = cands[i]
+			skipped = skipped + 1
+			local ok_p, _, ms_p = probe_wg_endpoint(
+				parsed.secret_key, parsed.local_address, c.pub,
+				c.ip, parsed.port, parsed.preshared_key, parsed.mtu, parsed.keepalive
+			)
+			if ok_p then
+				parsed.address = c.ip
+				parsed.public_key = c.pub
+				parsed.server_name = c.name
+				parsed.country = c.country
+				parsed.city = c.city
+				parsed.load = tostring(c.load) .. "%"
+				parsed.remarks = "ProtonVPN · " .. c.name .. (c.city ~= "" and (" (" .. c.city .. ")") or "")
+				verified = true
+				probe_ms = ms_p
+				break
+			end
+		end
+	end
+
+	if countries ~= "" and countries ~= acct.default_countries then
+		acct.default_countries = countries
+		write_file(PV_ACCT, jsonc.stringify(acct), "600")
+	end
+
+	local sec_id, updated = upsert_wg_node(parsed, activate)
+	out({
+		ok = true,
+		activated = activate,
+		verified = verified,
+		probe_ms = probe_ms,
+		skipped_blocked = skipped,
+		node = {
+			id = sec_id,
+			remarks = parsed.remarks,
+			endpoint = parsed.address .. ":" .. parsed.port,
+			server_name = parsed.server_name or "",
+			country = parsed.country or "",
+			city = parsed.city or "",
+			load = parsed.load or "",
+			updated = updated
+		}
+	})
+end
+
+local function cmd_pv_logout()
+	sys.call("rm -rf " .. sh_quote(PV_DIR) .. "/* " .. sh_quote(PV_DIR) .. "/.[!.]* 2>/dev/null")
+	out({ ok = true })
+end
+
+-- ── Core PassWall 2 WireGuard Shunt Commands ───────────────────────
 
 local function cmd_status()
 	local gsec = get_global_section()
@@ -229,7 +767,8 @@ local function cmd_status()
 		active_id = active_id,
 		active_remark = active_remark,
 		active_proto = active_proto,
-		nodes = nodes
+		nodes = nodes,
+		proton_api = get_proton_api_status()
 	})
 end
 
@@ -245,53 +784,12 @@ local function cmd_import(b64_arg)
 	local imported = {}
 	local errors = {}
 
-	-- Build existing endpoint+pubkey map for clean in-place update (dedup)
-	local existing = {}
-	uci:foreach("passwall2", "nodes", function(s)
-		if s.protocol == "wireguard" and s.address and s.port and s.wireguard_public_key then
-			local key = tostring(s.address) .. ":" .. tostring(s.port) .. "|" .. tostring(s.wireguard_public_key)
-			existing[key] = s[".name"]
-		end
-	end)
-
-	math.randomseed(os.time() + (nixio.getpid and nixio.getpid() or 1))
-
 	for idx, item in ipairs(payload.items) do
 		local parsed, err = parse_wg_conf(item.conf, item.filename, item.name, item.group)
 		if not parsed then
 			errors[#errors + 1] = (item.filename or ("#" .. idx)) .. ": " .. tostring(err)
 		else
-			local dedup_key = parsed.address .. ":" .. parsed.port .. "|" .. parsed.public_key
-			local sec_id = existing[dedup_key]
-			local updated = false
-			if sec_id then
-				updated = true
-			else
-				sec_id = sanitize_id("wg_")
-				while uci:get("passwall2", sec_id) do
-					sec_id = sanitize_id("wg_")
-				end
-				uci:section("passwall2", "nodes", sec_id, {})
-			end
-
-			uci:set("passwall2", sec_id, "type", "Xray")
-			uci:set("passwall2", sec_id, "protocol", "wireguard")
-			uci:set("passwall2", sec_id, "remarks", parsed.remarks)
-			uci:set("passwall2", sec_id, "group", parsed.group)
-			uci:set("passwall2", sec_id, "address", parsed.address)
-			uci:set("passwall2", sec_id, "port", parsed.port)
-			uci:set("passwall2", sec_id, "wireguard_secret_key", parsed.secret_key)
-			uci:set("passwall2", sec_id, "wireguard_public_key", parsed.public_key)
-			if parsed.preshared_key then
-				uci:set("passwall2", sec_id, "wireguard_preSharedKey", parsed.preshared_key)
-			else
-				uci:delete("passwall2", sec_id, "wireguard_preSharedKey")
-			end
-			uci:set_list("passwall2", sec_id, "wireguard_local_address", parsed.local_address)
-			uci:set("passwall2", sec_id, "wireguard_mtu", parsed.mtu)
-			uci:set("passwall2", sec_id, "wireguard_keepAlive", parsed.keepalive)
-
-			existing[dedup_key] = sec_id
+			local sec_id, updated = upsert_wg_node(parsed, false)
 			imported[#imported + 1] = {
 				id = sec_id,
 				remarks = parsed.remarks,
@@ -316,10 +814,7 @@ local function cmd_import(b64_arg)
 			uci:set("passwall2", gsec, "node", "iran_shunt")
 			uci:set("passwall2", gsec, "enabled", "1")
 		end
-	end
-
-	uci:commit("passwall2")
-	if activate then
+		uci:commit("passwall2")
 		restart_passwall2()
 	end
 
@@ -450,21 +945,14 @@ local function cmd_test(node_id)
 		}
 	}
 
-	local f = io.open(cfg_path, "w")
-	if not f then
-		out({ ok = false, id = node_id, error = "Cannot write temp probe config" })
-		return
-	end
-	f:write(jsonc.stringify(cfg))
-	f:close()
+	write_file(cfg_path, jsonc.stringify(cfg), "600")
 
-	-- Run isolated Xray instance for max 7 seconds, curl gstatic 204 through it, then clean up
 	local sh_cmd = string.format(
-		"(/usr/bin/xray run -c %q >/dev/null 2>&1 & XPID=$!; " ..
+		"(/usr/bin/xray run -c %s >/dev/null 2>&1 & XPID=$!; " ..
 		"sleep 1; " ..
 		"RES=$(curl -4 -sS -o /dev/null -w '%%{http_code} %%{time_total}' --socks5-hostname 127.0.0.1:%d --connect-timeout 5 --max-time 7 http://www.gstatic.com/generate_204 2>/dev/null); " ..
-		"kill $XPID 2>/dev/null; wait $XPID 2>/dev/null; rm -f %q; echo \"$RES\")",
-		cfg_path, port, cfg_path
+		"kill $XPID 2>/dev/null; wait $XPID 2>/dev/null; rm -f %s; echo \"$RES\")",
+		sh_quote(cfg_path), port, sh_quote(cfg_path)
 	)
 	local res = trim(sys.exec(sh_cmd))
 	local code_s, sec_s = res:match("^(%d+)%s+([%d%.]+)$")
@@ -489,6 +977,16 @@ elseif action == "delete" then
 	cmd_delete(arg[2] or "")
 elseif action == "test" then
 	cmd_test(arg[2] or "")
+elseif action == "pv-install" then
+	cmd_pv_install()
+elseif action == "pv-login" then
+	cmd_pv_login(arg[2] or "")
+elseif action == "pv-servers" then
+	cmd_pv_servers(arg[2] or "0")
+elseif action == "pv-fetch" then
+	cmd_pv_fetch(arg[2] or "")
+elseif action == "pv-logout" then
+	cmd_pv_logout()
 else
 	out({ ok = false, error = "Unknown action: " .. tostring(action) })
 end
