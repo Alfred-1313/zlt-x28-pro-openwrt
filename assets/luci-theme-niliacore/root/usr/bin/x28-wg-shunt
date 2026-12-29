@@ -20,6 +20,7 @@ local PV_SHA256 = "441a0627ac407ec010eceaaabea317db3f1cc8e7ff56490fd014f7139059e
 local PV_DIR    = "/etc/x28-proton"
 local PV_ACCT   = PV_DIR .. "/account.json"
 local PV_SRVS   = PV_DIR .. "/servers.json"
+local PV_KEY    = PV_DIR .. "/wg_key.json"
 
 local function out(tbl)
 	io.write(jsonc.stringify(tbl) .. "\n")
@@ -48,11 +49,16 @@ local function read_file(p)
 end
 
 local function write_file(p, data, mode)
-	local f = io.open(p, "w")
+	local tmp = p .. ".tmp." .. tostring(nixio.getpid and nixio.getpid() or os.time())
+	local f = io.open(tmp, "w")
 	if not f then return false end
 	f:write(data or "")
 	f:close()
-	if mode then sys.call("chmod " .. mode .. " " .. sh_quote(p) .. " 2>/dev/null") end
+	if mode then sys.call("chmod " .. mode .. " " .. sh_quote(tmp) .. " 2>/dev/null") end
+	local ok = os.rename(tmp, p)
+	if not ok then
+		sys.call("mv -f " .. sh_quote(tmp) .. " " .. sh_quote(p) .. " 2>/dev/null")
+	end
 	return true
 end
 
@@ -371,9 +377,30 @@ local function summarize_servers(raw_json)
 	return countries, compact
 end
 
+local function load_pv_key()
+	local raw = read_file(PV_KEY)
+	if not raw then return nil end
+	local parsed = jsonc.parse(raw)
+	if type(parsed) == "table" and parsed.secret_key and parsed.secret_key ~= "" then
+		return parsed
+	end
+	return nil
+end
+
+local function save_pv_key(secret_key, local_address, mtu)
+	ensure_pv_dir()
+	write_file(PV_KEY, jsonc.stringify({
+		secret_key = secret_key,
+		local_address = local_address or { "10.2.0.2/32" },
+		mtu = mtu or "1420",
+		created_at = os.date("%Y-%m-%d %H:%M")
+	}), "600")
+end
+
 local function get_proton_api_status()
 	local acct = load_pv_account()
-	local has_session = (sys.call("find " .. sh_quote(PV_DIR) .. " -name '*session*' 2>/dev/null | grep -q .") == 0)
+	local key = load_pv_key()
+	local has_session = (sys.call("find " .. sh_quote(PV_DIR) .. " -maxdepth 2 -name '*session*' 2>/dev/null | grep -q .") == 0)
 	local countries, servers = {}, {}
 	if acct and file_exists(PV_SRVS) then
 		countries, servers = summarize_servers(read_file(PV_SRVS))
@@ -381,7 +408,9 @@ local function get_proton_api_status()
 	return {
 		cli_installed = is_pv_cli_installed(),
 		cli_version = PV_VER,
-		logged_in = (acct ~= nil and has_session),
+		logged_in = (acct ~= nil and (has_session or (key ~= nil and #servers > 0))),
+		has_session = has_session,
+		has_saved_key = (key ~= nil),
 		username = acct and acct.username or "",
 		default_countries = acct and acct.default_countries or "NL,CH,NO,RO,PL",
 		updated_at = acct and acct.updated_at or "",
@@ -446,11 +475,15 @@ local function cmd_pv_login(b64_arg)
 	if rc ~= 0 or trim(stdout_s) == "" then
 		local needs_hv = (stderr_s:find("9001") ~= nil or stderr_s:lower():find("human verification") ~= nil)
 		local needs_2fa = (stderr_s:lower():find("2fa") ~= nil or stderr_s:lower():find("two%-factor") ~= nil)
+		local err_msg = trim(stderr_s) ~= "" and trim(stderr_s) or "ProtonVPN authentication failed"
+		if err_msg:find("no such host") or err_msg:find("i/o timeout") or err_msg:find("connection refused") then
+			err_msg = "Cannot reach vpn-api.proton.me (blocked by ISP/DNS). Temporarily enable PassWall 2 for the one-time Proton sign-in, or use manual .conf import below."
+		end
 		out({
 			ok = false,
 			needs_hv = needs_hv,
 			needs_2fa = needs_2fa,
-			error = trim(stderr_s) ~= "" and trim(stderr_s) or "ProtonVPN authentication failed"
+			error = err_msg
 		})
 		return
 	end
@@ -579,109 +612,191 @@ local function cmd_pv_fetch(b64_arg)
 		out({ ok = false, error = "Please sign in to ProtonVPN first" })
 		return
 	end
-	if not is_pv_cli_installed() then
-		out({ ok = false, error = "ProtonVPN CLI not installed" })
-		return
-	end
 
 	local payload = jsonc.parse(b64decode(b64_arg)) or {}
-	local server    = trim(payload.server or "")
-	local countries = trim(payload.countries or "")
-	local activate  = (payload.activate == true or payload.activate == 1 or payload.activate == "1")
-	local persistent = (payload.persistent == true or payload.persistent == 1 or payload.persistent == "1")
-	local netshield = tonumber(payload.netshield) or 0
+	local server     = trim(payload.server or "")
+	local countries  = trim(payload.countries or "")
+	local activate   = (payload.activate == true or payload.activate == 1 or payload.activate == "1")
+	local persistent = (payload.persistent ~= false and payload.persistent ~= 0 and payload.persistent ~= "0")
+	local force_new  = (payload.force_new_key == true or payload.force_new_key == 1)
+	local netshield  = tonumber(payload.netshield) or 0
 	if netshield < 0 or netshield > 2 then netshield = 0 end
 
 	if server == "" and countries == "" then
-		countries = acct.default_countries or "NL"
+		countries = acct.default_countries or "NL,CH,NO,RO,PL"
 	end
 
-	local pid = nixio.getpid and nixio.getpid() or os.time()
-	local conf_file = "/tmp/x28-pv-gen-" .. pid .. ".conf"
-	local err_file  = "/tmp/x28-pv-gerr-" .. pid
-
-	local target_flag
-	if server ~= "" then
-		target_flag = "--server " .. sh_quote(server)
-	else
-		target_flag = "--countries " .. sh_quote(countries)
-	end
-
-	local save_flag = persistent and ("--duration 365d --device-name " .. sh_quote("NiliaCore-X28-" .. (server ~= "" and server or countries))) or "--no-save"
-
-	local cmd = string.format(
-		"XDG_CONFIG_HOME=%s HOME=%s %s --username %s %s --p2p-only=false --accelerator --netshield %d %s --output %s </dev/null > %s 2>&1",
-		sh_quote(PV_DIR), sh_quote(PV_DIR), sh_quote(PV_BIN),
-		sh_quote(acct.username), target_flag, netshield, save_flag,
-		sh_quote(conf_file), sh_quote(err_file)
-	)
-	local rc = sys.call(cmd)
-	local log_s = read_file(err_file) or ""
-	local conf_s = read_file(conf_file)
-	sys.call("rm -f " .. sh_quote(conf_file) .. " " .. sh_quote(err_file))
-
-	if rc ~= 0 or not conf_s or trim(conf_s) == "" then
-		out({ ok = false, error = trim(log_s) ~= "" and trim(log_s) or "Failed to generate ProtonVPN WireGuard config" })
-		return
-	end
-
-	local parsed, perr = parse_wg_conf(conf_s, "", "", "ProtonVPN")
-	if not parsed then
-		out({ ok = false, error = "Parsed config error: " .. tostring(perr) })
-		return
-	end
-
-	-- Smart Anti-Censorship Auto-Hunt: verify reachability via isolated Xray probe.
-	-- If in Auto mode and the initial IP is blocked on the local ISP, automatically
-	-- hunt across different /16 subnets using the same fresh Proton PrivateKey!
-	local verified, _, probe_ms = probe_wg_endpoint(
-		parsed.secret_key, parsed.local_address, parsed.public_key,
-		parsed.address, parsed.port, parsed.preshared_key, parsed.mtu, parsed.keepalive
-	)
+	local saved_key = (not force_new) and load_pv_key() or nil
+	local parsed = nil
+	local verified = false
+	local probe_ms = 0
 	local skipped = 0
+	local used_offline_key = false
 
-	if not verified and server == "" and file_exists(PV_SRVS) then
-		local wanted = {}
-		for cc in countries:gmatch("[^,%s]+") do wanted[cc:upper()] = true end
+	-- Path A: Reuse already-registered 1-year Proton PrivateKey against cached servers.json
+	-- Works completely offline from vpn-api.proton.me (even when active VPN is dead/blocked!)
+	if saved_key and file_exists(PV_SRVS) then
 		local raw_list = jsonc.parse(read_file(PV_SRVS) or "") or {}
-		local seen_pfx = {}
-		local first_pfx = tostring(parsed.address):match("^(%d+%.%d+)%.")
-		if first_pfx then seen_pfx[first_pfx] = true end
-
 		local cands = {}
-		for _, srv in ipairs(raw_list) do
-			if wanted[tostring(srv.country or ""):upper()] and type(srv.endpoints) == "table" and srv.endpoints[1] and srv.endpoints[1].online then
-				local ep = srv.endpoints[1]
-				local pfx = tostring(ep.entry_ip or ""):match("^(%d+%.%d+)%.")
-				if pfx and not seen_pfx[pfx] and ep.public_key and ep.public_key ~= "" then
-					seen_pfx[pfx] = true
+		if server ~= "" then
+			for _, srv in ipairs(raw_list) do
+				if tostring(srv.name or "") == server and type(srv.endpoints) == "table" and srv.endpoints[1] then
+					local ep = srv.endpoints[1]
 					cands[#cands + 1] = {
-						name = srv.name, country = srv.country, city = srv.city or "",
+						name = srv.name, country = srv.country or "", city = srv.city or "",
 						load = tonumber(srv.load) or 100, ip = ep.entry_ip, pub = ep.public_key
 					}
+					break
 				end
 			end
+		else
+			local wanted = {}
+			for cc in countries:gmatch("[^,%s]+") do wanted[cc:upper()] = true end
+			local seen_pfx = {}
+			for _, srv in ipairs(raw_list) do
+				if wanted[tostring(srv.country or ""):upper()] and type(srv.endpoints) == "table" and srv.endpoints[1] and srv.endpoints[1].online then
+					local ep = srv.endpoints[1]
+					local pfx = tostring(ep.entry_ip or ""):match("^(%d+%.%d+)%.")
+					if pfx and not seen_pfx[pfx] and ep.public_key and ep.public_key ~= "" then
+						seen_pfx[pfx] = true
+						cands[#cands + 1] = {
+							name = srv.name, country = srv.country, city = srv.city or "",
+							load = tonumber(srv.load) or 100, ip = ep.entry_ip, pub = ep.public_key
+						}
+					end
+				end
+			end
+			table.sort(cands, function(a, b) return a.load < b.load end)
 		end
-		table.sort(cands, function(a, b) return a.load < b.load end)
 
-		for i = 1, math.min(#cands, 5) do
-			local c = cands[i]
-			skipped = skipped + 1
-			local ok_p, _, ms_p = probe_wg_endpoint(
-				parsed.secret_key, parsed.local_address, c.pub,
-				c.ip, parsed.port, parsed.preshared_key, parsed.mtu, parsed.keepalive
-			)
-			if ok_p then
-				parsed.address = c.ip
-				parsed.public_key = c.pub
-				parsed.server_name = c.name
-				parsed.country = c.country
-				parsed.city = c.city
-				parsed.load = tostring(c.load) .. "%"
-				parsed.remarks = "ProtonVPN · " .. c.name .. (c.city ~= "" and (" (" .. c.city .. ")") or "")
-				verified = true
-				probe_ms = ms_p
-				break
+		if #cands > 0 then
+			used_offline_key = true
+			local chosen = cands[1]
+			for i = 1, math.min(#cands, 6) do
+				local c = cands[i]
+				local ok_p, _, ms_p = probe_wg_endpoint(
+					saved_key.secret_key, saved_key.local_address, c.pub,
+					c.ip, "51820", nil, saved_key.mtu or "1420", "25"
+				)
+				if ok_p then
+					chosen = c
+					verified = true
+					probe_ms = ms_p
+					break
+				else
+					skipped = skipped + 1
+				end
+			end
+			parsed = {
+				remarks = "ProtonVPN · " .. chosen.name .. (chosen.city ~= "" and (" (" .. chosen.city .. ")") or ""),
+				group = "ProtonVPN",
+				address = chosen.ip,
+				port = "51820",
+				secret_key = saved_key.secret_key,
+				public_key = chosen.pub,
+				preshared_key = nil,
+				local_address = saved_key.local_address or { "10.2.0.2/32" },
+				mtu = saved_key.mtu or "1420",
+				keepalive = "25",
+				server_name = chosen.name,
+				city = chosen.city,
+				country = chosen.country,
+				load = tostring(chosen.load) .. "%"
+			}
+		end
+	end
+
+	-- Path B: Generate fresh keypair via Proton API (first run or forced new key)
+	if not parsed then
+		if not is_pv_cli_installed() then
+			out({ ok = false, error = "ProtonVPN CLI not installed" })
+			return
+		end
+
+		local pid = nixio.getpid and nixio.getpid() or os.time()
+		local conf_file = "/tmp/x28-pv-gen-" .. pid .. ".conf"
+		local err_file  = "/tmp/x28-pv-gerr-" .. pid
+
+		local target_flag = (server ~= "") and ("--server " .. sh_quote(server)) or ("--countries " .. sh_quote(countries))
+		local save_flag = persistent and ("--duration 365d --device-name " .. sh_quote("NiliaCore-X28")) or "--no-save"
+
+		local cmd = string.format(
+			"XDG_CONFIG_HOME=%s HOME=%s %s --username %s %s --p2p-only=false --accelerator --netshield %d %s --output %s </dev/null > %s 2>&1",
+			sh_quote(PV_DIR), sh_quote(PV_DIR), sh_quote(PV_BIN),
+			sh_quote(acct.username), target_flag, netshield, save_flag,
+			sh_quote(conf_file), sh_quote(err_file)
+		)
+		local rc = sys.call(cmd)
+		local log_s = read_file(err_file) or ""
+		local conf_s = read_file(conf_file)
+		sys.call("rm -f " .. sh_quote(conf_file) .. " " .. sh_quote(err_file))
+
+		if rc ~= 0 or not conf_s or trim(conf_s) == "" then
+			out({ ok = false, error = trim(log_s) ~= "" and trim(log_s) or "Failed to generate ProtonVPN WireGuard config" })
+			return
+		end
+
+		local perr
+		parsed, perr = parse_wg_conf(conf_s, "", "", "ProtonVPN")
+		if not parsed then
+			out({ ok = false, error = "Parsed config error: " .. tostring(perr) })
+			return
+		end
+
+		-- Persist the freshly registered key so future rotations work offline across all 121 servers!
+		save_pv_key(parsed.secret_key, parsed.local_address, parsed.mtu)
+
+		-- Verify & auto-hunt across different /16 subnets if initial IP is blocked on ISP
+		local ok0, _, ms0 = probe_wg_endpoint(
+			parsed.secret_key, parsed.local_address, parsed.public_key,
+			parsed.address, parsed.port, parsed.preshared_key, parsed.mtu, parsed.keepalive
+		)
+		verified = ok0
+		probe_ms = ms0
+
+		if not verified and server == "" and file_exists(PV_SRVS) then
+			local wanted = {}
+			for cc in countries:gmatch("[^,%s]+") do wanted[cc:upper()] = true end
+			local raw_list = jsonc.parse(read_file(PV_SRVS) or "") or {}
+			local seen_pfx = {}
+			local first_pfx = tostring(parsed.address):match("^(%d+%.%d+)%.")
+			if first_pfx then seen_pfx[first_pfx] = true end
+
+			local cands = {}
+			for _, srv in ipairs(raw_list) do
+				if wanted[tostring(srv.country or ""):upper()] and type(srv.endpoints) == "table" and srv.endpoints[1] and srv.endpoints[1].online then
+					local ep = srv.endpoints[1]
+					local pfx = tostring(ep.entry_ip or ""):match("^(%d+%.%d+)%.")
+					if pfx and not seen_pfx[pfx] and ep.public_key and ep.public_key ~= "" then
+						seen_pfx[pfx] = true
+						cands[#cands + 1] = {
+							name = srv.name, country = srv.country, city = srv.city or "",
+							load = tonumber(srv.load) or 100, ip = ep.entry_ip, pub = ep.public_key
+						}
+					end
+				end
+			end
+			table.sort(cands, function(a, b) return a.load < b.load end)
+
+			for i = 1, math.min(#cands, 5) do
+				local c = cands[i]
+				skipped = skipped + 1
+				local ok_p, _, ms_p = probe_wg_endpoint(
+					parsed.secret_key, parsed.local_address, c.pub,
+					c.ip, parsed.port, parsed.preshared_key, parsed.mtu, parsed.keepalive
+				)
+				if ok_p then
+					parsed.address = c.ip
+					parsed.public_key = c.pub
+					parsed.server_name = c.name
+					parsed.country = c.country
+					parsed.city = c.city
+					parsed.load = tostring(c.load) .. "%"
+					parsed.remarks = "ProtonVPN · " .. c.name .. (c.city ~= "" and (" (" .. c.city .. ")") or "")
+					verified = true
+					probe_ms = ms_p
+					break
+				end
 			end
 		end
 	end
@@ -698,6 +813,7 @@ local function cmd_pv_fetch(b64_arg)
 		verified = verified,
 		probe_ms = probe_ms,
 		skipped_blocked = skipped,
+		used_offline_key = used_offline_key,
 		node = {
 			id = sec_id,
 			remarks = parsed.remarks,

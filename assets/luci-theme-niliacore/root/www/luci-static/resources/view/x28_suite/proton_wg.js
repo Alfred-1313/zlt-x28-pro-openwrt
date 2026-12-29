@@ -291,7 +291,7 @@ return view.extend({
 		]);
 
 		var actChk = E('input', { 'type': 'checkbox', 'checked': 'checked', 'id': 'nilia-pv-act-chk' });
-		var persChk = E('input', { 'type': 'checkbox', 'id': 'nilia-pv-pers-chk' });
+		var persChk = E('input', { 'type': 'checkbox', 'checked': 'checked', 'id': 'nilia-pv-pers-chk' });
 
 		var fetchBtn = E('button', {
 			'type': 'button',
