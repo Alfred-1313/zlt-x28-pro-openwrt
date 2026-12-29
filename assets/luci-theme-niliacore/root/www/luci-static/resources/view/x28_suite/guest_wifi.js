@@ -447,11 +447,14 @@ return view.extend({
 
 	render: function(st) {
 		st = st || {};
+		var rawSsid = String(st.ssid || 'NiliaCore-Guest').trim() || 'NiliaCore-Guest';
+		var hasSaved = !!(st.configured || st.enabled || st.password);
+		var initSsid = hasSaved ? rawSsid : (/-[A-Z0-9]{4}$/.test(rawSsid) ? rawSsid : rotateSsid(rawSsid));
 		var initPass = st.password || genPass();
 		this._saved = {
 			enabled: !!st.enabled,
 			use_passwall: st.use_passwall !== false,
-			ssid: st.ssid || 'X28-Guest',
+			ssid: hasSaved ? rawSsid : '',
 			password: st.password || '',
 			band: st.band || '2g',
 			limit_mbps: st.limit_mbps || 0
@@ -461,7 +464,7 @@ return view.extend({
 		this._pw2Chk = E('input', { id: 'gw_pw2', type: 'checkbox', checked: (st.use_passwall !== false) ? 'checked' : null, change: L.bind(this._updateDirtyState, this) });
 		this._ssidIn = E('input', {
 			id: 'gw_ssid', type: 'text', class: 'cbi-input-text nilia-suite-wide',
-			value: st.ssid || 'X28-Guest', input: L.bind(this._refreshQr, this)
+			value: initSsid, input: L.bind(this._refreshQr, this)
 		});
 		this._passIn = E('input', {
 			id: 'gw_pass', type: 'text', autocomplete: 'off', 'data-bwignore': 'true', 'data-1p-ignore': 'true',
