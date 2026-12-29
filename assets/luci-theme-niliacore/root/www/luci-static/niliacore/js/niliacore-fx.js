@@ -175,7 +175,7 @@
     function applyTheme(next) {
         var root = document.documentElement;
         var isLight = next === 'light';
-        var bg = isLight ? '#f9f8f4' : '#0c0d0f';
+        var bg = isLight ? '#f4f6f9' : '#0a0c10';
         root.setAttribute('data-theme', isLight ? 'light' : 'dark');
         root.setAttribute('data-darkmode', isLight ? 'false' : 'true');
         root.style.colorScheme = isLight ? 'light' : 'dark';

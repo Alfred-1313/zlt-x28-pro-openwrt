@@ -68,36 +68,39 @@
     --nilia-font-display-rtl: 'Estedad', 'Vazirmatn', 'Space', system-ui, sans-serif;
     --nilia-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
 
-    /* Obsidian & Warm Paper Neutrals */
-    --nilia-obsidian-950: #0c0d0f;
-    --nilia-obsidian-900: #111216;
-    --nilia-obsidian-850: #16171b;
-    --nilia-obsidian-800: #1c1e23;
-    --nilia-obsidian-700: #262830;
-    --nilia-paper-50: #fffefa;
-    --nilia-paper-100: #f9f8f4;
-    --nilia-paper-200: #f1efe8;
-    --nilia-ink-light: #faf9f5;
-    --nilia-ink-muted-dark: #9c9ea6;
-    --nilia-ink-secondary-dark: #c4c5cc;
-    --nilia-ink-dark: #18191c;
-    --nilia-ink-secondary-light: #4a4c52;
-    --nilia-ink-muted-light: #63656c;
+    /* Carbon-Obsidian & Crisp Daylight Neutrals (Hybrid Stitch Palette — Zero Beige/Cream) */
+    --nilia-obsidian-950: #0a0c10;
+    --nilia-obsidian-900: #11141b;
+    --nilia-obsidian-850: #161a23;
+    --nilia-obsidian-800: #1c212c;
+    --nilia-obsidian-700: #252b38;
+    --nilia-paper-50: #fcfdff;
+    --nilia-paper-100: #f3f6fa;
+    --nilia-paper-200: #edf1f7;
+    --nilia-ink-light: #f1f5f9;
+    --nilia-ink-muted-dark: #7b889e;
+    --nilia-ink-secondary-dark: #9ba8bd;
+    --nilia-ink-dark: #0c1322;
+    --nilia-ink-secondary-light: #445269;
+    --nilia-ink-muted-light: #5c6b82;
 
-    /* Warm Gold & Deep Amber Accent Scale */
-    --nilia-gold-300: #ffdf91;
-    --nilia-gold-400: #ffd16b;
-    --nilia-gold-500: #e2a428;
-    --nilia-gold-600: #b37610;
-    --nilia-amber-700: #925100;
-    --nilia-amber-800: #754000;
-    --nilia-gold-ink: #1d1606;
+    /* Precision Cobalt / Indigo Accent Scale */
+    --nilia-gold-300: #a5b4fc;
+    --nilia-gold-400: #818cf8;
+    --nilia-gold-500: #4f46e5;
+    --nilia-gold-600: #004ccd;
+    --nilia-amber-700: #004ccd;
+    --nilia-amber-800: #003da8;
+    --nilia-gold-ink: #0c1322;
 
     /* Semantic Status Primitives */
-    --nilia-emerald-400: #7de3b7;
-    --nilia-emerald-700: #107451;
-    --nilia-rose-400: #ff9093;
-    --nilia-rose-700: #b22b3c;
+    --nilia-emerald-400: #34d399;
+    --nilia-emerald-700: #047857;
+    --nilia-warn-400: #f59e0b;
+    --nilia-warn-700: #b45309;
+    --nilia-rose-400: #f87171;
+    --nilia-rose-700: #b91c1c;
+    --nilia-teal-600: #0d9488;
 
     /* Radii & Motion */
     --nilia-radius-xs: 4px;
@@ -112,7 +115,7 @@
 }
 
 /* ==========================================================================
-   LAYER 2 & 3: SEMANTIC + COMPONENT TOKENS — DARK MODE (OBSIDIAN + WARM GOLD)
+   LAYER 2 & 3: SEMANTIC + COMPONENT TOKENS — DARK MODE (LINEAR OBSIDIAN)
    ========================================================================== */
 :root,
 :root[data-theme="dark"] {
@@ -120,19 +123,20 @@
 
     /* Semantic Surfaces */
     --nilia-canvas: var(--nilia-obsidian-950);
-    --nilia-surface-card: rgba(20, 21, 26, 0.97);
-    --nilia-surface-2: rgba(255, 255, 255, 0.036);
-    --nilia-surface-3: #16171c;
-    --nilia-surface-input: rgba(12, 13, 16, 0.80);
-    --nilia-row-hover: rgba(255, 209, 107, 0.052);
-    --nilia-card-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+    --nilia-surface-card: var(--nilia-obsidian-900);
+    --nilia-surface-1: var(--nilia-obsidian-900);
+    --nilia-surface-2: var(--nilia-obsidian-850);
+    --nilia-surface-3: var(--nilia-obsidian-800);
+    --nilia-surface-input: var(--nilia-obsidian-850);
+    --nilia-row-hover: rgba(129, 140, 248, 0.06);
+    --nilia-card-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.03);
 
     /* Semantic Borders */
-    --nilia-border-subtle: rgba(255, 255, 255, 0.085);
-    --nilia-border-default: rgba(255, 255, 255, 0.14);
-    --nilia-border-strong: rgba(255, 209, 107, 0.42);
-    --nilia-border-accent-soft: rgba(255, 209, 107, 0.24);
-    --nilia-split-divider: rgba(29, 22, 6, 0.22);
+    --nilia-border-subtle: #262c3a;
+    --nilia-border-default: #333b4d;
+    --nilia-border-strong: rgba(129, 140, 248, 0.45);
+    --nilia-border-accent-soft: rgba(129, 140, 248, 0.28);
+    --nilia-split-divider: rgba(15, 23, 42, 0.25);
 
     /* Semantic Ink & Accents */
     --nilia-fg: var(--nilia-ink-light);
@@ -141,123 +145,126 @@
     --nilia-accent: var(--nilia-gold-400);
     --nilia-accent-hover: var(--nilia-gold-300);
     --nilia-accent-ink: var(--nilia-gold-ink);
-    --nilia-accent-soft: rgba(255, 209, 107, 0.13);
-    --nilia-accent-glow: rgba(255, 190, 63, 0.18);
+    --nilia-accent-soft: #1e1b4b;
+    --nilia-accent-soft-fg: #e0e7ff;
+    --nilia-accent-glow: rgba(129, 140, 248, 0.16);
     --nilia-focus-ring: var(--nilia-gold-400);
 
-    /* Constructive (Add) Controls — Unified Warm Gold Accent (No Clashing Green) */
-    --nilia-positive-bg: rgba(255, 209, 107, 0.12);
-    --nilia-positive-bg-hover: rgba(255, 209, 107, 0.22);
-    --nilia-positive-border: rgba(255, 209, 107, 0.38);
+    /* Constructive Controls */
+    --nilia-positive-bg: rgba(129, 140, 248, 0.14);
+    --nilia-positive-bg-hover: rgba(129, 140, 248, 0.24);
+    --nilia-positive-border: rgba(129, 140, 248, 0.36);
     --nilia-positive-fg: var(--nilia-gold-400);
 
     /* Destructive Controls */
-    --nilia-danger-bg: rgba(255, 144, 147, 0.13);
-    --nilia-danger-bg-hover: rgba(255, 144, 147, 0.24);
-    --nilia-danger-border: rgba(255, 144, 147, 0.38);
+    --nilia-danger-bg: rgba(248, 113, 113, 0.12);
+    --nilia-danger-bg-hover: rgba(248, 113, 113, 0.22);
+    --nilia-danger-border: rgba(248, 113, 113, 0.36);
     --nilia-danger-fg: var(--nilia-rose-400);
 
-    /* Interface Box Semantic Glass Headers */
-    --nilia-iface-lan-bg: linear-gradient(90deg, rgba(16, 116, 81, 0.34) 0%, rgba(16, 116, 81, 0.16) 100%);
-    --nilia-iface-lan-border: rgba(125, 227, 183, 0.38);
-    --nilia-iface-lan-fg: #a7f3d0;
-    --nilia-iface-wan-bg: linear-gradient(90deg, rgba(178, 43, 60, 0.34) 0%, rgba(178, 43, 60, 0.16) 100%);
-    --nilia-iface-wan-border: rgba(255, 144, 147, 0.38);
+    /* Warning Controls */
+    --nilia-warn-bg: rgba(245, 158, 11, 0.14);
+    --nilia-warn-border: rgba(245, 158, 11, 0.36);
+    --nilia-warn-fg: var(--nilia-warn-400);
+
+    /* Interface Box Semantic Headers */
+    --nilia-iface-lan-bg: linear-gradient(90deg, rgba(52, 211, 153, 0.18) 0%, rgba(52, 211, 153, 0.08) 100%);
+    --nilia-iface-lan-border: rgba(52, 211, 153, 0.34);
+    --nilia-iface-lan-fg: #6ee7b7;
+    --nilia-iface-wan-bg: linear-gradient(90deg, rgba(248, 113, 113, 0.20) 0%, rgba(248, 113, 113, 0.08) 100%);
+    --nilia-iface-wan-border: rgba(248, 113, 113, 0.36);
     --nilia-iface-wan-fg: #fecaca;
-    --nilia-iface-neutral-bg: rgba(255, 255, 255, 0.05);
-    --nilia-iface-neutral-border: rgba(255, 255, 255, 0.14);
+    --nilia-iface-neutral-bg: rgba(255, 255, 255, 0.04);
+    --nilia-iface-neutral-border: #262c3a;
 
     /* Precision Telemetry Progress Bars & Thermal States */
-    --nilia-bar-track: rgba(12, 13, 16, 0.85);
-    --nilia-bar-border: rgba(255, 255, 255, 0.10);
-    --nilia-bar-inset: inset 0 1px 2px rgba(0, 0, 0, 0.55);
-    --nilia-bar-fill: linear-gradient(90deg, rgba(180, 122, 20, 0.85) 0%, rgba(232, 181, 72, 0.92) 100%);
+    --nilia-bar-track: #1c212c;
+    --nilia-bar-border: #262c3a;
+    --nilia-bar-inset: none;
+    --nilia-bar-fill: linear-gradient(90deg, #5b63eb 0%, #818cf8 100%);
     --nilia-bar-text: var(--nilia-ink-light);
-    --nilia-bar-shadow: 0 1px 3px rgba(12, 13, 15, 0.95);
-    --nilia-temp-cool-fill: linear-gradient(90deg, rgba(16, 116, 81, 0.72) 0%, rgba(125, 227, 183, 0.72) 100%);
-    --nilia-temp-warm-fill: linear-gradient(90deg, rgba(180, 122, 20, 0.85) 0%, rgba(255, 209, 107, 0.90) 100%);
-    --nilia-temp-hot-fill: linear-gradient(90deg, rgba(178, 43, 60, 0.85) 0%, rgba(255, 144, 147, 0.90) 100%);
+    --nilia-bar-shadow: 0 1px 2px rgba(10, 12, 16, 0.85);
+    --nilia-temp-cool-fill: linear-gradient(90deg, #10b981 0%, #34d399 100%);
+    --nilia-temp-warm-fill: linear-gradient(90deg, #d97706 0%, #f59e0b 100%);
+    --nilia-temp-hot-fill: linear-gradient(90deg, #dc2626 0%, #f87171 100%);
 
     /* Vector Icon Tint & Scrollbar */
     --nilia-icon-filter: brightness(1.08);
-    --nilia-scroll-thumb: rgba(255, 209, 107, 0.28);
-    --nilia-scroll-thumb-hover: rgba(255, 209, 107, 0.52);
-    --nilia-scroll-track: rgba(12, 13, 15, 0.55);
+    --nilia-scroll-thumb: rgba(148, 163, 184, 0.28);
+    --nilia-scroll-thumb-hover: rgba(148, 163, 184, 0.50);
+    --nilia-scroll-track: rgba(10, 12, 16, 0.55);
 
     /* Tooltip, Table, Series, Log Viewer & Skeleton Tokens */
-    --nilia-tip-bg: rgba(18, 19, 24, 0.96);
-    --nilia-tip-border: rgba(255, 209, 107, 0.28);
+    --nilia-tip-bg: #161a23;
+    --nilia-tip-border: #333b4d;
     --nilia-tip-fg: var(--nilia-ink-light);
     --nilia-tip-muted: var(--nilia-ink-secondary-dark);
-    --nilia-tip-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+    --nilia-tip-shadow: 0 12px 28px rgba(0, 0, 0, 0.52);
     --nilia-tip-kbd-bg: rgba(255, 255, 255, 0.08);
     --nilia-tip-kbd-border: rgba(255, 255, 255, 0.16);
-    --nilia-table-border: rgba(255, 255, 255, 0.09);
-    --nilia-table-header-bg: rgba(255, 255, 255, 0.042);
+    --nilia-table-border: #262c3a;
+    --nilia-table-header-bg: #161a23;
     --nilia-surface-hover: var(--nilia-row-hover);
     --nilia-accent-text: var(--nilia-accent);
-    --nilia-series-red: #ff9093;
-    --nilia-series-red-bg: rgba(255, 144, 147, 0.14);
-    --nilia-series-orange: #ffb366;
-    --nilia-series-orange-bg: rgba(255, 179, 102, 0.14);
-    --nilia-series-yellow: #ffd16b;
-    --nilia-series-yellow-bg: rgba(255, 209, 107, 0.14);
-    --nilia-series-blue: #7dd3fc;
-    --nilia-series-blue-bg: rgba(125, 211, 252, 0.14);
-    --nilia-series-green: #7de3b7;
-    --nilia-series-green-bg: rgba(125, 227, 183, 0.14);
-    --nilia-log-bg: #111216;
-    --nilia-log-fg: #e6e5e0;
-    --nilia-log-ts: #8c8f99;
-    --nilia-log-proc: #ffd16b;
-    --nilia-log-ip: #7dd3fc;
-    --nilia-log-mac: #c4b5fd;
-    --nilia-skel-tone: rgba(255, 209, 107, 0.14);
-    --nilia-skel-hi: rgba(255, 209, 107, 0.34);
+    --nilia-series-red: #f87171;
+    --nilia-series-red-bg: rgba(248, 113, 113, 0.14);
+    --nilia-series-orange: #fb923c;
+    --nilia-series-orange-bg: rgba(251, 146, 60, 0.14);
+    --nilia-series-yellow: #f59e0b;
+    --nilia-series-yellow-bg: rgba(245, 158, 11, 0.14);
+    --nilia-series-blue: #818cf8;
+    --nilia-series-blue-bg: rgba(129, 140, 248, 0.14);
+    --nilia-series-green: #34d399;
+    --nilia-series-green-bg: rgba(52, 211, 153, 0.14);
+    --nilia-log-bg: #0d1016;
+    --nilia-log-fg: #e2e8f0;
+    --nilia-log-ts: #7b889e;
+    --nilia-log-proc: #818cf8;
+    --nilia-log-ip: #38bdf8;
+    --nilia-log-mac: #c084fc;
+    --nilia-skel-tone: rgba(148, 163, 184, 0.12);
+    --nilia-skel-hi: rgba(148, 163, 184, 0.24);
 
     /* Signature Pill & Shadows */
-    --nilia-pill-bg: rgba(20, 21, 26, 0.82);
-    --nilia-pill-shadow: 0 4px 18px rgba(0, 0, 0, 0.32);
-    --nilia-shadow-card: 0 8px 28px rgba(0, 0, 0, 0.34);
-    --nilia-shadow-menu: 0 16px 40px rgba(0, 0, 0, 0.58);
+    --nilia-pill-bg: rgba(17, 20, 27, 0.88);
+    --nilia-pill-shadow: 0 4px 16px rgba(0, 0, 0, 0.34);
+    --nilia-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.24);
+    --nilia-shadow-menu: 0 16px 36px rgba(0, 0, 0, 0.56);
 
     /* Proton2025 Bridge Variables */
     --proton-bg-solid: var(--nilia-obsidian-950) !important;
-    --proton-bg: linear-gradient(160deg, #0c0d0f 0%, #101114 55%, #161513 100%) !important;
-    --proton-bg-image:
-        radial-gradient(ellipse 52% 60% at 84% 10%, rgba(255, 190, 63, 0.11) 0%, transparent 65%),
-        radial-gradient(ellipse 38% 44% at 12% 88%, rgba(255, 209, 107, 0.045) 0%, transparent 60%),
-        var(--proton-bg) !important;
+    --proton-bg: #0a0c10 !important;
+    --proton-bg-image: linear-gradient(180deg, #0a0c10 0%, #0d1016 100%) !important;
     --proton-bg-secondary: var(--nilia-surface-2) !important;
-    --proton-bg-tertiary: rgba(255, 255, 255, 0.025) !important;
+    --proton-bg-tertiary: #161a23 !important;
     --proton-bg-hover: var(--nilia-row-hover) !important;
-    --proton-card-solid: #14151a !important;
-    --proton-card-rgb: 20, 21, 26 !important;
-    --proton-menu-bg: rgba(12, 13, 15, 0.90) !important;
-    --proton-tooltip-bg: rgba(22, 23, 28, 0.96) !important;
+    --proton-card-solid: #11141b !important;
+    --proton-card-rgb: 17, 20, 27 !important;
+    --proton-menu-bg: rgba(17, 20, 27, 0.94) !important;
+    --proton-tooltip-bg: #161a23 !important;
     --proton-fg: var(--nilia-fg) !important;
     --proton-fg-secondary: var(--nilia-fg-secondary) !important;
     --proton-muted: var(--nilia-fg-muted) !important;
     --proton-accent: var(--nilia-accent) !important;
     --proton-accent-hover: var(--nilia-accent-hover) !important;
     --proton-accent-glow: var(--nilia-accent-glow) !important;
-    --proton-accent-rgb: 255, 209, 107 !important;
+    --proton-accent-rgb: 129, 140, 248 !important;
     --proton-success: var(--nilia-emerald-400) !important;
-    --proton-warning: var(--nilia-gold-400) !important;
+    --proton-warning: var(--nilia-warn-400) !important;
     --proton-danger: var(--nilia-rose-400) !important;
     --proton-border: var(--nilia-border-subtle) !important;
-    --proton-border-light: rgba(255, 255, 255, 0.055) !important;
-    --border-color-high: rgba(255, 255, 255, 0.20) !important;
+    --proton-border-light: rgba(255, 255, 255, 0.06) !important;
+    --border-color-high: #333b4d !important;
     --border-color-medium: var(--nilia-border-subtle) !important;
     --main-bright-color: var(--nilia-accent) !important;
     --main-dark-color: var(--nilia-obsidian-950) !important;
-    --secondary-dark-color: #14151a !important;
+    --secondary-dark-color: #11141b !important;
     --background-color-high: var(--nilia-obsidian-950) !important;
-    --background-color-medium: #14151a !important;
+    --background-color-medium: #11141b !important;
     --background-color-low: var(--nilia-obsidian-800) !important;
     --primary-color-high: var(--nilia-accent) !important;
     --primary-color-medium: var(--nilia-accent-hover) !important;
-    --primary-color-low: rgba(255, 209, 107, 0.28) !important;
+    --primary-color-low: rgba(129, 140, 248, 0.25) !important;
     --on-primary-color: var(--nilia-accent-ink) !important;
     --proton-radius: var(--nilia-radius-md) !important;
     --proton-radius-sm: var(--nilia-radius-sm) !important;
@@ -265,24 +272,25 @@
 }
 
 /* ==========================================================================
-   LIGHT MODE TOKENS (WARM PAPER + DEEP AMBER)
+   LIGHT MODE TOKENS (UNIFI PRECISION DAYLIGHT — COOL SLATE + COBALT)
    ========================================================================== */
 :root[data-theme="light"] {
     color-scheme: light;
 
     --nilia-canvas: var(--nilia-paper-100);
-    --nilia-surface-card: rgba(255, 254, 250, 0.96);
-    --nilia-surface-2: rgba(24, 25, 28, 0.032);
-    --nilia-surface-3: var(--nilia-paper-50);
+    --nilia-surface-card: var(--nilia-paper-50);
+    --nilia-surface-1: var(--nilia-paper-50);
+    --nilia-surface-2: #f7f9fc;
+    --nilia-surface-3: var(--nilia-paper-200);
     --nilia-surface-input: var(--nilia-paper-50);
-    --nilia-row-hover: rgba(146, 81, 0, 0.048);
-    --nilia-card-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    --nilia-row-hover: rgba(0, 76, 205, 0.04);
+    --nilia-card-sheen: none;
 
-    --nilia-border-subtle: rgba(32, 25, 0, 0.11);
-    --nilia-border-default: rgba(32, 25, 0, 0.17);
-    --nilia-border-strong: rgba(146, 81, 0, 0.45);
-    --nilia-border-accent-soft: rgba(146, 81, 0, 0.24);
-    --nilia-split-divider: rgba(255, 254, 250, 0.28);
+    --nilia-border-subtle: #e2e8f0;
+    --nilia-border-default: #cbd5e1;
+    --nilia-border-strong: rgba(0, 76, 205, 0.42);
+    --nilia-border-accent-soft: rgba(0, 76, 205, 0.22);
+    --nilia-split-divider: rgba(255, 255, 255, 0.28);
 
     --nilia-fg: var(--nilia-ink-dark);
     --nilia-fg-secondary: var(--nilia-ink-secondary-light);
@@ -290,104 +298,107 @@
     --nilia-accent: var(--nilia-amber-700);
     --nilia-accent-hover: var(--nilia-amber-800);
     --nilia-accent-ink: var(--nilia-paper-50);
-    --nilia-accent-soft: rgba(146, 81, 0, 0.10);
-    --nilia-accent-glow: rgba(226, 157, 20, 0.16);
+    --nilia-accent-soft: #e8f0fe;
+    --nilia-accent-soft-fg: #002979;
+    --nilia-accent-glow: rgba(0, 76, 205, 0.14);
     --nilia-focus-ring: var(--nilia-amber-700);
 
-    /* Constructive (Add) Controls — Unified Deep Amber Accent */
-    --nilia-positive-bg: rgba(146, 81, 0, 0.09);
-    --nilia-positive-bg-hover: rgba(146, 81, 0, 0.16);
-    --nilia-positive-border: rgba(146, 81, 0, 0.34);
+    /* Constructive Controls */
+    --nilia-positive-bg: #e8f0fe;
+    --nilia-positive-bg-hover: #dbeafe;
+    --nilia-positive-border: rgba(0, 76, 205, 0.28);
     --nilia-positive-fg: var(--nilia-amber-700);
 
-    --nilia-danger-bg: rgba(178, 43, 60, 0.09);
-    --nilia-danger-bg-hover: rgba(178, 43, 60, 0.17);
-    --nilia-danger-border: rgba(178, 43, 60, 0.35);
+    --nilia-danger-bg: #fee2e2;
+    --nilia-danger-bg-hover: #fecaca;
+    --nilia-danger-border: rgba(220, 38, 38, 0.30);
     --nilia-danger-fg: var(--nilia-rose-700);
 
-    --nilia-iface-lan-bg: linear-gradient(90deg, rgba(16, 116, 81, 0.16) 0%, rgba(16, 116, 81, 0.07) 100%);
-    --nilia-iface-lan-border: rgba(16, 116, 81, 0.34);
-    --nilia-iface-lan-fg: #0a543a;
-    --nilia-iface-wan-bg: linear-gradient(90deg, rgba(178, 43, 60, 0.15) 0%, rgba(178, 43, 60, 0.06) 100%);
-    --nilia-iface-wan-border: rgba(178, 43, 60, 0.34);
-    --nilia-iface-wan-fg: #8c1e2d;
-    --nilia-iface-neutral-bg: rgba(24, 25, 28, 0.045);
-    --nilia-iface-neutral-border: rgba(32, 25, 0, 0.14);
+    --nilia-warn-bg: #fef3c7;
+    --nilia-warn-border: rgba(217, 119, 6, 0.32);
+    --nilia-warn-fg: #92400e;
 
-    /* Light Mode Telemetry Bars — High-Contrast Dark Ink Readable on Filled & Unfilled Halves */
-    --nilia-bar-track: rgba(32, 25, 0, 0.055);
-    --nilia-bar-border: rgba(32, 25, 0, 0.14);
-    --nilia-bar-inset: inset 0 1px 2px rgba(32, 25, 0, 0.06);
-    --nilia-bar-fill: linear-gradient(90deg, rgba(226, 164, 40, 0.34) 0%, rgba(255, 209, 107, 0.52) 100%);
+    --nilia-iface-lan-bg: linear-gradient(90deg, rgba(5, 150, 105, 0.14) 0%, rgba(5, 150, 105, 0.05) 100%);
+    --nilia-iface-lan-border: rgba(5, 150, 105, 0.32);
+    --nilia-iface-lan-fg: #065f46;
+    --nilia-iface-wan-bg: linear-gradient(90deg, rgba(220, 38, 38, 0.13) 0%, rgba(220, 38, 38, 0.05) 100%);
+    --nilia-iface-wan-border: rgba(220, 38, 38, 0.32);
+    --nilia-iface-wan-fg: #991b1b;
+    --nilia-iface-neutral-bg: #f1f5f9;
+    --nilia-iface-neutral-border: #cbd5e1;
+
+    /* Light Mode Telemetry Bars */
+    --nilia-bar-track: #e2e8f0;
+    --nilia-bar-border: #cbd5e1;
+    --nilia-bar-inset: none;
+    --nilia-bar-fill: linear-gradient(90deg, #004ccd 0%, #2563eb 100%);
     --nilia-bar-text: var(--nilia-ink-dark);
-    --nilia-bar-shadow: 0 1px 0 rgba(255, 254, 250, 0.85);
-    --nilia-temp-cool-fill: linear-gradient(90deg, rgba(16, 116, 81, 0.22) 0%, rgba(16, 116, 81, 0.34) 100%);
-    --nilia-temp-warm-fill: linear-gradient(90deg, rgba(226, 164, 40, 0.34) 0%, rgba(255, 209, 107, 0.52) 100%);
-    --nilia-temp-hot-fill: linear-gradient(90deg, rgba(178, 43, 60, 0.24) 0%, rgba(178, 43, 60, 0.38) 100%);
+    --nilia-bar-shadow: 0 1px 0 rgba(255, 255, 255, 0.85);
+    --nilia-temp-cool-fill: linear-gradient(90deg, #059669 0%, #10b981 100%);
+    --nilia-temp-warm-fill: linear-gradient(90deg, #d97706 0%, #f59e0b 100%);
+    --nilia-temp-hot-fill: linear-gradient(90deg, #dc2626 0%, #ef4444 100%);
 
-    --nilia-icon-filter: brightness(0.42) sepia(0.25);
-    --nilia-scroll-thumb: rgba(146, 81, 0, 0.28);
-    --nilia-scroll-thumb-hover: rgba(146, 81, 0, 0.52);
-    --nilia-scroll-track: rgba(241, 239, 232, 0.7);
+    --nilia-icon-filter: brightness(0.35);
+    --nilia-scroll-thumb: rgba(100, 116, 139, 0.32);
+    --nilia-scroll-thumb-hover: rgba(100, 116, 139, 0.56);
+    --nilia-scroll-track: #f1f5f9;
 
-    /* Tooltip, Table, Series, Log Viewer & Skeleton Tokens (Light Mode — Warm Ivory Popovers) */
+    /* Tooltip, Table, Series, Log Viewer & Skeleton Tokens */
     --nilia-tip-bg: var(--nilia-paper-50);
-    --nilia-tip-border: rgba(146, 81, 0, 0.24);
+    --nilia-tip-border: #cbd5e1;
     --nilia-tip-fg: var(--nilia-ink-dark);
     --nilia-tip-muted: var(--nilia-ink-secondary-light);
-    --nilia-tip-shadow: 0 10px 28px rgba(32, 25, 0, 0.14);
-    --nilia-tip-kbd-bg: rgba(24, 25, 28, 0.06);
-    --nilia-tip-kbd-border: rgba(24, 25, 28, 0.16);
-    --nilia-table-border: rgba(32, 25, 0, 0.11);
-    --nilia-table-header-bg: rgba(24, 25, 28, 0.04);
+    --nilia-tip-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+    --nilia-tip-kbd-bg: #f1f5f9;
+    --nilia-tip-kbd-border: #cbd5e1;
+    --nilia-table-border: #dde4ee;
+    --nilia-table-header-bg: #f7f9fc;
     --nilia-surface-hover: var(--nilia-row-hover);
     --nilia-accent-text: var(--nilia-accent);
-    --nilia-series-red: #b22b3c;
-    --nilia-series-red-bg: rgba(178, 43, 60, 0.10);
-    --nilia-series-orange: #b45309;
-    --nilia-series-orange-bg: rgba(180, 83, 9, 0.10);
-    --nilia-series-yellow: #925100;
-    --nilia-series-yellow-bg: rgba(146, 81, 0, 0.10);
-    --nilia-series-blue: #1d4ed8;
-    --nilia-series-blue-bg: rgba(29, 78, 216, 0.10);
-    --nilia-series-green: #107451;
-    --nilia-series-green-bg: rgba(16, 116, 81, 0.10);
-    --nilia-log-bg: #fffefa;
-    --nilia-log-fg: #18191c;
-    --nilia-log-ts: #5a5d66;
-    --nilia-log-proc: #925100;
-    --nilia-log-ip: #1d4ed8;
-    --nilia-log-mac: #6d28d9;
-    --nilia-skel-tone: rgba(146, 81, 0, 0.12);
-    --nilia-skel-hi: rgba(146, 81, 0, 0.28);
+    --nilia-series-red: #b91c1c;
+    --nilia-series-red-bg: rgba(185, 28, 28, 0.10);
+    --nilia-series-orange: #c2410c;
+    --nilia-series-orange-bg: rgba(194, 65, 12, 0.10);
+    --nilia-series-yellow: #b45309;
+    --nilia-series-yellow-bg: rgba(180, 83, 9, 0.10);
+    --nilia-series-blue: #004ccd;
+    --nilia-series-blue-bg: rgba(0, 76, 205, 0.10);
+    --nilia-series-green: #047857;
+    --nilia-series-green-bg: rgba(4, 120, 87, 0.10);
+    --nilia-log-bg: #fcfdff;
+    --nilia-log-fg: #0c1322;
+    --nilia-log-ts: #5c6b82;
+    --nilia-log-proc: #004ccd;
+    --nilia-log-ip: #0d9488;
+    --nilia-log-mac: #4f46e5;
+    --nilia-skel-tone: #e2e8f0;
+    --nilia-skel-hi: #cbd5e1;
 
-    --nilia-pill-bg: rgba(255, 254, 250, 0.90);
-    --nilia-pill-shadow: 0 4px 14px rgba(24, 25, 28, 0.08);
-    --nilia-shadow-card: 0 4px 20px rgba(32, 25, 0, 0.06);
-    --nilia-shadow-menu: 0 14px 34px rgba(32, 25, 0, 0.14);
+    --nilia-pill-bg: rgba(255, 255, 255, 0.94);
+    --nilia-pill-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+    --nilia-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+    --nilia-shadow-menu: 0 12px 32px rgba(15, 23, 42, 0.12);
 
     --proton-bg-solid: var(--nilia-paper-100) !important;
-    --proton-bg: linear-gradient(160deg, #f9f8f4 0%, #f2f1eb 100%) !important;
-    --proton-bg-image:
-        radial-gradient(ellipse 52% 60% at 84% 10%, rgba(226, 157, 20, 0.11) 0%, transparent 65%),
-        var(--proton-bg) !important;
+    --proton-bg: #f4f6f9 !important;
+    --proton-bg-image: linear-gradient(180deg, #f4f6f9 0%, #eef2f6 100%) !important;
     --proton-card-solid: var(--nilia-paper-50) !important;
-    --proton-card-rgb: 255, 254, 250 !important;
-    --proton-bg-tertiary: var(--nilia-paper-200) !important;
-    --proton-menu-bg: rgba(249, 248, 244, 0.92) !important;
-    --proton-tooltip-bg: rgba(255, 254, 250, 0.97) !important;
+    --proton-card-rgb: 255, 255, 255 !important;
+    --proton-bg-tertiary: #f1f5f9 !important;
+    --proton-menu-bg: rgba(255, 255, 255, 0.95) !important;
+    --proton-tooltip-bg: #fcfdff !important;
     --proton-fg: var(--nilia-fg) !important;
     --proton-fg-secondary: var(--nilia-fg-secondary) !important;
     --proton-muted: var(--nilia-fg-muted) !important;
     --proton-accent: var(--nilia-accent) !important;
     --proton-accent-hover: var(--nilia-accent-hover) !important;
     --proton-accent-glow: var(--nilia-accent-glow) !important;
-    --proton-accent-rgb: 146, 81, 0 !important;
+    --proton-accent-rgb: 0, 76, 205 !important;
     --proton-success: var(--nilia-emerald-700) !important;
-    --proton-warning: var(--nilia-amber-700) !important;
+    --proton-warning: var(--nilia-warn-700) !important;
     --proton-danger: var(--nilia-rose-700) !important;
     --proton-border: var(--nilia-border-subtle) !important;
-    --proton-border-light: rgba(32, 25, 0, 0.08) !important;
+    --proton-border-light: #f1f5f9 !important;
     --primary-color-high: var(--nilia-accent) !important;
     --primary-color-medium: var(--nilia-accent-hover) !important;
     --on-primary-color: var(--nilia-accent-ink) !important;
@@ -7746,4 +7757,790 @@ table.assoclist .th {
     stroke: var(--nilia-border-subtle);
     stroke-width: 1;
     stroke-dasharray: 4 4;
+}
+
+/* ==========================================================================
+   FLAGSHIP 5G ROUTER COCKPIT (Hybrid Linear Obsidian + UniFi Daylight)
+   ========================================================================== */
+body[data-page="admin-status-overview"] #view:has(.nilia-cockpit) {
+    display: block !important;
+}
+body[data-page="admin-status-overview"] #maincontent > h2:has(+ #view .nilia-cockpit) {
+    display: none !important;
+}
+.nilia-cockpit {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    width: 100%;
+    padding-top: 4px;
+}
+
+/* 1. Hero Connectivity Cockpit (7/5 Asymmetric Split) */
+.nilia-cp-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    gap: 16px;
+    align-items: stretch;
+}
+@media (max-width: 1040px) {
+    .nilia-cp-hero {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Shared Bento Card Chrome (Tight content-hugging, zero dead space) */
+.nilia-cp-card {
+    background: var(--nilia-surface-card);
+    border: 1px solid var(--nilia-border-subtle);
+    border-radius: var(--nilia-radius-md);
+    padding: 16px 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 12px;
+    min-width: 0;
+}
+.nilia-cp-card-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.nilia-cp-card-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.nilia-cp-card-icon {
+    width: 18px;
+    height: 18px;
+    color: var(--nilia-fg-secondary);
+    flex: none;
+}
+.nilia-cp-card-title {
+    margin: 0 !important;
+    font-family: var(--nilia-font-display);
+    font-size: 15px !important;
+    font-weight: 600 !important;
+    line-height: 1.3 !important;
+    color: var(--nilia-fg) !important;
+}
+.nilia-cp-hero-title {
+    margin: 0 !important;
+    font-family: var(--nilia-font-display);
+    font-size: 17px !important;
+    font-weight: 600 !important;
+    line-height: 1.3 !important;
+    color: var(--nilia-fg) !important;
+}
+.nilia-cp-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex: none;
+    background: var(--nilia-fg-muted);
+}
+.nilia-cp-dot.is-good { background: var(--proton-success); }
+.nilia-cp-dot.is-warn { background: var(--proton-warning); }
+.nilia-cp-dot.is-bad  { background: var(--proton-danger); }
+
+.nilia-cp-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 12px;
+    border-radius: var(--nilia-radius-pill);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+    background: var(--nilia-surface-3);
+    border: 1px solid var(--nilia-border-subtle);
+    color: var(--nilia-fg-secondary);
+    white-space: nowrap;
+}
+.nilia-cp-pill.is-good {
+    background: color-mix(in srgb, var(--proton-success) 12%, transparent);
+    border-color: var(--nilia-iface-lan-border);
+    color: var(--proton-success);
+}
+.nilia-cp-pill.is-warn {
+    background: var(--nilia-warn-bg);
+    border-color: var(--nilia-warn-border);
+    color: var(--nilia-warn-fg);
+}
+.nilia-cp-pill.is-bad {
+    background: var(--nilia-danger-bg);
+    border-color: var(--nilia-danger-border);
+    color: var(--nilia-danger-fg);
+}
+.nilia-cp-pill.is-accent {
+    background: var(--nilia-accent-soft);
+    border-color: var(--nilia-border-accent-soft);
+    color: var(--nilia-accent-soft-fg);
+}
+
+.nilia-cp-mono {
+    font-family: var(--nilia-font-mono);
+    font-variant-numeric: tabular-nums;
+    direction: ltr;
+    unicode-bidi: isolate;
+}
+.nilia-cp-meta-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--nilia-fg-secondary);
+}
+.nilia-cp-meta-row strong {
+    color: var(--nilia-fg);
+    font-weight: 600;
+}
+
+/* WAN Throughput Sparkline Panel */
+.nilia-cp-spark-box {
+    display: grid;
+    grid-template-columns: minmax(136px, 168px) minmax(0, 1fr);
+    gap: 16px;
+    align-items: center;
+    padding: 12px 16px;
+    border-radius: var(--nilia-radius-sm);
+    background: var(--nilia-surface-2);
+    border: 1px solid var(--nilia-border-subtle);
+}
+@media (max-width: 600px) {
+    .nilia-cp-spark-box {
+        grid-template-columns: 1fr;
+        gap: 12px;
+    }
+}
+.nilia-cp-rates {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+@media (max-width: 600px) {
+    .nilia-cp-rates {
+        flex-direction: row;
+        justify-content: space-between;
+        gap: 12px;
+    }
+}
+.nilia-cp-rate-lbl {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--nilia-fg-muted);
+}
+.nilia-cp-rate-dl {
+    font-family: var(--nilia-font-mono);
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--proton-success);
+    font-variant-numeric: tabular-nums;
+    direction: ltr;
+    unicode-bidi: isolate;
+    text-align: start;
+}
+.nilia-cp-rate-ul {
+    font-family: var(--nilia-font-mono);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--nilia-accent);
+    font-variant-numeric: tabular-nums;
+    direction: ltr;
+    unicode-bidi: isolate;
+    text-align: start;
+}
+.nilia-cp-rate-unit {
+    font-family: var(--nilia-font-sans);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--nilia-fg-muted);
+    margin-inline-start: 4px;
+}
+.nilia-cp-rate-tot {
+    font-size: 11.5px;
+    color: var(--nilia-fg-muted);
+    margin-top: 2px;
+}
+.nilia-cp-spark-svg {
+    width: 100%;
+    height: 76px;
+    display: block;
+    overflow: visible;
+    direction: ltr;
+}
+.nilia-cp-spark-grid {
+    stroke: var(--nilia-border-subtle);
+    stroke-width: 1;
+    stroke-dasharray: 2 4;
+}
+.nilia-cp-spark-dl {
+    fill: none;
+    stroke: var(--proton-success);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.nilia-cp-spark-dl-area {
+    fill: var(--proton-success);
+    opacity: 0.14;
+}
+.nilia-cp-spark-ul {
+    fill: none;
+    stroke: var(--nilia-accent);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* Compact 5G/LTE RF Strip inside Hero */
+.nilia-cp-rf-strip {
+    display: grid;
+    grid-template-columns: minmax(128px, 1.35fr) repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    align-items: center;
+    padding: 12px;
+    border-radius: var(--nilia-radius-sm);
+    background: var(--nilia-surface-2);
+    border: 1px solid var(--nilia-border-subtle);
+}
+@media (max-width: 680px) {
+    .nilia-cp-rf-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+    }
+    .nilia-cp-rf-op {
+        grid-column: 1 / -1;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--nilia-border-subtle);
+    }
+}
+.nilia-cp-rf-op {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+.nilia-cp-sigbars {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 4px;
+    height: 22px;
+    flex: none;
+    direction: ltr;
+}
+.nilia-cp-sigbar {
+    width: 4px;
+    border-radius: 2px;
+    background: var(--nilia-border-default);
+}
+.nilia-cp-sigbar.is-on {
+    background: var(--proton-success);
+}
+.nilia-cp-sigbar.is-on.is-warn {
+    background: var(--proton-warning);
+}
+.nilia-cp-sigbar.is-on.is-bad {
+    background: var(--proton-danger);
+}
+.nilia-cp-rf-cell {
+    padding-inline-start: 12px;
+    border-inline-start: 1px solid var(--nilia-border-subtle);
+    min-width: 0;
+}
+@media (max-width: 680px) {
+    .nilia-cp-rf-cell {
+        padding-inline-start: 0;
+        border-inline-start: none;
+    }
+}
+.nilia-cp-rf-lbl {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--nilia-fg-muted);
+    line-height: 1.3;
+}
+.nilia-cp-rf-val {
+    font-family: var(--nilia-font-mono);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--nilia-fg);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: start;
+}
+.nilia-cp-client-stat .nilia-cp-rf-val {
+    text-align: end;
+}
+.nilia-cp-rf-val.is-good { color: var(--proton-success); }
+.nilia-cp-rf-val.is-warn { color: var(--proton-warning); }
+.nilia-cp-rf-val.is-bad  { color: var(--proton-danger); }
+
+/* Hero Right: PassWall 2 / Iran Shunt Command Card */
+.nilia-cp-vpn-box {
+    padding: 12px 16px;
+    border-radius: var(--nilia-radius-sm);
+    background: var(--nilia-surface-2);
+    border: 1px solid var(--nilia-border-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.nilia-cp-vpn-icon-badge {
+    width: 34px;
+    height: 34px;
+    border-radius: var(--nilia-radius-sm);
+    background: var(--nilia-accent-soft);
+    border: 1px solid var(--nilia-border-accent-soft);
+    color: var(--nilia-accent);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+}
+.nilia-cp-vpn-sub {
+    font-size: 12px;
+    color: var(--nilia-fg-muted);
+    line-height: 1.3;
+}
+.nilia-cp-vpn-node-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.nilia-cp-vpn-node-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 12px;
+    border-radius: var(--nilia-radius-xs);
+    background: var(--nilia-accent-soft);
+    color: var(--nilia-accent-soft-fg);
+    font-family: var(--nilia-font-sans);
+    font-size: 13px;
+    font-weight: 600;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.nilia-cp-vpn-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+.nilia-cp-vpn-stat {
+    padding: 8px 12px;
+    border-radius: var(--nilia-radius-sm);
+    background: var(--nilia-surface-2);
+    border: 1px solid var(--nilia-border-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+.nilia-cp-vpn-stat-val {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--nilia-fg);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.nilia-cp-vpn-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-top: 12px;
+    margin-top: auto;
+    border-top: 1px solid var(--nilia-border-subtle);
+}
+.nilia-cp-btn-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+/* Optional Compact Alert / Quota Strip */
+.nilia-cp-ribbon {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 12px 16px;
+    border-radius: var(--nilia-radius-md);
+    background: var(--nilia-surface-card);
+    border: 1px solid var(--nilia-border-subtle);
+    font-size: 13px;
+}
+
+/* 2. Balanced 3-Column Bento Grid (Content-hugging, ZERO dead vertical whitespace) */
+.nilia-cp-bento {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+}
+@media (max-width: 1120px) {
+    .nilia-cp-bento {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .nilia-cp-bento > .nilia-cp-col-clients {
+        grid-column: 1 / -1;
+    }
+}
+@media (max-width: 740px) {
+    .nilia-cp-bento {
+        grid-template-columns: 1fr;
+    }
+}
+.nilia-cp-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+}
+
+/* Thermal Telemetry: Thin 5px Bars + External Tabular Values */
+.nilia-cp-therm-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.nilia-cp-therm-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.nilia-cp-therm-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.nilia-cp-therm-lbl {
+    font-size: 12.5px;
+    color: var(--nilia-fg-secondary);
+}
+.nilia-cp-therm-val {
+    font-family: var(--nilia-font-mono);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--nilia-fg);
+    font-variant-numeric: tabular-nums;
+    direction: ltr;
+    unicode-bidi: isolate;
+}
+.nilia-cp-therm-val.is-warm { color: var(--proton-warning); }
+.nilia-cp-therm-val.is-hot  { color: var(--proton-danger); }
+.nilia-cp-thin-track {
+    width: 100%;
+    height: 5px;
+    border-radius: var(--nilia-radius-pill);
+    background: var(--nilia-bar-track);
+    overflow: hidden;
+}
+.nilia-cp-thin-fill {
+    height: 100%;
+    border-radius: var(--nilia-radius-pill);
+    background: var(--proton-success);
+}
+.nilia-cp-thin-fill.is-accent { background: var(--nilia-accent); }
+.nilia-cp-thin-fill.is-warm   { background: var(--proton-warning); }
+.nilia-cp-thin-fill.is-hot    { background: var(--proton-danger); }
+
+/* System Resources: CPU & RAM SVG Rings + Flash Storage */
+.nilia-cp-rings {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+.nilia-cp-ring-tile {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    border-radius: var(--nilia-radius-sm);
+    background: var(--nilia-surface-2);
+    border: 1px solid var(--nilia-border-subtle);
+    min-width: 0;
+}
+.nilia-cp-ring-svg {
+    width: 44px;
+    height: 44px;
+    flex: none;
+}
+.nilia-cp-ring-bg {
+    fill: none;
+    stroke: var(--nilia-bar-track);
+    stroke-width: 4;
+}
+.nilia-cp-ring-fg {
+    fill: none;
+    stroke-width: 4;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 220ms var(--nilia-ease-out);
+}
+.nilia-cp-ring-txt {
+    font-family: var(--nilia-font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    fill: var(--nilia-fg);
+}
+.nilia-cp-ring-meta {
+    min-width: 0;
+}
+.nilia-cp-ring-meta .nilia-cp-rf-val {
+    font-size: 12px;
+}
+.nilia-cp-flash-row {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--nilia-border-subtle);
+}
+
+/* Wi-Fi 6 Radios & Guest QR */
+.nilia-cp-wifi-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+@media (max-width: 480px) {
+    .nilia-cp-wifi-grid {
+        grid-template-columns: 1fr;
+    }
+}
+.nilia-cp-radio-tile {
+    padding: 12px;
+    border-radius: var(--nilia-radius-sm);
+    background: var(--nilia-surface-2);
+    border: 1px solid var(--nilia-border-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+.nilia-cp-radio-band {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--nilia-accent);
+    text-align: start;
+}
+.nilia-cp-radio-band.is-2g {
+    color: var(--proton-success);
+}
+.nilia-cp-radio-ssid {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--nilia-fg);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: start;
+}
+.nilia-cp-radio-sub {
+    font-family: var(--nilia-font-mono);
+    font-size: 11.5px;
+    color: var(--nilia-fg-muted);
+    direction: ltr;
+    unicode-bidi: isolate;
+    text-align: start;
+}
+.nilia-cp-guest-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px;
+    border-radius: var(--nilia-radius-sm);
+    background: var(--nilia-surface-2);
+    border: 1px solid var(--nilia-border-subtle);
+}
+.nilia-cp-guest-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+.nilia-cp-qr-btn {
+    width: 44px;
+    height: 44px;
+    padding: 4px;
+    border-radius: var(--nilia-radius-xs);
+    background: var(--nilia-paper-50);
+    border: 1px solid var(--nilia-border-subtle);
+    cursor: pointer;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.nilia-cp-qr-btn svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+/* Switch 4-Port Strip & Active Clients */
+.nilia-cp-ports {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    padding: 8px;
+    border-radius: var(--nilia-radius-sm);
+    background: var(--nilia-surface-2);
+    border: 1px solid var(--nilia-border-subtle);
+}
+.nilia-cp-port {
+    padding: 8px 4px;
+    border-radius: var(--nilia-radius-xs);
+    background: var(--nilia-surface-card);
+    border: 1px solid var(--nilia-border-subtle);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    text-align: center;
+}
+.nilia-cp-port.is-up {
+    background: color-mix(in srgb, var(--proton-success) 9%, var(--nilia-surface-card));
+    border-color: var(--nilia-iface-lan-border);
+}
+.nilia-cp-port-name {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--nilia-fg);
+}
+.nilia-cp-port-spd {
+    font-family: var(--nilia-font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--nilia-fg-muted);
+    direction: ltr;
+}
+.nilia-cp-port.is-up .nilia-cp-port-spd {
+    color: var(--proton-success);
+}
+.nilia-cp-clients {
+    display: flex;
+    flex-direction: column;
+}
+.nilia-cp-client-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 0;
+    border-top: 1px solid var(--nilia-border-subtle);
+}
+.nilia-cp-client-row:first-child {
+    border-top: none;
+    padding-top: 2px;
+}
+.nilia-cp-client-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--nilia-fg);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: start;
+}
+.nilia-cp-client-sub {
+    font-size: 11.5px;
+    color: var(--nilia-fg-muted);
+}
+.nilia-cp-client-stat {
+    text-align: end;
+    flex: none;
+}
+
+/* 3. Collapsible Device Info Footer Strip */
+.nilia-cp-devinfo {
+    background: var(--nilia-surface-card);
+    border: 1px solid var(--nilia-border-subtle);
+    border-radius: var(--nilia-radius-md);
+    overflow: hidden;
+}
+.nilia-cp-devinfo > summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12.5px;
+    color: var(--nilia-fg-secondary);
+    user-select: none;
+}
+.nilia-cp-devinfo > summary::-webkit-details-marker {
+    display: none;
+}
+.nilia-cp-devinfo > summary:hover {
+    background: var(--nilia-surface-2);
+}
+.nilia-cp-devinfo-chev {
+    transition: transform 160ms var(--nilia-ease-out);
+    flex: none;
+}
+.nilia-cp-devinfo[open] .nilia-cp-devinfo-chev {
+    transform: rotate(180deg);
+}
+.nilia-cp-devinfo-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    padding: 12px 16px 16px;
+    border-top: 1px solid var(--nilia-border-subtle);
+    background: var(--nilia-surface-2);
+}
+@media (max-width: 960px) {
+    .nilia-cp-devinfo-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+@media (max-width: 520px) {
+    .nilia-cp-devinfo-grid {
+        grid-template-columns: 1fr;
+    }
+}
+.nilia-cp-spec-lbl {
+    font-size: 11.5px;
+    color: var(--nilia-fg-muted);
+    margin-bottom: 2px;
+}
+.nilia-cp-spec-val {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--nilia-fg);
+    word-break: break-word;
+}
+.nilia-cp-link {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--nilia-accent);
+    text-decoration: none;
+}
+.nilia-cp-link:hover {
+    text-decoration: underline;
 }

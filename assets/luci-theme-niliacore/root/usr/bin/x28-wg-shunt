@@ -1082,9 +1082,16 @@ local function cmd_test(node_id)
 	end
 end
 
+local function cmd_flush_dns()
+	sys.call("/etc/init.d/dnsmasq reload >/dev/null 2>&1 || /etc/init.d/dnsmasq restart >/dev/null 2>&1")
+	out({ ok = true })
+end
+
 local action = arg[1] or "status"
 if action == "status" then
 	cmd_status()
+elseif action == "flush-dns" then
+	cmd_flush_dns()
 elseif action == "import" then
 	cmd_import(arg[2] or "")
 elseif action == "activate" then

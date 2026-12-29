@@ -179,12 +179,12 @@
 	window.protonApplyHostnameLogo = applyHostnameLogo;
 	window.addEventListener('proton-settings-synced', applyHostnameLogo);
 
-	var bgSolid = themeMode === 'light' ? '#f9f8f4' : '#0c0d0f';
+	var bgSolid = themeMode === 'light' ? '#f4f6f9' : '#0a0c10';
 	document.documentElement.style.setProperty('background-color', bgSolid);
 })();
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="theme-color" content="#0c0d0f" />
+<meta name="theme-color" content="#0a0c10" />
 <meta name="color-scheme" content="dark light" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -199,26 +199,20 @@
 /* Critical: background and gradient before cascade.css to prevent FOUC */
 html {
 	height: 100%;
-	background-color: #0c0d0f;
+	background-color: #0a0c10;
 }
 :root[data-theme="light"] {
-	background-color: #f9f8f4;
+	background-color: #f4f6f9;
 }
 body {
 	min-height: 100%;
 	margin: 0;
 	background-color: inherit;
-	background-image:
-		radial-gradient(circle at 20% 30%, rgba(var(--proton-accent-rgb, 255, 209, 107), 0.06) 0%, transparent 50%),
-		radial-gradient(circle at 80% 70%, rgba(var(--proton-accent-rgb, 255, 209, 107), 0.03) 0%, transparent 50%),
-		linear-gradient(135deg, #0c0d0f 0%, #18191c 100%);
+	background-image: linear-gradient(180deg, #0a0c10 0%, #0d1016 100%);
 	background-attachment: fixed;
 }
 :root[data-theme="light"] body {
-	background-image:
-		radial-gradient(circle at 20% 30%, rgba(var(--proton-accent-rgb, 146, 81, 0), 0.04) 0%, transparent 50%),
-		radial-gradient(circle at 80% 70%, rgba(var(--proton-accent-rgb, 146, 81, 0), 0.025) 0%, transparent 50%),
-		linear-gradient(135deg, #f9f8f4 0%, #f1efe8 100%);
+	background-image: linear-gradient(180deg, #f4f6f9 0%, #eef2f6 100%);
 }
 
 /* Critical: keep header height stable before cascade.css loads */
@@ -667,7 +661,7 @@ html[dir="rtl"] .alert-message.proton-alert-floating[data-proton-managed="true"]
 	<div id="menubar-inner">
 		<h2 class="navigation"><a id="navigation" name="navigation">{{ _('Navigation') }}</a></h2>
 
-		<span class="hostname"><a class="nilia-brand-link" href="{{ dispatcher.build_url('admin/status/overview') }}"><svg class="nilia-brand-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#ffd16b"/><g fill="#1d1606"><path fill-rule="evenodd" d="M7 5h10a8 8 0 0 1 0 16h-4v5l-6 2V5Zm6 5v6h4a3 3 0 0 0 0-6Z"/><circle cx="23" cy="25" r="3"/></g></svg><span class="nilia-brand-text">{{ striptags(boardinfo.hostname ?? '?') }}</span></a></span>
+		<span class="hostname"><a class="nilia-brand-link" href="{{ dispatcher.build_url('admin/status/overview') }}"><svg class="nilia-brand-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect class="nilia-brand-mark-bg" width="32" height="32" rx="8" fill="var(--nilia-accent, #004CCD)"/><g class="nilia-brand-mark-fg" fill="var(--nilia-accent-ink, #FFFFFF)"><path fill-rule="evenodd" d="M7 5h10a8 8 0 0 1 0 16h-4v5l-6 2V5Zm6 5v6h4a3 3 0 0 0 0-6Z"/><circle cx="23" cy="25" r="3"/></g></svg><span class="nilia-brand-text">{{ striptags(boardinfo.hostname ?? '?') }}</span></a></span>
 		<div id="mainmenu"></div>
 		<div id="proton-search-container"></div>
 		<span id="indicators"></span>
