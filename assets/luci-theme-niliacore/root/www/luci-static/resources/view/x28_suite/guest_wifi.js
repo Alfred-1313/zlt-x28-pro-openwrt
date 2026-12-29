@@ -384,8 +384,8 @@ return view.extend({
 			items.push(E('li', {}, _('Guest Wi-Fi SSIDs will be turned off and current guest clients will be disconnected.')));
 		} else {
 			items.push(E('li', {}, [
-				_('New Guest SSID: '), E('strong', { dir: 'ltr', style: 'unicode-bidi:isolate;' }, ssid),
-				' · ', _('Password: '), E('code', { dir: 'ltr', style: 'unicode-bidi:isolate;' }, pass)
+				_('New Guest SSID') + ': ', E('strong', { dir: 'ltr', style: 'unicode-bidi:isolate;' }, ssid),
+				' · ', _('Password') + ': ', E('code', { dir: 'ltr', style: 'unicode-bidi:isolate;' }, pass)
 			]));
 			items.push(E('li', {}, count > 0
 				? _('Currently connected guest devices (%d) will be disconnected immediately and must reconnect with the new credentials / QR code.').format(count)

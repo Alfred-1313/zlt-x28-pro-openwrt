@@ -705,7 +705,7 @@
 		'Confirm Guest Wi-Fi Update': 'تایید اعمال تغییرات وای‌فای مهمان',
 		'Applying these changes will immediately take effect:': 'با تایید، تغییرات زیر فوراً اعمال می‌شوند:',
 		'Guest Wi-Fi SSIDs will be turned off and current guest clients will be disconnected.': 'شبکه‌های وای‌فای مهمان خاموش شده و اتصال دستگاه‌های مهمان فعلی قطع می‌شود.',
-		'New Guest SSID: ': 'نام جدید شبکه مهمان: ',
+		'New Guest SSID': 'نام جدید شبکه مهمان',
 		'Currently connected guest devices (%d) will be disconnected immediately and must reconnect with the new credentials / QR code.': 'اتصال %d دستگاه مهمان متصل فعلی فوراً قطع می‌شود و باید با رمز / کد QR جدید وصل شوند.',
 		'All active guest sessions and DHCP leases will be cleared so old credentials stop working immediately.': 'تمام نشست‌ها و اجاره‌های DHCP مهمان پاک می‌شوند تا رمز قبلی فوراً از کار بیفتد.',
 		'Your main Wi-Fi network will stay online without interruption.': 'شبکه وای‌فای اصلی شما بدون هیچ‌گونه قطعی متصل باقی می‌ماند.',
