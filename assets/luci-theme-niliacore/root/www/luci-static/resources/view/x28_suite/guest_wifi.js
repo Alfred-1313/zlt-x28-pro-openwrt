@@ -402,7 +402,11 @@ return view.extend({
 							E('button', {
 								type: 'button',
 								class: 'btn cbi-button cbi-button-neutral nilia-pw2b-btn',
-								click: L.bind(function() { this._passIn.value = genPass(); this._refreshQr(); }, this)
+								click: L.bind(function() {
+									this._passIn.value = genPass();
+									this._refreshQr();
+									this._toast(_('New password generated — click Save & Apply Guest Wi-Fi to apply and disconnect current guests.'), 'warning', 5000);
+								}, this)
 							}, _('Generate Password')),
 							E('button', {
 								type: 'button',

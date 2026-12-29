@@ -700,6 +700,7 @@
 		'Guest Wi-Fi Settings': 'تنظیمات وای‌فای مهمان',
 		'Guest Wi-Fi active (%s · %d devices)': 'وای‌فای مهمان فعال است (%s · %d دستگاه)',
 		'Guest Wi-Fi is currently disabled.': 'وای‌فای مهمان در حال حاضر غیرفعال است.',
+		'New password generated — click Save & Apply Guest Wi-Fi to apply and disconnect current guests.': 'رمز عبور جدید ساخته شد — برای اعمال و قطع اتصال مهمان‌های فعلی، روی «ذخیره و اعمال وای‌فای مهمان» کلیک کنید.',
 		'Click to enlarge Guest Wi-Fi QR': 'برای بزرگ‌نمایی کد QR وای‌فای مهمان کلیک کنید',
 		'Scan with your phone camera to join Guest Wi-Fi.': 'برای اتصال به وای‌فای مهمان با دوربین گوشی اسکن کنید.',
 		'%d devices': '%d دستگاه',
