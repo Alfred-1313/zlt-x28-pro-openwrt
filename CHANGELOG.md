@@ -2,6 +2,13 @@
 
 All notable changes to **NiliaCore X28 Pro Suite** for **ZLT X28** & **ZLT X28 PRO** (OpenWrt 23.05.5) are documented in this file.
 
+## [v1.2.1] - 2026-12-30
+
+### PassWall2 node management
+- Added individual node ping and combined ping for all normal proxy nodes.
+- Ping results show reachability and round-trip time without exposing server addresses in the UI response.
+- Removed dashboard links to duplicate legacy node and subscription editors. The classic pages remain available through their direct LuCI routes for advanced settings.
+
 ## [v1.2.0] - 2026-12-30
 
 ### PassWall2 dashboard

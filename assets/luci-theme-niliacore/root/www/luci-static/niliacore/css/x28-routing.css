@@ -199,6 +199,11 @@
 .rb-app .pw-node>bdi{font-size:14px;font-weight:600;overflow-wrap:anywhere}
 .rb-app .pw-node.pw-selected{border-color:#338660}
 .rb-app .pw-node .pw-chosen:disabled{color:#6ee299;background:#20372c;opacity:1}
+.rb-app .pw-ping{border-color:#4f596b;color:#d7e1ff}
+.rb-app .pw-ping-result{display:inline-flex;align-items:center;min-width:56px;justify-content:center;padding:5px 8px;border-radius:999px;font:600 11px/1.2 Arial;direction:ltr;background:#28282a;color:#a7a7ad}
+.rb-app .pw-ping-result.ok{background:#193a2d;color:#79e2a8}
+.rb-app .pw-ping-result.bad{background:#43252d;color:#ff9caf}
+.rb-app .pw-ping-result.idle{background:#27272a;color:#a3a3aa}
 .rb-app .pw-node-search{max-width:400px;padding:12px 0 16px}
 .rb-app .pw-servers .rb-field{max-width:100%;width:min(100%,440px)}
 .rb-app.pw-native{min-height:0;border-radius:15px 15px 0 0;padding-bottom:0;margin-bottom:14px}

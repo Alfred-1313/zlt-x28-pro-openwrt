@@ -48,11 +48,13 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   });
   await page.goto('https://fixture.test/');
   await page.evaluate(async({js,data})=>{
-    window.calls=[];window.db=data;window.rejectSave=false;
+    window.calls=[];window.pingCalls=[];window.db=data;window.rejectSave=false;
     window.ops=[];
     var v=new Function('fs','baseclass','L','rpc',js)({exec:async (file,args)=>{
       if(file!='/usr/bin/x28-routing')throw Error('unexpected command');
-      let [cmd,param]=args;window.calls.push(cmd);
+       let [cmd,param]=args;
+       if(cmd==='ping'){let q=JSON.parse(param);window.pingCalls.push(q.id);return {code:0,stdout:JSON.stringify({results:[{id:'n1',name:'برلین',ok:true,ms:42}],count:1,reachable:1})};}
+       window.calls.push(cmd);
       if(cmd==='switch'){let q=JSON.parse(param);data.enabled=q.enabled;data.selected=q.id;}
       if(cmd==='save'){
         if(window.rejectSave)return {code:0,stdout:'{"error":"conflict"}'};
@@ -76,8 +78,13 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   async function fits(){assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
   await $('.rb-row').first().waitFor();
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.rb-row')).display==='grid');
-  await fits();await shot('pw2-desktop');
-  const tab=async name=>page.getByRole('link',{name,exact:true}).first().click();
+   await fits();await shot('pw2-desktop');
+   const tab=async name=>page.getByRole('link',{name,exact:true}).first().click();
+   await tab('مدیریت نودها');await page.getByRole('button',{name:'پینگ',exact:true}).click();
+   await $('.pw-ping-result.ok').waitFor();
+   await click('گرفتن پینگ همهٔ سرورها');await $('.pw-ping-result.ok').waitFor();
+   assert.deepEqual(await page.evaluate(()=>pingCalls),['n1','all']);
+   await tab('روتینگ');
   for(const width of [1190,390]){
     await page.setViewportSize({width,height:900});
     await tab('اشتراک‌ها');await fits();

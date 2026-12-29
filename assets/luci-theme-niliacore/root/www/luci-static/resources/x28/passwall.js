@@ -22,7 +22,7 @@ var svg = {
   copy:'M8 8h12v13H8zM4 16H3V3h12v1', up:'m6 14 6-6 6 6',down:'m6 10 6 6 6-6',
   restart:'M20 11a8 8 0 1 0-2 7M20 4v7h-7',save:'M4 3h13l4 4v14H3V3zM8 3v6h8V3M7 21v-8h10v8',
   search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6', route:'M3 7h17l-4-4M21 17H4l4 4',
-  servers:'M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6', test:'M14 2 4 14h7l-1 8 10-12h-7z',
+  servers:'M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6', test:'M14 2 4 14h7l-1 8 10-12h-7z', ping:'M3 12h4l2-6 4 12 2-6h6',
   sort:'M7 21V3L3 7m14-4v18l4-4', more:'M4 12h.2M12 12h.2M20 12h.2',
   settings:'M3 6h6m5 0h7M9 4v4M3 12h12m1 0h5m-6-2v4M3 18h4m3 0h11M9 16v4',
   back:'M4 12h15m-6-6 6 6-6 6'
@@ -155,7 +155,7 @@ function shortcuts(current){
       nav.append(routeLink(o[0],o[1],o[2],current===o[1]));
   });
   var details=el('details','pw-more'),pop=el('div','pw-pop');
-  var entries=[['نمای اصلی','?classic=1'],['سایر تنظیمات','other'],['قوانین و داده‌های جغرافیایی','rule'],['به‌روزرسانی','app_update'],['سمت سرور','server']];
+  var entries=[['سایر تنظیمات','other'],['قوانین و داده‌های جغرافیایی','rule'],['به‌روزرسانی','app_update'],['سمت سرور','server']];
   if(document.querySelector('#tabmenu a[href*="/geoview"]'))entries.push(['نمایش Geo','geoview']);
   if(document.querySelector('#tabmenu a[href*="/haproxy"]'))entries.push(['توزیع بار','haproxy']);
   entries.forEach(function(o){pop.append(routeLink(o[0],o[1],null,current===o[1]))});
@@ -213,7 +213,7 @@ async function mount(){
 }
 
 function app(cfg,integrated,initial) {
-  var root=el('div','rb-app',null,{dir:'rtl',lang:'fa'}), active, draft, page=initial||'rules', search='', strict=false, exact=false, reverse=false, busy=false;
+  var root=el('div','rb-app',null,{dir:'rtl',lang:'fa'}), active, draft, page=initial||'rules', search='', strict=false, exact=false, reverse=false, busy=false, pingBusy=false, pings={};
   var container=el('div','rb-content'), live=el('div','rb-notice',null,{role:'status','aria-live':'polite'});
   if(!integrated)root.append(styleLink());
   root.append(live,container);
@@ -250,6 +250,22 @@ function app(cfg,integrated,initial) {
     var res=await sendPrivate(JSON.stringify(Object.assign({version:cfg.version},q)));
     if(!res||res.error)throw Error(errors[res&&res.error]||'ارتباط با ابزار مدیریت برقرار نشد.');
     return res;
+  }
+  async function pingServers(id){
+    if(pingBusy||busy||dirty||cfg.pending){
+      if(dirty)message('ابتدا تغییرات فعلی را ذخیره یا لغو کن.',true);
+      return;
+    }
+    pingBusy=true;
+    message(id==='all'?'در حال گرفتن پینگ همهٔ سرورها…':'در حال گرفتن پینگ سرور…');
+    render();
+    try{
+      var res=await call('ping',{id:id||'all',version:cfg.version});
+      list(res.results).forEach(function(v){pings[v.id]=v});
+      var ok=list(res.results).filter(function(v){return v.ok}).length;
+      message('پینگ انجام شد · '+ok+' از '+(res.count||0)+' سرور پاسخ دادند.');
+    }catch(e){message(e.message,true)}
+    finally{pingBusy=false;render()}
   }
   function ready(){
     if(dirty){message('تغییرات روتینگ را ابتدا ذخیره یا لغو کن.',true);return false}
@@ -336,7 +352,6 @@ function app(cfg,integrated,initial) {
         el('div','rb-actions',[updateOne,editLink,routeLink('تنظیم زمان‌بندی','node_subscribe_config/'+encodeURIComponent(s.id),'settings')])]));
     });
     if(!subs.length)block.append(el('p','rb-empty','هنوز اشتراکی اضافه نشده است.'));
-    block.append(el('div','rb-foot',[routeLink('تنظیمات پیشرفتهٔ اشتراک‌ها','node_subscribe?classic=1','settings')]));
     container.append(block);
   }
   function importLinks(){
@@ -452,7 +467,7 @@ function app(cfg,integrated,initial) {
   function serverPage(){
     var body=el('section','rb-panel rb-top pw-servers');
     body.append(el('div','rb-flex pw-node-add',[el('h3','','مدیریت نودها'),el('div','rb-actions',[
-      btn('کانفیگ خالی',manualNode,'add'),btn('ورود با لینک',importLinks,'servers','rb-primary')
+      btn('کانفیگ خالی',manualNode,'add'),btn('ورود با لینک',importLinks,'servers'),btn('گرفتن پینگ همهٔ سرورها',function(){pingServers('all')},'ping','rb-primary')
     ])]));
     var fallback=select(options(draft.fallback,false),draft.fallback,'خروجی پیش‌فرض');
     fallback.disabled=blocked||draft.chained;
@@ -460,8 +475,7 @@ function app(cfg,integrated,initial) {
     var grid=el('div','pw-node-grid');
     function choose(id){draft.fallback=id;render();markChanged()}
     fallback.onchange=function(){choose(fallback.value)};
-    var bench=el('a','pw-link',[icon('test'),'تست پایداری'],{href:L.url('admin','services','proxy-stability')});
-    body.append(el('div','rb-flex',[field('خروجی پیش‌فرض',fallback,'مسیر مقصدهایی که هیچ قانونی شامل آن‌ها نمی‌شود.'),el('div','rb-actions',[routeLink('ویرایشگر کامل','node_list?classic=1','settings'),bench])]),
+    body.append(el('div','rb-flex',[field('خروجی پیش‌فرض',fallback,'مسیر مقصدهایی که هیچ قانونی شامل آن‌ها نمی‌شود.')]),
       el('div','pw-node-search',[icon('search'),searchNode]),grid);
     function drawServers(){
       grid.replaceChildren();
@@ -469,8 +483,10 @@ function app(cfg,integrated,initial) {
         var chosen=n.id===draft.fallback;
         var b=btn(chosen?'انتخاب شده':'انتخاب',function(){choose(n.id)},chosen?'check':'servers',chosen?'pw-chosen':'');
         b.disabled=blocked||draft.chained||chosen;
-        var editNode=routeLink('ویرایش','node_config/'+encodeURIComponent(n.id),'edit');
-        grid.append(el('div','pw-node'+(chosen?' pw-selected':''),[el('bdi','',n.name),el('div','rb-pills',[tag(n.kind,'blue'),tag(n.protocol,'violet')]),el('div','rb-flex',[b,editNode])]));
+        var ping=pings[n.id], pingButton=btn('پینگ',function(){pingServers(n.id)},'ping','pw-ping');
+        pingButton.disabled=pingBusy||busy||blocked;
+        var pingResult=el('span','pw-ping-result '+(ping?(ping.ok?'ok':'bad'):'idle'),ping?(ping.ok?String(ping.ms)+' ms':'بدون پاسخ'):'—',{'aria-label':ping?'نتیجهٔ پینگ':'پینگ انجام نشده'});
+        grid.append(el('div','pw-node'+(chosen?' pw-selected':''),[el('bdi','',n.name),el('div','rb-pills',[tag(n.kind,'blue'),tag(n.protocol,'violet')]),el('div','rb-flex',[b,pingButton,pingResult])]));
       });
       if(!grid.children.length)grid.append(el('p','rb-empty','سروری پیدا نشد.'));
     }
@@ -640,8 +656,7 @@ function app(cfg,integrated,initial) {
     var cmds=el('div','rb-actions pw-commands',[clearBtn,powerBtn,refreshBtn,saveBtn,applyBtn]);
     var titlebox=el('section','rb-panel rb-top',[
       el('div','rb-flex',[info,cmds]),
-      el('div','pw-choices',[field('پروفایل روتینگ',profiles),field('مسیر سایر سایت‌ها',fallbackTop),
-        routeLink('نمای اصلی','?classic=1','settings')])
+      el('div','pw-choices',[field('پروفایل روتینگ',profiles),field('مسیر سایر سایت‌ها',fallbackTop)])
     ]);
     container.append(titlebox);
     updateStatus(status);
