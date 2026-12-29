@@ -76,6 +76,7 @@ cmd_set_nodes() {
 	nodes="$(echo "$nodes" | awk '{$1=$1;print}')"
 	[ -n "$primary" ] || { echo "No valid nodes provided" >&2; exit 1; }
 
+	[ -f /etc/config/x28_pw2bench ] || touch /etc/config/x28_pw2bench
 	uci -q set x28_pw2bench.main=settings
 	uci -q delete x28_pw2bench.main.failover_node
 	for id in $nodes; do

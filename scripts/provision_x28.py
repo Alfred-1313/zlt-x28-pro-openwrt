@@ -1092,7 +1092,7 @@ fi
 rm -f /etc/x28-pw2-probe.json
 cat << 'WEOF' > /usr/bin/x28-pw2-watchdog
 #!/bin/sh
-# PassWall 2 Watchdog: True Direct-Internet Fallback + Auto-Tune Pause/Resume + Auto-Recovery
+# PassWall 2 Watchdog: Fast Standby Failover + True Direct-Internet Fallback + Auto-Recovery
 LOCK_FILE="/tmp/x28-pw2-watchdog.lock"
 FALLBACK_MARK="/tmp/x28-pw2-watchdog.fallback"
 AUTOTUNE_MARK="/tmp/x28-pw2-autotune.paused"
@@ -1102,46 +1102,114 @@ PROBE_JSON="/tmp/x28-pw2-probe.json"
 exec 9>"$LOCK_FILE"
 flock -n 9 || exit 0
 
+log_evt() {{
+  logger -t pw2-watchdog "$1"
+  mkdir -p /tmp/log
+  echo "$(date '+%F %T') [pw2-watchdog] $1" >> /tmp/log/x28-events.log
+}}
+
+pw2_cfg_hash() {{
+  md5sum /etc/config/passwall2 2>/dev/null | awk '{{print $1}}'
+}}
+
+pw2_is_starting() {{
+  pgrep -f '/usr/share/passwall2/app\.sh' >/dev/null 2>&1
+}}
+
+wait_for_port() {{
+  local port="$1" max_sec="${{2:-12}}" i=0
+  while [ "$i" -lt "$max_sec" ]; do
+    if netstat -tln 2>/dev/null | grep -q ":${{port}} "; then
+      return 0
+    fi
+    sleep 1
+    i=$((i + 1))
+  done
+  return 1
+}}
+
+ensure_direct_dns_ready() {{
+  if ! pgrep -x dnsmasq >/dev/null 2>&1; then
+    /etc/init.d/dnsmasq restart >/dev/null 2>&1
+  else
+    killall -HUP dnsmasq >/dev/null 2>&1 || true
+    sleep 1
+    if ! nslookup digikala.com 127.0.0.1 >/dev/null 2>&1; then
+      /etc/init.d/dnsmasq restart >/dev/null 2>&1
+    fi
+  fi
+  if command -v conntrack >/dev/null 2>&1; then
+    conntrack -F >/dev/null 2>&1 || true
+  fi
+}}
+
 if [ -f /etc/x28-autotune.running ]; then
   if pgrep -f '/tmp/etc/passwall2/bin/xray' >/dev/null 2>&1; then
-    logger -t pw2-watchdog "Auto-Tune running; pausing PassWall 2 for pure direct carrier testing"
+    log_evt "Auto-Tune running; pausing PassWall 2 for pure direct carrier testing"
     touch "$AUTOTUNE_MARK"
     /etc/init.d/passwall2 stop >/dev/null 2>&1
-    /etc/init.d/dnsmasq restart >/dev/null 2>&1
+    ensure_direct_dns_ready
   fi
   echo "AUTOTUNE_PAUSED ($(date '+%F %T'))" > "$STATE_FILE"
   exit 0
 elif [ -f "$AUTOTUNE_MARK" ]; then
   rm -f "$AUTOTUNE_MARK"
   if [ "$(uci -q get passwall2.@global[0].enabled)" = "1" ]; then
-    logger -t pw2-watchdog "Auto-Tune finished; resuming PassWall 2"
+    log_evt "Auto-Tune finished; resuming PassWall 2"
     /etc/init.d/passwall2 start >/dev/null 2>&1
-    sleep 3
-    /usr/bin/x28-shecan-rescue || true
+    wait_for_port 1070 15 || true
+    /usr/bin/x28-shecan-rescue >/dev/null 2>&1 || true
+    /usr/bin/x28-pw2-adblock-sync >/dev/null 2>&1 || true
     echo "PROXY_OK (resumed after autotune $(date '+%F %T'))" > "$STATE_FILE"
   fi
   exit 0
 fi
 
-[ "$(uci -q get passwall2.@global[0].enabled)" = "1" ] || exit 0
+if [ "$(uci -q get passwall2.@global[0].enabled)" != "1" ]; then
+  rm -f "$FALLBACK_MARK"
+  exit 0
+fi
 ip route | grep -q '^default ' || exit 0
+pw2_is_starting && exit 0
 
-# Keep Shecan blackhole rescue active whenever PassWall 2 is running
-[ -f "$FALLBACK_MARK" ] || /usr/bin/x28-shecan-rescue
-[ -f "$FALLBACK_MARK" ] || /usr/bin/x28-pw2-adblock-sync || true
+if [ -f "$FALLBACK_MARK" ]; then
+  SAVED_HASH="$(awk '{{print $1}}' "$FALLBACK_MARK" 2>/dev/null || true)"
+  CUR_HASH="$(pw2_cfg_hash)"
+  if pgrep -f '/tmp/etc/passwall2/bin/xray' >/dev/null 2>&1; then
+    rm -f "$FALLBACK_MARK"
+  elif [ -n "$CUR_HASH" ] && [ -n "$SAVED_HASH" ] && [ "$CUR_HASH" != "$SAVED_HASH" ]; then
+    log_evt "PassWall 2 config changed during fallback; clearing fallback and starting new config"
+    rm -f "$FALLBACK_MARK" "$PROBE_JSON"
+    /etc/init.d/passwall2 start >/dev/null 2>&1
+    wait_for_port 1070 15 || true
+    /usr/bin/x28-shecan-rescue >/dev/null 2>&1 || true
+    /usr/bin/x28-pw2-adblock-sync >/dev/null 2>&1 || true
+    echo "PROXY_STARTING (config updated $(date '+%F %T'))" > "$STATE_FILE"
+    exit 0
+  fi
+fi
 
-# If iran_shunt is still on _direct (no proxy node assigned yet), stay idle cleanly
+[ -f "$FALLBACK_MARK" ] || /usr/bin/x28-shecan-rescue >/dev/null 2>&1 || true
+[ -f "$FALLBACK_MARK" ] || /usr/bin/x28-pw2-adblock-sync >/dev/null 2>&1 || true
+
 CUR_DEF="$(uci -q get passwall2.iran_shunt.default_node || true)"
 if [ "$CUR_DEF" = "_direct" ] || [ -z "$CUR_DEF" ]; then
   echo "DIRECT_MODE_NO_PROXY_SET ($(date '+%F %T'))" > "$STATE_FILE"
   exit 0
 fi
 
-probe_active_proxy() {{
-  local code
-  code=$(curl -4 -sS --connect-timeout 4 --max-time 6 -x socks5h://127.0.0.1:1070 \
-    -o /dev/null -w '%{{http_code}}' https://www.youtube.com/generate_204 2>/dev/null || echo "000")
+probe_socks_port() {{
+  local port="$1" code
+  code=$(curl -4 -sS --connect-timeout 4 --max-time 6 -x "socks5h://127.0.0.1:${{port}}" \
+    -o /dev/null -w '%{{http_code}}' https://www.google.com/generate_204 2>/dev/null || echo "000")
+  [ "$code" = "204" ] || [ "$code" = "200" ] && return 0
+  code=$(curl -4 -sS --connect-timeout 4 --max-time 6 -x "socks5h://127.0.0.1:${{port}}" \
+    -o /dev/null -w '%{{http_code}}' https://cp.cloudflare.com/generate_204 2>/dev/null || echo "000")
   [ "$code" = "204" ] || [ "$code" = "200" ]
+}}
+
+probe_active_proxy() {{
+  probe_socks_port 1070
 }}
 
 probe_raw_wan() {{
@@ -1149,14 +1217,12 @@ probe_raw_wan() {{
 }}
 
 save_probe_snapshot() {{
-  # Snapshot active acl_default.json onto isolated port 10799 in RAM (zero NAND wear, 0600 perms)
   [ -s /tmp/etc/passwall2/acl/acl_default.json ] || return 0
   (
     umask 077
     sed 's/"port": 1070/"port": 10799/' /tmp/etc/passwall2/acl/acl_default.json > "${{PROBE_JSON}}.tmp" 2>/dev/null || exit 1
     chmod 600 "${{PROBE_JSON}}.tmp"
     if [ -f "$PROBE_JSON" ] && cmp -s "${{PROBE_JSON}}.tmp" "$PROBE_JSON"; then
-      chmod 600 "$PROBE_JSON"
       rm -f "${{PROBE_JSON}}.tmp"
     else
       mv -f "${{PROBE_JSON}}.tmp" "$PROBE_JSON"
@@ -1165,27 +1231,29 @@ save_probe_snapshot() {{
 }}
 
 probe_standalone_proxy() {{
-  local pid code
+  local pid ok=1
   [ -s "$PROBE_JSON" ] || return 1
-  # Strip TPROXY inbounds isn't needed if PassWall 2 is stopped (ports 2001/2002 free)
   /usr/bin/xray run -c "$PROBE_JSON" >/dev/null 2>&1 &
   pid=$!
-  sleep 2
-  code=$(curl -4 -sS --connect-timeout 4 --max-time 6 -x socks5h://127.0.0.1:10799 \
-    -o /dev/null -w '%{{http_code}}' https://www.youtube.com/generate_204 2>/dev/null || echo "000")
-  kill "$pid" 2>/dev/null
-  wait "$pid" 2>/dev/null
-  [ "$code" = "204" ] || [ "$code" = "200" ]
+  if wait_for_port 10799 12; then
+    if probe_socks_port 10799; then
+      ok=0
+    fi
+  fi
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  return "$ok"
 }}
 
 if [ -f "$FALLBACK_MARK" ]; then
   probe_raw_wan || exit 0
   if probe_standalone_proxy; then
-    logger -t pw2-watchdog "Proxy recovered; restarting PassWall 2"
+    log_evt "Proxy recovered; restarting PassWall 2"
     rm -f "$FALLBACK_MARK"
     /etc/init.d/passwall2 start >/dev/null 2>&1
-    sleep 3
-    /usr/bin/x28-shecan-rescue
+    wait_for_port 1070 15 || true
+    /usr/bin/x28-shecan-rescue >/dev/null 2>&1 || true
+    /usr/bin/x28-pw2-adblock-sync >/dev/null 2>&1 || true
     echo "PROXY_OK (recovered $(date '+%F %T'))" > "$STATE_FILE"
   else
     echo "DIRECT_FALLBACK (waiting for proxy, last check $(date '+%F %T'))" > "$STATE_FILE"
@@ -1199,8 +1267,10 @@ if probe_active_proxy; then
   exit 0
 fi
 
-sleep 8
+sleep 4
+pw2_is_starting && exit 0
 if probe_active_proxy; then
+  save_probe_snapshot
   echo "PROXY_OK ($(date '+%F %T'))" > "$STATE_FILE"
   exit 0
 fi
@@ -1210,26 +1280,27 @@ if ! probe_raw_wan; then
   exit 0
 fi
 
-# Failover-Only Sticky Backup Promotion: before pausing PassWall 2 to direct internet,
-# try promoting the next standby backup from x28_pw2bench.main.failover_node (zero country-hopping while healthy!)
 if [ -x /usr/bin/x28-pw2-balancer-sync ]; then
-  NEXT_NODE="$(/usr/bin/x28-pw2-balancer-sync --failover-next 2>/dev/null || true)"
-  if [ -n "$NEXT_NODE" ]; then
-    sleep 4
+  tried=0
+  while [ "$tried" -lt 2 ]; do
+    NEXT_NODE="$(/usr/bin/x28-pw2-balancer-sync --failover-next 2>/dev/null || true)"
+    [ -n "$NEXT_NODE" ] || break
+    wait_for_port 1070 15 || true
     if probe_active_proxy; then
       save_probe_snapshot
-      logger -t pw2-watchdog "Primary proxy failed; promoted standby backup ($NEXT_NODE) successfully"
+      log_evt "Primary proxy failed; promoted standby backup ($NEXT_NODE) successfully"
       echo "PROXY_OK (failover -> $NEXT_NODE at $(date '+%F %T'))" > "$STATE_FILE"
       exit 0
     fi
-  fi
+    tried=$((tried + 1))
+  done
 fi
 
-logger -t pw2-watchdog "All active/backup proxies down while WAN is up; pausing PassWall 2 for pure direct internet"
+log_evt "All active/backup proxies down while WAN is up; pausing PassWall 2 for pure direct internet"
 save_probe_snapshot
-date '+%F %T' > "$FALLBACK_MARK"
+echo "$(pw2_cfg_hash) $(date '+%F %T')" > "$FALLBACK_MARK"
 /etc/init.d/passwall2 stop >/dev/null 2>&1
-/etc/init.d/dnsmasq restart >/dev/null 2>&1
+ensure_direct_dns_ready
 echo "DIRECT_FALLBACK (activated $(date '+%F %T'))" > "$STATE_FILE"
 WEOF
 chmod +x /usr/bin/x28-pw2-watchdog
