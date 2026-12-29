@@ -1,0 +1,40 @@
+"""Build only the five routing files for existing NiliaCore panels."""
+import gzip
+import hashlib
+import io
+from pathlib import Path
+import tarfile
+
+BASE = Path(__file__).resolve().parents[1]
+ROOT = BASE / "assets/luci-theme-niliacore/root"
+FILES = (
+    "usr/bin/x28-routing",
+    "usr/share/luci/menu.d/luci-app-x28-routing.json",
+    "usr/share/rpcd/acl.d/luci-app-x28-routing.json",
+    "www/luci-static/resources/view/x28_suite/routing.js",
+    "www/luci-static/niliacore/css/x28-routing.css",
+)
+
+
+def build(output):
+    output.mkdir(exist_ok=True, parents=True)
+    archive = output / "x28-routing-1.0.1.tar.gz"
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+        for name in FILES:
+            data = (ROOT / name).read_bytes()
+            item = tarfile.TarInfo(name)
+            item.size = len(data)
+            item.mode = 0o755 if name.startswith("usr/bin/") else 0o644
+            tar.addfile(item, io.BytesIO(data))
+    buf = io.BytesIO()
+    with gzip.GzipFile(filename="", fileobj=buf, mode="wb", mtime=0) as gz:
+        gz.write(raw.getvalue())
+    archive.write_bytes(buf.getvalue())
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    archive.with_suffix(".gz.sha256").write_bytes(f"{digest}  {archive.name}\n".encode())
+    return archive
+
+
+if __name__ == "__main__":
+    print(build(BASE / "dist"))
