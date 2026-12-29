@@ -295,7 +295,7 @@ local function transact(cmd,q)
         replace(after)
         check(read(live)==before,"conflict")
         check(os.rename(staged,live),"io")
-        if (cmd=="switch" or (cmd=="manage" and q.op=="core" and cfg.enabled)) and not restart() then
+        if (cmd=="switch" or (cmd=="manage" and (q.op=="core" or q.op=="logging") and cfg.enabled)) and not restart() then
             check(read(live)==after,"conflict")
             replace(before)
             check(os.rename(staged,live),"io")
@@ -314,6 +314,7 @@ end
 local function main()
     local cmd=arg[1] or "list"
     if cmd=="list" then return current() end
+    if cmd=="runtime" then return manager.runtime() end
     local raw=arg[2]
     if cmd=="ping" then
         check(raw and #raw<=256,"size")
@@ -329,6 +330,7 @@ local function main()
     end
     check(raw and #raw<54000,"size")
     local request=json.parse(raw)
+    if cmd=="manage" and type(request)=="table" and request.op=="journal" then return manager.journal(request) end
     check(fs.mkdir(tmp,"0700"),"locked")
     local ok,res=pcall(transact,cmd,request)
     fs.unlink(tmp.."/verify.json")

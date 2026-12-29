@@ -7,7 +7,7 @@ import tarfile
 
 BASE = Path(__file__).resolve().parents[1]
 ROOT = BASE / "assets/luci-theme-niliacore/root"
-VERSION = "1.2.2"
+VERSION = "1.2.3"
 FILES = (
     "usr/bin/x28-routing",
     "usr/share/luci/menu.d/luci-app-x28-routing.json",

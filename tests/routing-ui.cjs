@@ -6,7 +6,7 @@ const js=fs.readFileSync(base+'/luci-static/resources/x28/passwall.js','utf8');
 const css=fs.readFileSync(base+'/luci-static/niliacore/css/x28-routing.css','utf8');
 const font=fs.readFileSync(base+'/luci-static/niliacore/fonts/vazirmatn-fa.woff2');
 const rule={network:'tcp,udp',out:'_direct',port:'',inbound:'',protocol:'',source:'',domain_list:'',ip_list:''};
-const data={manager:{core:'',job:'idle',guard:true,cores:[{name:'Xray',blocked:[]},{name:'sing-box',blocked:[{name:'نمونه',reason:'xhttp'}]}],subs:[{id:'s1',name:'اشتراک اصلی',count:14,auto:'7'}]},enabled:true,selected:'profile',version:'version',nodes:[{id:'n1',name:'برلین',kind:'Xray',protocol:'VLESS'}],profiles:[
+const data={manager:{logging:{level:'debug',enabled:true},core:'',job:'idle',guard:true,cores:[{name:'Xray',blocked:[]},{name:'sing-box',blocked:[{name:'نمونه',reason:'xhttp'}]}],subs:[{id:'s1',name:'اشتراک اصلی',count:14,auto:'7'}]},enabled:true,selected:'profile',version:'version',nodes:[{id:'n1',name:'برلین',kind:'Xray',protocol:'VLESS'}],profiles:[
  {id:'profile',name:'قوانین ایران',group:'IR',fallback:'n1',rules:[
    {...rule,id:'Example',remarks:'سایت‌های داخلی',domain_list:'domain:example.org\nfull:bank.example',ip_list:'192.0.2.0/24'},
    {...rule,id:'Block',remarks:'تبلیغات',out:'_blackhole',domain_list:'domain:ads.example',network:'tcp',port:'443'},
@@ -54,6 +54,7 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
     var v=new Function('fs','baseclass','L','rpc',js)({exec:async (file,args)=>{
       if(file!='/usr/bin/x28-routing')throw Error('unexpected command');
       let [cmd,param]=args;
+      if(cmd==='runtime')return {code:0,stdout:JSON.stringify(window.engineState||{Xray:true,'sing-box':false})};
       if(cmd==='ping'){
         const q=JSON.parse(param);
         if(q.version!==data.version||Object.keys(q).length!==2)throw Error('request');
@@ -73,7 +74,13 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
       }
       return {code:0,stdout:JSON.stringify(cmd==='restart'?{restarted:true}:data)};
     }},{extend:o=>o},{url:(...a)=>'/'+a.join('/')},{declare:()=>async payload=>{
-      const q=JSON.parse(payload);window.ops.push(q.op);
+      const q=JSON.parse(payload);
+      if(q.op==='journal'){
+        window.journalReads=(window.journalReads||0)+1;
+        return {data:btoa(q.source==='core'?'00:05 [Info] Ready\\n00:06 [Warning] Retry\\n00:07 [Debug] <img src=x onerror=alert()>'.replaceAll('\\n','\n'):'Service messages')};
+      }
+      window.ops.push(q.op);
+      if(q.op==='logging'){data.manager.logging={level:q.level,enabled:q.enabled};data.version='logging-v2'}
       if(q.op==='subscription')data.manager.subs.push({name:q.name,count:0,id:'new'});
       if(q.op==='core')data.manager.core=q.core;
       return structuredClone(data);
@@ -148,7 +155,34 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   assert.deepEqual(await page.evaluate(()=>ops),['subscription','refresh','links','manual','core']);
   await tab('روتینگ');
   assert(!await $('#native').isVisible());assert.equal(await $('#native input').inputValue(),'keep');
-  await page.waitForFunction(()=>document.querySelector('.pw-live').textContent==='هسته در حال اجراست');
+  await $('.pw-engine.pw-running').waitFor();
+  assert.equal(await $('.pw-engine').count(),2);
+  assert.equal(await $('.pw-engine.pw-running bdi').textContent(),'Xray');
+  assert.equal(await $('.pw-engine:not(.pw-running) small').textContent(),'متوقف');
+  await tab('گزارش‌ها');
+  await $('.pw-lines').getByText(/Ready/).waitFor();
+  assert.equal(await $('.pw-lines img').count(),0);
+  assert.equal(await $('.pw-level[aria-pressed=true]').getAttribute('data-level'),'debug');
+  assert.equal(await $('.pw-level').count(),4);
+  assert(await button('اعمال سطح لاگ').isDisabled());
+  for(const width of [1190,390]){
+    await page.setViewportSize({width,height:900});await fits();await shot('logs-'+width);
+  }
+  await click('توقف نمایش زنده');
+  await $('.pw-journal input').fill('retry');
+  assert.equal(await $('.pw-lines').textContent(),'00:06 [Warning] Retry');
+  await $('.pw-journal input').fill('');
+  await click('لاگ سرویس');await $('.pw-lines').getByText('Service messages').waitFor();
+  await click('لاگ هسته');await click('ادامهٔ نمایش زنده');
+  await $('.pw-log-toggle').click();assert(await $('.pw-level').first().isDisabled());
+  await $('.pw-log-toggle').click();await click('هشدار');await click('اعمال سطح لاگ');await click('انصراف');
+  assert.equal(await page.evaluate(()=>db.manager.logging.level),'debug');
+  await click('اعمال سطح لاگ');await click('تأیید و ذخیره');
+  await page.waitForFunction(()=>db.manager.logging.level==='warn');
+  assert.equal(await $('.pw-level[aria-pressed=true]').getAttribute('data-level'),'warn');
+  await page.setViewportSize({width:1190,height:900});
+  await tab('روتینگ');
+  console.log('Runtime status, log levels, filtering, pause, sources, escaped text, cancel and save passed');
   await click('فیلتر مستقیم');assert.equal(await $('.rb-row').count(),2);
   await click('فیلتر مسدود');assert.equal(await $('.rb-row').count(),1);
   await click('فیلتر همهٔ قوانین');
@@ -226,6 +260,7 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
     history.replaceState(null,'','?classic=dns');
     const form=document.getElementById('native');
     form.insertAdjacentHTML('beforeend','<ul class="cbi-tabmenu"><li class="cbi-tab" data-tab="Main"><a>Main</a></li><li class="cbi-tab-disabled" data-tab="Shunt"><a>قوانین تفکیک</a></li><li class="cbi-tab-disabled" data-tab="DNS"><a>نام دامنه</a></li></ul>');
+    form.insertAdjacentHTML('beforeend','<fieldset id="_passwall2_status_fieldset">OLD</fieldset><div class="cbi-section"><div class="cbi-tabcontainer" data-tab="DNS" data-tab-active="true"><div class="cbi-value" id="id-direct_dns_protocol"></div><div class="cbi-value" id="id-remote_dns_protocol"></div><div class="cbi-value" id="id-dns_hosts"><textarea>keep</textarea></div></div></div>');
     const t=form.querySelector('[data-tab=DNS]');
     t.firstChild.onclick=()=>{t.className='cbi-tab'};
     await panel.mount()
@@ -234,6 +269,10 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   await $('#maincontent.pw-has-routing').waitFor();
   assert(!await $('.cbi-tabmenu [data-tab=Shunt]').isVisible());
   assert(await $('.cbi-tabmenu [data-tab=DNS]').isVisible());
+  assert(!await $('#_passwall2_status_fieldset').isVisible());
+  assert(!await $('#id-dns_hosts').isVisible());await $('.pw-dns-more').click();
+  assert(await $('#id-dns_hosts textarea').isVisible());await $('.pw-dns-more').click();
+  assert.equal(await $('#id-dns_hosts textarea').inputValue(),'keep');
   console.log('Single and grouped ICMP, bounded queue, filter, errors, navigation, Shunt + DNS passed');
   assert.deepEqual(errors,[]);
   console.log('UI desktop + mobile: search, validation, edit, sort, duplicate, delete, preview, conflict, save, cancel, mocked restart and inactive profile passed');

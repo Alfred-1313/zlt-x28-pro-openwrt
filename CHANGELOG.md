@@ -2,6 +2,13 @@
 
 All notable changes to **NiliaCore X28 Pro Suite** for **ZLT X28** & **ZLT X28 PRO** (OpenWrt 23.05.5) are documented in this file.
 
+## [v1.2.3] - 2026-12-30
+
+### PassWall2 dashboard
+- Show Xray and sing-box with a live highlight for the process serving the default ACL. Retire the legacy connection checks.
+- Expose the core log switch and four log levels in the viewer, with confirmed apply and rollback on restart failure. Separate core and service logs, bound the read size and support search, pause and refresh.
+- Group direct and remote DNS settings and collapse advanced fields without replacing the native LuCI controls or validation.
+
 ## [v1.2.2] - 2026-12-30
 
 ### PassWall2 dashboard

@@ -81,8 +81,59 @@ local function task()
     end
     return "idle"
 end
+-- Inspect only the process serving the default PassWall2 ACL. A test process,
+-- a SOCKS listener, or a different application using Xray is not this route.
+function M.runtime()
+    local live={Xray=false,["sing-box"]=false}
+    local p=need(io.popen("/bin/busybox pidof xray sing-box 2>/dev/null"),"io")
+    local ids=p:read("*a") or ""
+    p:close()
+    for pid in ids:gmatch("%d+") do
+        local args=fs.readfile("/proc/"..pid.."/cmdline") or ""
+        if args:find("\0/tmp/etc/passwall2/acl/acl_default.json\0",1,true) then
+            for name,bin in pairs(names) do
+                if args:find("/tmp/etc/passwall2/bin/"..bin.."\0",1,true)==1 then live[name]=true end
+            end
+        end
+    end
+    return live
+end
+
+-- Fixed paths only. Cut incomplete first lines and encode bytes before JSON:
+-- a log can contain a truncated UTF-8 sequence or non-text data.
+function M.journal(q)
+    local paths={core="/tmp/etc/passwall2/acl/acl_default.log",service="/tmp/log/passwall2.log"}
+    local path=need(paths[q.source],"invalid")
+    local st=fs.lstat(path)
+    if not st then return {data="",missing=true} end
+    need(st.type=="reg","io")
+    local file=need(io.open(path,"rb"),"io")
+    local size=file:seek("end") or 0
+    local start=math.max(0,size-16384)
+    file:seek("set",start)
+    local text=file:read(16384) or ""
+    file:close()
+    if start>0 then text=text:gsub("^[^\n]*\n","",1) end
+    -- Keep credentials embedded in share links and subscription URLs out of the viewer.
+    text=text:gsub("[%w+%.%-]+://[^%s]+","[URL]")
+    return {data=nixio.bin.b64encode(text),missing=false}
+end
+
+local levels={debug=true,info=true,warn=true,error=true}
+local function logging(c,q)
+    need(levels[q.level] and type(q.enabled)=="boolean","invalid")
+    local section
+    c:foreach(app,"global",function(g) section=section or g[".name"] end)
+    need(section,"config")
+    need(c:set(app,section,"loglevel",q.level),"write")
+    need(c:set(app,section,"log_node",q.enabled and "1" or "0"),"write")
+end
+
 function M.summary(c)
     local x={cores={},subs={},core="",job=task(),guard=hasguard()}
+    c:foreach(app,"global",function(g)
+        x.logging=x.logging or {level=levels[g.loglevel] and g.loglevel or "warn",enabled=g.log_node=="1"}
+    end)
     c:foreach(app,"global_subscribe",function(g) x.core=g.x28_core or "" end)
     for _,k in ipairs({"Xray","sing-box"}) do
         if available(k) then x.cores[#x.cores+1]={name=k,blocked=issues(c,k)} end
@@ -265,6 +316,7 @@ function M.write(c,q,dir)
     need(task()~="running","running")
     local k
     if q.op=="core" or q.op=="precheck" then migrate(c,q,dir)
+    elseif q.op=="logging" then logging(c,q)
     elseif q.op=="subscription" then k=sub(c,q)
     elseif q.op=="manual" then k=manual(c,q,dir)
     else error("invalid",0) end

@@ -151,7 +151,7 @@ function routeLink(title,sub,ico,active){
 function shortcuts(current){
   var nav=el('nav','pw-nav',null,{'aria-label':'صفحات PassWall2'});
   [['روتینگ','','route'],['مدیریت نودها','node_list','servers'],['اشتراک‌ها','node_subscribe','subscribe'],['هسته','?panel=core','bolt'],
-    ['DNS','?classic=dns','globe'],['کنترل دسترسی','acl','shield'],['گزارش‌ها','log','log']].forEach(function(o){
+    ['DNS','?classic=dns','globe'],['کنترل دسترسی','acl','shield'],['گزارش‌ها','?panel=log','log']].forEach(function(o){
       nav.append(routeLink(o[0],o[1],o[2],current===o[1]));
   });
   var details=el('details','pw-more'),pop=el('div','pw-pop');
@@ -165,7 +165,77 @@ function shortcuts(current){
   nav.append(details);return nav;
 }
 function styleLink(){
-  return el('link','',null,{rel:'stylesheet',href:'/luci-static/niliacore/css/x28-routing.css?v=1.2.2'});
+  return el('link','',null,{rel:'stylesheet',href:'/luci-static/niliacore/css/x28-routing.css?v=1.2.3'});
+}
+// The selected profile and the running core can differ during a restart.
+function runtimeStrip(scope){
+  var strip=el('div','pw-runtime',null,{'aria-label':'هستهٔ مسیر اصلی',role:'group'});
+  var names=['Xray','sing-box'],cards=names.map(function(name){
+    var text=el('small','','در حال بررسی');
+    var card=el('div','pw-engine',[el('span','pw-engine-icon',name==='Xray'?'X':'S',{'aria-hidden':'true'}),
+      el('div','',[el('bdi','',name,{dir:'ltr'}),text])],{'data-engine':name});
+    strip.append(card);return {item:card,text:text};
+  });
+  function paint(values){
+    names.forEach(function(name,i){
+      var state=values&&typeof values[name]==='boolean'?values[name]:null;
+      cards[i].item.classList.toggle('pw-running',state===true);
+      cards[i].text.textContent=state===null?'نامشخص':state?'در حال اجرا':'متوقف';
+      scope.querySelectorAll('.pw-corecard[data-engine="'+name+'"]').forEach(function(b){
+        b.classList.toggle('pw-running',state===true);
+      });
+    });
+  }
+  var last,started=false;
+  async function check(){
+    if(!strip.isConnected)return;
+    if(!document.hidden){
+      try{last=await call('runtime')}catch(e){last=null}
+      paint(last);
+    }
+    if(strip.isConnected)setTimeout(check,6000);
+  }
+  return {element:strip,sync:function(){
+    if(!started){started=true;setTimeout(check,0)}
+    if(last)paint(last);
+  }};
+}
+
+// Keep the original controls, LuCI dependencies, validation and save actions.
+// Hidden dependent fields can be removed and reinserted by cbi.js at any time.
+function simplifyDNS(host,dedicated){
+  var panel=host.querySelector('.cbi-tabcontainer:is([data-tab="DNS" i],[id$=".DNS" i])');
+  if(!panel||panel.querySelector('.pw-dns-heading')||!panel.querySelector('[id$="-direct_dns_protocol"]')||
+     !panel.querySelector('[id$="-remote_dns_protocol"]'))return;
+  panel.classList.add('pw-dns');
+  function heading(text,sub,key){
+    return el('div','pw-dns-heading '+key,[el('strong','',text),el('small','',sub)]);
+  }
+  var more=el('button','pw-dns-more',null,{type:'button','aria-expanded':'false'});
+  function expand(show){
+    panel.classList.toggle('pw-compact',!show);
+    more.setAttribute('aria-expanded',String(show));
+    more.textContent=show?'بستن تنظیمات پیشرفته  −':'تنظیمات پیشرفته  ＋';
+  }
+  more.onclick=function(){expand(panel.classList.contains('pw-compact'))};
+  panel.prepend(heading('DNS مستقیم','برای مقصدهایی که مستقیم باز می‌شوند.','local'),
+    heading('DNS راه دور','برای درخواست‌های مسیر پروکسی.','remote'),more);
+  var invalid='.cbi-section-error,.cbi-input-invalid,.cbi-value-error,.cbi-error,[aria-invalid="true"]';
+  expand(!!panel.querySelector(invalid));
+  panel.addEventListener('invalid',function(){expand(true)},true);
+  new MutationObserver(function(){
+    if(panel.classList.contains('pw-compact')&&panel.querySelector(invalid))expand(true);
+  }).observe(panel,{subtree:true,childList:true,attributeFilter:['class','aria-invalid']});
+  if(dedicated){
+    var scope=panel.closest('.cbi-section'),tab=host.querySelector('.cbi-tabmenu li:is([data-tab="DNS" i],[id$=".DNS" i])');
+    if(!scope||!tab)return;
+    scope.classList.add('pw-dns-section');
+    function focus(){
+      host.classList.toggle('pw-dns-focus',tab.classList.contains('cbi-tab')&&!host.querySelector(invalid));
+    }
+    focus();
+    new MutationObserver(focus).observe(host.querySelector('form')||scope,{subtree:true,childList:true,attributeFilter:['class','aria-invalid']});
+  }
 }
 function activateDNS(){
   // LuCI can translate the label and replace its text with an icon.
@@ -191,16 +261,22 @@ function legacyNav(host,id,classic){
   var loc=id==='settings'?'?classic='+classic:id;
   head.append(el('div','rb-flex',[el('h2','pw-name',[icon('brand'),el('bdi','','PassWall2'),el('span','',titles[id]||'تنظیمات')]),routeLink('بازگشت به روتینگ','','back')]),shortcuts(loc));
   host.insertBefore(head,host.firstChild);host.classList.add('pw-native-on');
+  var engines=runtimeStrip(head);
+  head.querySelector('.rb-flex').append(engines.element);engines.sync();
   if(id!=='settings')return;
   if(classic==='dns')activateDNS();
+  simplifyDNS(host,classic==='dns');
   // Hide only the replaced Shunt tab. Keep LuCI inputs intact for other form saves.
   // Leave the original editor available for errors and unsupported or shared profiles.
   if(host.querySelector('.cbi-section-error,.cbi-input-invalid,.cbi-value-error,.cbi-error'))return;
   call('list').then(function(cfg){
     if(!list(cfg.profiles).some(function(p){return p.id===cfg.selected&&!p.shared})||cfg.pending)return;
     host.classList.add('pw-has-routing');
+    if(cfg.manager&&cfg.manager.logging)host.classList.add('pw-has-logs');
     function sync(){
       var shunt=host.querySelector('.cbi-tabmenu li[data-tab="Shunt" i],.cbi-tabmenu li[id$=".Shunt" i]');
+      var oldLog=host.querySelector('.pw-has-logs .cbi-tabmenu li:is([data-tab="log" i],[id$=".log" i])');
+      if(oldLog&&oldLog.classList.contains('cbi-tab'))shunt=oldLog;
       if(!shunt||!shunt.classList.contains('cbi-tab'))return;
       var main=shunt.parentElement.querySelector('li[data-tab="Main" i] a,li[id$=".Main" i] a');
       if(classic==='dns')activateDNS();else if(main)main.click();
@@ -218,11 +294,11 @@ async function mount(){
   var css=styleLink();
   await new Promise(function(ok,fail){css.onload=ok;css.onerror=fail;document.head.append(css)});
   var manual=classic||url.searchParams.has('section')||document.querySelector('.cbi-section-error,.cbi-input-invalid,.cbi-value-error,.cbi-error');
-  if(!['settings','node_list','node_subscribe'].includes(id)||manual){legacyNav(host,id,classic);return}
+  if(!['settings','node_list','node_subscribe','log'].includes(id)||manual){legacyNav(host,id,classic);return}
   var cfg=await call('list');
   if(!list(cfg.profiles).length){legacyNav(host,id,'1');return}
   if(host.contains(document.activeElement)&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))return;
-  var start=id==='node_list'?'nodes':id==='node_subscribe'?'subs':url.searchParams.get('panel')==='core'?'core':'rules';
+  var start=id==='log'||url.searchParams.get('panel')==='log'?'log':id==='node_list'?'nodes':id==='node_subscribe'?'subs':url.searchParams.get('panel')==='core'?'core':'rules';
   var root=app(cfg,true,start);
   root.id='pw-rebecca';
   host.prepend(root);
@@ -235,6 +311,7 @@ function app(cfg,integrated,initial) {
   var container=el('div','rb-content'), live=el('div','rb-notice',null,{role:'status','aria-live':'polite'});
   if(!integrated)root.append(styleLink());
   root.append(live,container);
+  var engines=runtimeStrip(root),stopJournal,logDraft,logSource='core';
   var powerBtn,applyBtn,filter='all',saveBtn,clearBtn,refreshBtn,modal,blocked,dirty=false;
   function message(t,bad){
     live.textContent=t;live.classList.toggle('bad',!!bad);
@@ -251,15 +328,16 @@ function app(cfg,integrated,initial) {
   function setPage(next,record){
     page=next;
     if(record&&integrated){
-      var key={rules:'',nodes:'node_list',subs:'node_subscribe',core:'?panel=core'}[page];
+      var key={rules:'',nodes:'node_list',subs:'node_subscribe',core:'?panel=core',log:'?panel=log'}[page];
       if(key!==undefined)history.pushState({x28:page},'',href(key));
     }
     render();
   }
   function navBar(){
-    var nav=shortcuts(({rules:'',nodes:'node_list',subs:'node_subscribe',core:'?panel=core'})[page]);
-    var dest=['rules','nodes','subs','core'];
-    Array.from(nav.children).slice(0,4).forEach(function(a,i){
+    var nav=shortcuts(({rules:'',nodes:'node_list',subs:'node_subscribe',core:'?panel=core',log:'?panel=log'})[page]);
+    var dest=['rules','nodes','subs','core',null,null,'log'];
+    Array.from(nav.children).slice(0,dest.length).forEach(function(a,i){
+      if(!dest[i])return;
       a.onclick=function(ev){if(ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey)return;ev.preventDefault();setPage(dest[i],true)};
     });
     return nav;
@@ -469,10 +547,12 @@ function app(cfg,integrated,initial) {
       cores.forEach(function(c){
         var n=list(c.blocked).length;
         var b=btn(c.name,function(){chosen=c.name;draw()},null,'pw-corecard');
+        b.dataset.engine=c.name;
         b.setAttribute('aria-pressed',String(c.name===chosen));
         b.replaceChildren(el('span','pw-emblem',c.name==='Xray'?'X':'S'),el('span','',[el('bdi','',c.name),el('small','',n?n+' مورد ناسازگار':'آمادهٔ بررسی')]),c.name===chosen?icon('check'):'');
         cards.append(b);
       });
+      engines.sync();
       var item=cores.find(function(c){return c.name===chosen});
       if(!item){review.append(el('p','','هستهٔ قابل انتخاب پیدا نشد.'));return}
       var failed=list(item.blocked);
@@ -488,17 +568,9 @@ function app(cfg,integrated,initial) {
       }else review.append(el('p','rb-copy','پیش از ذخیره، خروجی‌ها با خود '+chosen+' بررسی می‌شوند. در تبدیل به Xray، گروه URLTest با روش کمترین پینگ تنظیم می‌شود.'));
       review.append(el('div','rb-actions pw-corefoot',[apply]));
     }
-    draw();panel.append(cards,review);container.append(panel);
+    panel.append(cards,review);container.append(panel);draw();
   }
   function selected(){return cfg.selected===draft.id}
-  function updateStatus(badge){
-    if(!integrated||typeof fetch!=='function')return;
-    fetch(href('index_status'),{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}})
-      .then(function(r){if(!r.ok)throw Error();return r.json()}).then(function(r){
-        badge.className='pw-live '+(r.global_status?'on':'off');
-        badge.textContent=r.global_status?'هسته در حال اجراست':'هسته متوقف است';
-      }).catch(function(){badge.textContent=cfg.enabled?'روشن در تنظیمات':'خاموش در تنظیمات'});
-  }
   async function power(on){
     if(busy||dirty||cfg.pending)return;
     busy=true;container.inert=true;message('در حال تغییر وضعیت PassWall2…');
@@ -520,6 +592,103 @@ function app(cfg,integrated,initial) {
   function markChanged(){
     change();
     if(dirty)live.replaceChildren();
+  }
+  function journalPage(){
+    var prefs=meta().logging;
+    if(!prefs){container.append(el('p','rb-copy','تنظیمات گزارش روی این نسخه در دسترس نیست.'));return}
+    if(!logDraft||logDraft.version!==cfg.version)logDraft={version:cfg.version,level:prefs.level,enabled:prefs.enabled};
+    var levels=[['error','خطا','فقط خطاها'],['warn','هشدار','خطا و هشدار'],['info','اطلاعات','رویدادهای معمول و هشدارها'],['debug','اشکال‌زدایی','جزئیات بیشتر برای عیب‌یابی، با مصرف حافظهٔ بیشتر']];
+    var setting=el('section','rb-panel rb-top pw-log-settings');
+    var switches=el('div','pw-levels',null,{role:'group','aria-label':'سطح ثبت لاگ هسته'});
+    var toggle=btn('ثبت لاگ هسته',function(){logDraft.enabled=!logDraft.enabled;sync()},null,'pw-log-toggle');
+    toggle.setAttribute('role','switch');
+    var hint=el('p','pw-level-hint','',{'aria-live':'polite'});
+    var reset=btn('لغو',function(){logDraft.level=prefs.level;logDraft.enabled=prefs.enabled;sync()});
+    var save=btn(cfg.enabled?'اعمال سطح لاگ':'ذخیرهٔ تنظیمات لاگ',function(){
+      if(!ready())return;
+      var request={op:'logging',level:logDraft.level,enabled:logDraft.enabled};
+      confirmBox('ذخیرهٔ تنظیمات گزارش',cfg.enabled?'برای اعمال این تغییر، PassWall2 دوباره راه‌اندازی می‌شود و اتصال پروکسی چند لحظه قطع می‌شود. ادامه می‌دهی؟':'تنظیمات در اجرای بعدی PassWall2 استفاده می‌شود.',
+        function(){action(request,'تنظیمات ثبت لاگ ذخیره شد.')},'تأیید و ذخیره');
+    },'save','rb-primary');
+    levels.forEach(function(row){
+      var key=row[0],b=btn(row[1],function(){logDraft.level=key;sync()},null,'pw-level');
+      b.append(el('bdi','',key,{dir:'ltr'}));b.dataset.level=key;switches.append(b);
+    });
+    function changed(){return logDraft.enabled!==prefs.enabled||logDraft.level!==prefs.level}
+    function sync(){
+      toggle.setAttribute('aria-checked',String(logDraft.enabled));
+      Array.from(switches.children).forEach(function(b){
+        b.setAttribute('aria-pressed',String(b.dataset.level===logDraft.level));
+        b.disabled=!logDraft.enabled;
+      });
+      var choice=levels.find(function(row){return row[0]===logDraft.level});
+      hint.textContent=logDraft.enabled?choice[2]+' · سطح انتخابی روی پیام‌های جدید هسته اعمال می‌شود.':'ثبت پیام‌های جدید هسته متوقف می‌شود. گزارش سرویس جداست.';
+      reset.hidden=!changed();save.disabled=!changed()||busy||cfg.pending||meta().job==='running';
+    }
+    setting.append(el('div','rb-flex',[el('h3','','سطح لاگ هسته'),toggle]),switches,
+      el('div','rb-flex',[hint,el('div','rb-actions',[reset,save])]));
+    sync();
+
+    var panel=el('section','rb-panel rb-top pw-journal'),timer,stopped=false,paused=false,serial=0,records='',missing=false;
+    var viewer=el('pre','pw-lines','در حال خواندن…',{dir:'ltr',tabindex:'0','aria-label':'آخرین پیام‌های گزارش'});
+    var summary=el('small','pw-log-state','',{role:'status'});
+    var filter=input('','جست‌وجو در گزارش','جست‌وجو در گزارش');filter.dir='auto';
+    var channels=el('div','pw-log-channels',null,{role:'group','aria-label':'منبع گزارش'});
+    var pause=btn('توقف نمایش زنده',function(){
+      paused=!paused;pause.textContent=paused?'ادامهٔ نمایش زنده':'توقف نمایش زنده';
+      pause.setAttribute('aria-label',pause.textContent);pause.title=pause.textContent;
+      if(paused){clearTimeout(timer);serial++;summary.textContent='نمایش زنده متوقف است'}else readLog();
+    },null,'pw-log-pause');
+    var refresh=btn('تازه‌سازی گزارش',readLog,'restart','',true);
+    var clear=btn('پاک کردن گزارش سرویس',function(){
+      confirmBox('پاک کردن گزارش سرویس','پیام‌های ثبت‌شدهٔ سرویس پاک می‌شوند. این کار قابل بازگشت نیست.',async function(){
+        try{
+          var response=await fetch(href('clear_log'),{cache:'no-store',credentials:'same-origin',redirect:'error'});
+          if(!response.ok)throw Error();
+          readLog();
+        }catch(e){summary.textContent='پاک کردن گزارش انجام نشد.'}
+      },'پاک کردن');
+    },'remove','rb-danger',true);
+    function draw(resetScroll){
+      var text=records,query=filter.value.trim().toLowerCase();
+      if(query)text=text.split('\n').filter(function(line){return line.toLowerCase().includes(query)}).join('\n');
+      var next=text||(query?'نتیجه‌ای پیدا نشد.':logSource==='core'&&!prefs.enabled?'ثبت لاگ هسته خاموش است.':missing?'هنوز فایل گزارشی ساخته نشده است.':'گزارش خالی است.');
+      if(viewer.textContent===next)return;
+      var prev=viewer.scrollTop,end=resetScroll||prev+viewer.clientHeight>=viewer.scrollHeight-16;
+      viewer.textContent=next;
+      viewer.dir=text?'ltr':'rtl';viewer.scrollTop=end?viewer.scrollHeight:prev;
+    }
+    async function readLog(){
+      clearTimeout(timer);
+      var index=++serial;
+      try{
+        var value=await manage({op:'journal',source:logSource});
+        if(stopped||serial!==index||!panel.isConnected)return;
+        if(typeof value.data!=='string')throw Error();
+        var bytes=Uint8Array.from(atob(value.data),function(c){return c.charCodeAt(0)});
+        records=new TextDecoder().decode(bytes).replace(/\x1b\[[0-9;]*m/g,'').trimEnd().split('\n').slice(-160).join('\n');
+        missing=value.missing;draw(false);
+        summary.textContent=(paused?'نمایش متوقف · ':'تازه‌سازی · ')+new Date().toLocaleTimeString('fa-IR');
+      }catch(e){
+        if(!stopped&&index===serial)summary.textContent='دریافت گزارش ناموفق بود. دوباره تلاش کن.';
+      }finally{
+        if(!paused&&!stopped&&index===serial&&panel.isConnected)timer=setTimeout(readLog,4000);
+      }
+    }
+    function switchSource(key){
+      logSource=key;clear.hidden=key!=='service';records='';viewer.textContent='در حال خواندن…';
+      Array.from(channels.children).forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.source===key))});
+      readLog();
+    }
+    [['core','لاگ هسته'],['service','لاگ سرویس']].forEach(function(row){
+      var b=btn(row[1],function(){switchSource(row[0])});b.dataset.source=row[0];channels.append(b);
+    });
+    filter.oninput=function(){draw(true)};
+    panel.append(el('div','rb-flex',[channels,el('div','rb-actions',[pause,refresh,clear])]),filter,viewer,
+      el('div','rb-flex',[el('small','','تا ۱۶۰ خط آخر · آدرس لینک‌ها پنهان شده‌اند'),summary]));
+    container.append(setting,panel);
+    stopJournal=function(){stopped=true;clearTimeout(timer)};
+    switchSource(logSource);
   }
   function serverPage(){
     var body=el('section','rb-panel rb-top pw-servers');
@@ -718,6 +887,7 @@ function app(cfg,integrated,initial) {
   }
   function render(){
     paintPing=null;
+    if(stopJournal){stopJournal();stopJournal=null}
     container.replaceChildren();
     var profiles=select(cfg.profiles.map(function(p){return [p.id,p.name+(p.group?' · '+p.group:'')]}),draft.id,'پروفایل روتینگ');
     profiles.onchange=function(){
@@ -732,22 +902,23 @@ function app(cfg,integrated,initial) {
       confirmBox('ذخیره و اجرای تغییرات','تغییرات ثبت و PassWall2 دوباره راه‌اندازی می‌شود. اتصال پراکسی برای لحظاتی قطع می‌شود.',function(){submit(false,true)},'ذخیره و اجرا');
     },'check','rb-primary');
     powerBtn=btn(isCurrent()?'خاموش کردن':'فعال‌سازی پروفایل',choosePower,'power','pw-power');
-    var status=el('span','pw-live '+(cfg.enabled?'on':'off'),cfg.enabled?'روشن در تنظیمات':'خاموش در تنظیمات');
+    var status=engines.element;
     var fallbackTop=select(options(draft.fallback,false),draft.fallback,'مسیر سایر سایت‌ها');
     fallbackTop.disabled=blocked||draft.chained;
     fallbackTop.onchange=function(){draft.fallback=fallbackTop.value;render();markChanged()};
     var title=el('div','pw-name',[icon('brand'),el('h2','','PassWall2',{dir:'ltr'}),status]);
     var caption=el('small','pw-subtitle',isCurrent()?'پروفایل انتخاب‌شده در تنظیمات شبکه':(cfg.enabled?'این پروفایل برای شبکه انتخاب نشده':'ویرایش آفلاین پروفایل'));
-    var info=el('div','pw-id',[title,caption]);
+    var info=el('div','pw-id',[title,page==='log'?null:caption]);
     var cmds=el('div','rb-actions pw-commands',[clearBtn,powerBtn,refreshBtn,saveBtn,applyBtn]);
     var titlebox=el('section','rb-panel rb-top',[
-      el('div','rb-flex',[info,cmds]),
-      el('div','pw-choices',[field('پروفایل روتینگ',profiles),field('مسیر سایر سایت‌ها',fallbackTop)])
+      el('div','rb-flex',[info,page==='log'&&!dirty?null:cmds]),
+      page==='log'&&!dirty?null:el('div','pw-choices',[field('پروفایل روتینگ',profiles),field('مسیر سایر سایت‌ها',fallbackTop)])
     ]);
     container.append(titlebox);
-    updateStatus(status);
+    engines.sync();
     if(integrated)container.append(navBar());
     if(meta().job==='running')container.append(el('p','rb-copy','به‌روزرسانی در حال اجراست…'));
+    if(page==='log'){change();journalPage();return}
     if(page==='nodes'||page==='subs'||page==='core'){
       change();
       if(page==='nodes')serverPage();else if(page==='subs')subsPage();else corePage();
@@ -851,12 +1022,12 @@ function app(cfg,integrated,initial) {
   if(integrated)window.addEventListener('popstate',function(e){
     if(root.isConnected){
       var u=new URL(location.href);
-      setPage((e.state&&e.state.x28)||(u.pathname.endsWith('/node_list')?'nodes':u.pathname.endsWith('/node_subscribe')?'subs':u.searchParams.get('panel')==='core'?'core':'rules'),false);
+      setPage((e.state&&e.state.x28)||(u.pathname.endsWith('/log')||u.searchParams.get('panel')==='log'?'log':u.pathname.endsWith('/node_list')?'nodes':u.pathname.endsWith('/node_subscribe')?'subs':u.searchParams.get('panel')==='core'?'core':'rules'),false);
     }
   });
   function protect(e){
     if(!root.isConnected){window.removeEventListener('beforeunload',protect);return}
-    if(dirty){e.preventDefault();e.returnValue=''}
+    if(dirty||(logDraft&&logDraft.version===cfg.version&&meta().logging&&(logDraft.level!==meta().logging.level||logDraft.enabled!==meta().logging.enabled))){e.preventDefault();e.returnValue=''}
   }
   window.addEventListener('beforeunload',protect);
   return root;

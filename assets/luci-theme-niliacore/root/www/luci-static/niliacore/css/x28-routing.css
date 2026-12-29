@@ -135,10 +135,6 @@
 .rb-app .pw-name>svg{width:28px;height:28px;color:var(--rb-hot);stroke-width:1.7}
 .rb-app .pw-name>h2,.rb-app .pw-name>bdi{font-weight:750;font-size:23px;letter-spacing:-.6px;font-family:Arial,sans-serif;color:#fafafa}
 .rb-app .pw-name>span:not(.pw-live){color:#c2c2c2;font-size:14px;font-weight:500}
-.rb-app .pw-name .pw-live{display:inline-flex;align-items:center;gap:6px;border:1px solid #464646;padding:3px 10px;border-radius:20px;font-size:11px;line-height:1.6;font-weight:550}
-.rb-app .pw-live:before{content:'';width:7px;height:7px;display:inline-block;background:currentColor;border-radius:50%}
-.rb-app .pw-live.on{color:#5ce299;background:#20342c;border-color:#2c4a3a}
-.rb-app .pw-live.off{color:#f1b961;background:#372e21;border-color:#4a402e}
 .rb-app .pw-subtitle{display:block;margin-top:6px}
 .rb-app .pw-choices{gap:20px;flex-wrap:wrap;margin-top:15px;padding-top:14px;border-top:1px solid #414141;align-items:flex-end}
 .rb-app .pw-choices .rb-field{flex:0 1 285px;max-width:100%}
@@ -308,4 +304,77 @@
  .rb-app .pw-subrow,.rb-app .pw-node-add{padding:12px 0}
  .rb-app .pw-subscriptions .rb-actions,.rb-app .pw-node-add .rb-actions{gap:5px}
  .rb-app .pw-subscriptions .rb-actions .rb-btn{font-size:11px}
+}
+/* Real default-ACL processes. A selected, inactive core is distinct from a live one. */
+#maincontent:is(.pw-native-on,.pw-dashboard-on) #_passwall2_status_fieldset,
+#maincontent.pw-has-logs .cbi-tabmenu li:is([data-tab="log" i],[id$=".log" i]){display:none!important}
+.rb-app .pw-runtime{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:9px;max-width:100%;direction:rtl}
+.rb-app .pw-engine{display:flex;align-items:center;gap:9px;border:1px solid #434346;border-radius:12px;padding:7px 12px;background:#1c1c1e;color:#aeafb7;min-width:117px}
+.rb-app .pw-engine bdi{display:block;font:500 15px/1.25 Arial,sans-serif;color:inherit;letter-spacing:.05px}
+.rb-app .pw-engine small{display:flex;align-items:center;gap:5px;font:450 11px/1.65 RBVazir,sans-serif;color:inherit;white-space:nowrap}
+.rb-app .pw-engine small:before{content:'';width:6px;height:6px;border-radius:100%;background:currentColor}
+.rb-app .pw-engine-icon{display:grid;place-items:center;background:#303035;color:#b4b4bc;border-radius:9px;width:30px;height:30px;font:800 17px/1 Arial,sans-serif}
+.rb-app .pw-engine.pw-running{background:#142e27;border-color:#29765d;color:#6cedb4}
+.rb-app .pw-engine.pw-running bdi{font-weight:800;color:#f2fffa}
+.rb-app .pw-engine.pw-running .pw-engine-icon{color:#0d3021;background:#67ebb2}
+.rb-app .pw-corecard.pw-running .pw-emblem{background:#67ebb2;color:#0d3021;box-shadow:0 0 0 3px #264b3b}
+.rb-app .pw-log-settings,.rb-app .pw-journal{margin-top:16px;display:grid;gap:15px;min-width:0}
+.rb-app .pw-log-settings h3,.rb-app .pw-level-hint{margin:0}
+.rb-app .pw-log-toggle{background:none;border:none;padding:3px;font-size:13px}
+.rb-app .pw-log-toggle:before{content:'';width:34px;height:20px;border-radius:12px;background:radial-gradient(circle at 10px 50%,#fff 6px,transparent 7px),#666}
+.rb-app .pw-log-toggle[aria-checked=true]:before{background:radial-gradient(circle at 24px 50%,#fff 6px,transparent 7px),#d80b43}
+.rb-app .pw-levels{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.rb-app .pw-level{justify-content:space-between;height:50px;background:#1d1d1f;border-radius:11px;padding-inline:14px;font-weight:600;color:#ddd}
+.rb-app .pw-level bdi{font:12px/1.4 monospace;color:#adadb5}
+.rb-app .pw-log-channels{display:flex;gap:6px}
+.rb-app :is(.pw-levels,.pw-log-channels) .rb-btn[aria-pressed=true]{color:#ff8aa6;border-color:#eb3463;background:#421d29}
+.rb-app .pw-level[aria-pressed=true] bdi{color:#ffadc2}
+.rb-app :is(.pw-level-hint,.pw-journal small){font-size:12px;color:#bfbfc5}
+.rb-app .pw-journal input{width:100%;background-color:#1c1c1e!important;color:#eee!important;border:1px solid #424247!important}
+.rb-app .pw-lines{margin:0;box-sizing:border-box;min-width:0;width:100%;height:clamp(220px,37vh,490px);overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:start;padding:14px;background:#121214;border:1px solid #404045;color:#dae6e2;border-radius:12px;font:13px/1.85 Consolas,monospace;direction:inherit}
+.rb-app .pw-lines[dir=ltr]{direction:ltr;text-align:left}
+.rb-app .pw-lines[dir=rtl]{font-family:RBVazir,sans-serif;color:#c8c8cf;text-align:center}
+@container (max-width:720px){
+ .rb-app .pw-levels{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .rb-app .pw-level{padding:0 8px;gap:5px;font-size:12px}
+ .rb-app .pw-level bdi{font-size:11px}
+ .rb-app .pw-engine{min-width:0;gap:6px;padding:7px 9px}
+ .rb-app .pw-runtime{width:100%}
+ .rb-app .pw-id{width:100%}
+ .rb-app .pw-log-settings .rb-flex,.rb-app .pw-journal .rb-flex{gap:8px}
+}
+@container (max-width:330px){
+ .rb-app .pw-engine-icon{display:none}
+ .rb-app .pw-level{flex-direction:column;justify-content:center}
+}
+/* Native DNS controls and Save & Apply stay in the original LuCI form. */
+#maincontent.pw-dns-focus #cbi-passwall2>.cbi-section:not(.pw-dns-section),
+#maincontent.pw-dns-focus .pw-dns-section>.cbi-tabmenu,
+#maincontent.pw-dns-focus .pw-dns-section .cbi-tabmenu{display:none!important}
+#maincontent.pw-native-on .pw-dns{container-type:inline-size;padding:4px!important;min-width:0}
+#maincontent.pw-native-on .pw-dns:is([data-tab-active="true"],:not([data-tab-active])):not([style*="display: none"]){
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px;align-items:start}
+#maincontent .pw-dns>.pw-dns-heading{grid-row:1;background:#1c1d20;padding:14px 16px;border-radius:12px;display:grid;gap:3px;border:1px solid #393a3e}
+#maincontent .pw-dns-heading.local{grid-column:1}
+#maincontent .pw-dns-heading.remote{grid-column:2}
+#maincontent .pw-dns-heading strong{font:700 16px/1.65 RBVazir,sans-serif;color:#fff}
+#maincontent .pw-dns-heading small{font:400 12px/1.7 RBVazir,sans-serif;color:#bcbec8}
+#maincontent .pw-dns>.cbi-value{grid-column:1/-1;min-width:0;margin:0!important;padding:10px!important;max-width:100%;width:100%;box-sizing:border-box;align-self:start}
+#maincontent .pw-dns.pw-compact>.cbi-value:not([id$="-direct_dns_protocol"],[id$="-remote_dns_protocol"],[id$="-direct_dns"],[id$="-remote_dns"],[id$="-remote_dns_doh"]){display:none!important}
+#maincontent .pw-dns>[id$="-direct_dns_protocol"]{grid-area:2/1}
+#maincontent .pw-dns>[id$="-remote_dns_protocol"]{grid-area:2/2}
+#maincontent .pw-dns>[id$="-direct_dns"]{grid-area:3/1}
+#maincontent .pw-dns>:is([id$="-remote_dns"],[id$="-remote_dns_doh"]){grid-area:3/2}
+#maincontent .pw-dns>.pw-dns-more{grid-area:4/1/auto/-1;cursor:pointer;padding:10px 15px;font:550 14px/1.7 RBVazir,sans-serif;color:#ff86a4!important;border:1px solid #564049!important;background:#2e2327!important;border-radius:10px;margin:8px 0}
+#maincontent .pw-dns .cbi-value{flex-direction:column!important;align-items:stretch!important;gap:7px}
+#maincontent .pw-dns .cbi-value :is(.cbi-value-title,.cbi-value-field){width:100%!important;max-width:100%!important;flex:auto!important;min-width:0!important;box-sizing:border-box;float:none;margin:0!important;text-align:start!important;padding:0!important}
+#maincontent .pw-dns :is(select,.cbi-dropdown,textarea,input[type=text]){width:100%!important;max-width:100%!important;min-width:0!important}
+#maincontent .pw-dns .cbi-dropdown:not([open]){overflow:hidden;text-overflow:ellipsis}
+@media(max-width:830px){
+ #maincontent.pw-native-on .pw-dns{grid-template-columns:minmax(0,1fr)!important;gap:5px!important}
+ #maincontent .pw-dns>.pw-dns-heading.remote{grid-area:4/1}
+ #maincontent .pw-dns>[id$="-remote_dns_protocol"]{grid-area:5/1}
+ #maincontent .pw-dns>:is([id$="-remote_dns"],[id$="-remote_dns_doh"]){grid-area:6/1}
+ #maincontent .pw-dns>.pw-dns-more{grid-row:7}
+ #maincontent .pw-dns>.cbi-value{padding:6px 3px!important}
 }
