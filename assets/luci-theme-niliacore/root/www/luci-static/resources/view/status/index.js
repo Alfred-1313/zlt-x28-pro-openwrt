@@ -433,8 +433,8 @@ return view.extend({
 		if (r.ratPill) r.ratPill.textContent = band ? (rat + ' · Band ' + band) : rat;
 		if (r.wanMeta) {
 			dom.content(r.wanMeta, [
-				E('span', {}, [tr('IP', 'آی‌پی'), ' ', ltr(wanIp)]),
-				wanUpSec > 0 ? E('span', {}, [tr('Up', 'اتصال'), ' ', ltr(fmtUptime(wanUpSec))]) : ''
+				E('span', { 'class': 'nilia-cp-meta-item' }, [tr('IP', 'آی‌پی'), ltr(wanIp)]),
+				wanUpSec > 0 ? E('span', { 'class': 'nilia-cp-meta-item' }, [tr('Up', 'اتصال'), ltr(fmtUptime(wanUpSec))]) : ''
 			]);
 		}
 		if (r.dlVal) {
@@ -687,6 +687,9 @@ return view.extend({
 		if (r.flashFill) {
 			r.flashFill.style.width = flashPct + '%';
 			r.flashFill.className = 'nilia-cp-thin-fill ' + (flashPct >= 85 ? 'is-hot' : (flashPct >= 70 ? 'is-warm' : 'is-accent'));
+		}
+		if (r.loadAvgVal) {
+			r.loadAvgVal.textContent = loads.map(function(v) { return v.toFixed(2); }).join(' · ');
 		}
 
 		// ── 6. Update Bento Col 2B: Wi-Fi 6 Radios & Guest QR ─────
@@ -972,11 +975,12 @@ return view.extend({
 			r.thermList
 		]);
 
-		// Bento Col 2A: System Resources
-		r.resState  = E('span', { 'class': 'nilia-cp-pill is-good' }, '—');
-		r.ringsHost = E('div', { 'class': 'nilia-cp-rings' });
-		r.flashVal  = E('span', { 'class': 'nilia-cp-therm-val', 'dir': 'ltr' }, '—');
-		r.flashFill = E('div', { 'class': 'nilia-cp-thin-fill is-accent', 'style': 'width:0%;' });
+		// Bento Row 2B: System Resources
+		r.resState   = E('span', { 'class': 'nilia-cp-pill is-good' }, '—');
+		r.ringsHost  = E('div', { 'class': 'nilia-cp-rings' });
+		r.flashVal   = E('span', { 'class': 'nilia-cp-therm-val', 'dir': 'ltr' }, '—');
+		r.flashFill  = E('div', { 'class': 'nilia-cp-thin-fill is-accent', 'style': 'width:0%;' });
+		r.loadAvgVal = E('span', { 'class': 'nilia-cp-therm-val', 'dir': 'ltr' }, '—');
 		var cardResources = E('article', { 'class': 'nilia-cp-card' }, [
 			E('div', { 'class': 'nilia-cp-card-hdr' }, [
 				E('div', { 'class': 'nilia-cp-card-title-wrap' }, [
@@ -992,6 +996,10 @@ return view.extend({
 					r.flashVal
 				]),
 				E('div', { 'class': 'nilia-cp-thin-track' }, [r.flashFill])
+			]),
+			E('div', { 'class': 'nilia-cp-load-footer' }, [
+				E('span', { 'class': 'nilia-cp-therm-lbl' }, tr('Load Average (1 / 5 / 15m)', 'میانگین بار (۱ / ۵ / ۱۵ دقیقه)')),
+				r.loadAvgVal
 			])
 		]);
 
@@ -1042,7 +1050,8 @@ return view.extend({
 			r.ribbonHost,
 			E('div', { 'class': 'nilia-cp-bento' }, [
 				cardThermal,
-				E('div', { 'class': 'nilia-cp-stack' }, [cardResources, cardWifi]),
+				cardResources,
+				cardWifi,
 				cardClients
 			]),
 			devDetails
