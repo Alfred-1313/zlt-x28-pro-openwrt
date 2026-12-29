@@ -158,13 +158,16 @@ return view.extend({
 						type: 'button',
 						class: 'btn cbi-button cbi-button-positive important nilia-pw2b-btn',
 						click: L.bind(function() {
+							var en = this._enChk.checked;
 							this._runLedCmd([
 								'--apply',
-								this._enChk.checked ? '1' : '0',
+								en ? '1' : '0',
 								this._offIn.value || '23:00',
 								this._onIn.value || '07:00',
 								this._lcdChk.checked ? '1' : '0'
-							], _('LED night schedule saved and applied.'));
+							], en
+								? _('LED night schedule saved and activated.')
+								: _('LED schedule saved (disabled — turn on the switch above to activate).'));
 						}, this)
 					}, _('Save LED Schedule'))
 				])

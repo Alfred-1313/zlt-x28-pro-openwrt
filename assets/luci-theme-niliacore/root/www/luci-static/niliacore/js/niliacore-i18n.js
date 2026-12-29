@@ -718,6 +718,8 @@
 		'Also turn off LCD backlight during night hours': 'نور پس‌زمینه نمایشگر LCD نیز در ساعات شب خاموش شود',
 		'Save LED Schedule': 'ذخیره زمان‌بندی LED',
 		'LED night schedule saved and applied.': 'زمان‌بندی شبانه چراغ‌های LED ذخیره و اعمال شد.',
+		'LED night schedule saved and activated.': 'زمان‌بندی شبانه چراغ‌های LED ذخیره و فعال شد.',
+		'LED schedule saved (disabled — turn on the switch above to activate).': 'زمان‌بندی ذخیره شد (هم‌اکنون غیرفعال است — برای فعال‌سازی، کلید بالا را روشن کنید).',
 		'Failed to apply LED schedule.': 'اعمال زمان‌بندی LED ناموفق بود.',
 		'LED control failed: %s': 'خطا در کنترل چراغ‌های LED: %s',
 		'Simple Manager': 'مدیریت ساده',

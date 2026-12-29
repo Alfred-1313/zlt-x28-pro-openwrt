@@ -303,19 +303,38 @@ cmd_apply() {
 	fi
 	uci -q commit wireless
 
-	# If Guest Wi-Fi was disabled or its password/SSID changed, actively kick all connected guests
+	# 5. Apply live mt_wifi key/SSID + kick IMMEDIATELY (<1s, avoids rpcd 30s timeout)
+	if [ "$en" = "1" ] && command -v iwpriv >/dev/null 2>&1; then
+		if [ "$dis2" = "0" ] && [ -d /sys/class/net/ra1 ]; then
+			[ -n "$pass" ] && iwpriv ra1 set "WPAPSK=${pass}" >/dev/null 2>&1 || true
+			[ -n "$ssid" ] && iwpriv ra1 set "SSID=${ssid}" >/dev/null 2>&1 || true
+		fi
+		if [ "$dis5" = "0" ] && [ -d /sys/class/net/rai1 ]; then
+			local ssid5_live="$ssid"
+			[ "$band" = "both" ] && ssid5_live="${ssid}-5G"
+			[ -n "$pass" ] && iwpriv rai1 set "WPAPSK=${pass}" >/dev/null 2>&1 || true
+			[ -n "$ssid5_live" ] && iwpriv rai1 set "SSID=${ssid5_live}" >/dev/null 2>&1 || true
+		fi
+	fi
+
+	# If Guest Wi-Fi was disabled or its password/SSID changed, actively kick all connected guests & purge leases
 	if [ "$cred_changed" = "1" ]; then
 		kick_guest_clients
 	fi
 
-	/etc/init.d/network reload >/dev/null 2>&1 || true
 	/etc/init.d/dnsmasq start >/dev/null 2>&1 || /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
-	/etc/init.d/firewall reload >/dev/null 2>&1 || true
-	wifi reload >/dev/null 2>&1 || true
-	sleep 2
 	command -v brctl >/dev/null 2>&1 && brctl setageing br-guest 30 2>/dev/null || true
 	[ "$en" = "1" ] && apply_tc_limit "$lim" || apply_tc_limit 0
 	[ "$en" = "1" ] && apply_pw2_policy "$use_pw2" || apply_pw2_policy 1
+
+	# Run full OpenWrt network/firewall/mt_wifi .dat profile reload detached so rpcd never hits its 30s timeout
+	(
+		/etc/init.d/network reload >/dev/null 2>&1 || true
+		/etc/init.d/firewall reload >/dev/null 2>&1 || true
+		wifi reload >/dev/null 2>&1 || true
+		sleep 3
+		/usr/bin/x28-guestwifi --reapply-tc >/dev/null 2>&1 || true
+	) </dev/null >/dev/null 2>&1 &
 
 	cmd_status
 }
