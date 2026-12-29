@@ -32,8 +32,9 @@ iface() { uci -q show network | sed -n "s/^network\.\([^.]*\)\.proto='x28_mipc'$
 ifdev() { ifstatus "$IF" 2>/dev/null | jsonfilter -e '@.l3_device' 2>/dev/null | head -n 1; }
 
 # Candidates are "label<TAB>netmode<TAB>lteband_mode<TAB>bands<TAB>plmn", "-" for no bands or automatic operator.
+# Always includes FDD+5G CA presets so a modem stuck on single-carrier TDD B42/B43 still discovers 4xCA + 5G EN-DC.
 candidates() {
-	printf 'automatic\tauto\tnone\t-\t-\n4G only\t4g\tnone\t-\t-\n'
+	printf 'automatic\tauto\tnone\t-\t-\n4G+5G CA (No TDD B42/43)\tauto\tdeny\t42 43\t-\nFDD + 5G CA (B1+B3+B7)\tauto\tallow\t1 3 7\t-\n4G only\t4g\tnone\t-\t-\n'
 	awk -F'\t' '($1 == "serving" || $1 == "cell") && $3 ~ /^[0-9]+$/ && $4 ~ /^-?[0-9.]+$/ {
 		if (!($3 in best) || $4 + 0 > best[$3]) best[$3] = $4 + 0 }
 		END {
@@ -264,7 +265,7 @@ stop() {
 
 selftest() {
 	got=$(printf 'rat\tlte_ca\nserving\t1500:496\t3\t-82.0\t-10.0\ncell\t1500:134\t3\t-89.0\t-17.5\ncell\t2850:105\t7\t-110.0\t-18.5\ncell\t300:1\t1\t-95.5\t-12\nnrcell\t650000:134\tn78\t?\t?\ncell\t9:9\t?\t?\t?\n' | candidates | tr '\t\n' '|;')
-	want='automatic|auto|none|-|-;4G only|4g|none|-|-;4G bands 3+1|auto|allow|3 1|-;4G bands 3+7|auto|allow|3 7|-;4G bands 1+7|auto|allow|1 7|-;4G band 3|auto|allow|3|-;4G band 1|auto|allow|1|-;4G band 7|auto|allow|7|-;'
+	want='automatic|auto|none|-|-;4G+5G CA (No TDD B42/43)|auto|deny|42 43|-;FDD + 5G CA (B1+B3+B7)|auto|allow|1 3 7|-;4G only|4g|none|-|-;4G bands 3+1|auto|allow|3 1|-;4G bands 3+7|auto|allow|3 7|-;4G bands 1+7|auto|allow|1 7|-;4G band 3|auto|allow|3|-;4G band 1|auto|allow|1|-;4G band 7|auto|allow|7|-;'
 	[ "$got" = "$want" ] || { echo "candidates got $got"; return 1; }
 	got=$(printf '43235\tIrancell\t7\t1\n43211\t43211\t7\t2\n43211\t43211\t7\t2\n43299\tX\t2\t1\n43298\tY\t7\t3\n' | operators | tr '\t\n' '|;')
 	[ "$got" = 'network Irancell (43235)|auto|none|-|43235;network 43211|auto|none|-|43211;' ] || { echo "operators got $got"; return 1; }

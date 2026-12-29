@@ -124,9 +124,9 @@ return network.registerProtocol('x28_mipc', {
     var items = [
      [_('Operator'), infoMap.operator || '-'],
      [_('Network'), ratMap[infoMap.rat] || infoMap.rat || '-'],
+     [_('Carrier Aggregation'), infoMap.ca ? infoMap.ca : _('Idle (Single Carrier)')],
      [_('Registration'), regMap[infoMap.registration] || infoMap.registration || '-'],
      [_('APN'), infoMap.apn || '-'],
-     [_('Selection'), infoMap.selection === 'manual' ? _('Manual') : _('Automatic')],
      [_('Cell lock'), lockVal === 'off' ? _('Off') : lockVal]
     ];
     if (st.nrsig) {

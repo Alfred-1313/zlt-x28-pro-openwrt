@@ -3154,6 +3154,8 @@
 		'Fastest': 'سریع‌ترین',
 		'Role': 'نقش',
 		'Operator': 'اپراتور',
+		'Carrier Aggregation': 'تجمیع فرکانس (CA)',
+		'Idle (Single Carrier)': 'آماده‌باش (تک‌حامل)',
 		'Serving': 'دکل متصل',
 		'Neighbor': 'همسایه',
 		'5G NR': '5G NR',
