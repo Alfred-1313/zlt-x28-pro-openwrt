@@ -5779,6 +5779,14 @@ html[dir="rtl"] .alert-message {
 html[dir="rtl"] .alert-message:has(> .alert-message-close) {
     padding: 12px 16px 12px 44px !important;
 }
+html[dir="rtl"] .alert-message > div:has(> button.btn) {
+    flex: 0 0 auto !important;
+}
+html[dir="rtl"] .alert-message button.btn {
+    margin-left: 0 !important;
+    margin-right: auto !important;
+    margin-top: 0 !important;
+}
 html[dir="rtl"] .alert-message > .alert-message-content {
     text-align: right !important;
 }
