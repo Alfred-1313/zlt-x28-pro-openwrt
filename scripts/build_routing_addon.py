@@ -7,6 +7,7 @@ import tarfile
 
 BASE = Path(__file__).resolve().parents[1]
 ROOT = BASE / "assets/luci-theme-niliacore/root"
+VERSION = "1.2.2"
 FILES = (
     "usr/bin/x28-routing",
     "usr/share/luci/menu.d/luci-app-x28-routing.json",
@@ -15,19 +16,23 @@ FILES = (
     "www/luci-static/niliacore/css/x28-routing.css",
     "www/luci-static/resources/x28/passwall.js",
     "usr/share/ucode/luci/template/themes/niliacore/footer.ut",
+    "usr/libexec/rpcd/x28.passwall",
+    "usr/lib/lua/x28_pw2.lua",
+    "usr/libexec/x28-pw2-guard",
+    "www/luci-static/niliacore/css/niliacore.css",
 )
 
 
 def build(output):
     output.mkdir(exist_ok=True, parents=True)
-    archive = output / "x28-passwall2-1.1.0.tar.gz"
+    archive = output / f"x28-passwall2-{VERSION}.tar.gz"
     raw = io.BytesIO()
     with tarfile.open(fileobj=raw, mode="w", format=tarfile.USTAR_FORMAT) as tar:
         for name in FILES:
             data = (ROOT / name).read_bytes()
             item = tarfile.TarInfo(name)
             item.size = len(data)
-            item.mode = 0o755 if name.startswith("usr/bin/") else 0o644
+            item.mode = 0o755 if name.startswith(("usr/bin/", "usr/libexec/")) else 0o644
             tar.addfile(item, io.BytesIO(data))
     buf = io.BytesIO()
     with gzip.GzipFile(filename="", fileobj=buf, mode="wb", mtime=0) as gz:

@@ -75,37 +75,28 @@ local function current()
     cfg.pending=fs.access("/tmp/.uci/passwall2") and (fs.stat("/tmp/.uci/passwall2","size") or 0)>0 or false
     return cfg
 end
-local function shell_arg(v)
-    return "'" .. v:gsub("'", "'\\''") .. "'"
-end
-local function ping_nodes(q)
-    check(type(q)=="table" and type(q.version)=="string" and q.version==version(),"conflict")
-    local wanted=q.id or "all"
-    check(wanted=="all" or wanted:match("^[A-Za-z0-9_]+$"),"id")
-    local results,seen={},{}
-    local c=uci.cursor()
-    c:foreach("passwall2","nodes",function(n)
-        local id=n[".name"]
-        if (wanted=="all" or wanted==id) and not seen[id] and n.protocol and n.protocol:sub(1,1)~="_" then
-            seen[id]=true
-            local address=n.address or ""
-            local good=address:match("^[%w%.:%-]+$") and #address<=253
-            local ms=nil
-            if good then
-                local bin=address:find(":",1,true) and "ping6" or "ping"
-                local p=io.popen(bin.." -c 1 -W 2 "..shell_arg(address).." 2>/dev/null","r")
-                local out=p and p:read("*a") or ""
-                if p then p:close() end
-                local value=out:match("time[=<]([%d%.]+)")
-                ms=value and tonumber(value) or nil
-            end
-            results[#results+1]={id=id,name=n.remarks or id,ok=ms~=nil,ms=ms}
-        end
-    end)
-    check(wanted=="all" or #results==1,"id")
-    local reachable=0
-    for _,r in ipairs(results) do if r.ok then reachable=reachable+1 end end
-    return {results=results,count=#results,reachable=reachable}
+-- Keep each file.exec call short even when several servers do not answer.
+-- Only an existing, non-virtual PassWall2 node may supply the destination.
+local function ping_node(q)
+    check(type(q)=="table" and type(q.id)=="string" and #q.id<=64 and q.id:match("^[A-Za-z0-9_]+$"),"id")
+    check(type(q.version)=="string" and q.version==version(),"conflict")
+    local n=uci.cursor():get_all("passwall2",q.id)
+    check(n and n[".type"]=="nodes" and n.protocol and n.protocol:sub(1,1)~="_","id")
+    local host=n.address
+    check(type(host)=="string" and #host>0 and #host<=253 and host:match("^[%w.:%-]+$") and host:sub(1,1)~="-","address")
+    local v6=host:find(":",1,true)
+    if v6 then check(require("luci.ip").IPv6(host),"address") end
+    local ping=v6 and (fs.access("/bin/ping6","x") and "/bin/ping6" or "/bin/ping -6") or "/bin/ping"
+    local proc=check(io.popen("LC_ALL=C timeout 3 "..ping.." -c 1 -W 2 '"..host.."' 2>&1","r"),"io")
+    local out=proc:read("*a") or ""
+    proc:close()
+    local ms=tonumber(out:match("time%s*[=<]%s*(%d+%.?%d*)%s*ms"))
+    if ms then return {id=q.id,ok=true,ms=ms} end
+    local reason="timeout"
+    if out:find("bad address",1,true) or out:find("unknown host",1,true) then reason="dns"
+    elseif out:find("unreachable",1,true) then reason="unreachable"
+    elseif out:find("not found",1,true) or out:find("invalid option",1,true) or out:find("Usage:",1,true) then reason="tool" end
+    return {id=q.id,ok=false,reason=reason}
 end
 local function tokens(s,allowed)
     for w in s:gmatch("%S+") do check(allowed[w]) end
@@ -325,7 +316,8 @@ local function main()
     if cmd=="list" then return current() end
     local raw=arg[2]
     if cmd=="ping" then
-        return ping_nodes(json.parse(raw or "{}"))
+        check(raw and #raw<=256,"size")
+        return ping_node(json.parse(raw))
     end
     if cmd=="rpc" then
         local data=json.parse(io.read("*a") or "")
@@ -340,6 +332,7 @@ local function main()
     check(fs.mkdir(tmp,"0700"),"locked")
     local ok,res=pcall(transact,cmd,request)
     fs.unlink(tmp.."/verify.json")
+    fs.unlink(tmp.."/verify.log")
     fs.unlink(tmp.."/passwall2")
     fs.unlink(tmp.."/delta/passwall2")
     fs.rmdir(tmp.."/delta")
@@ -348,7 +341,7 @@ local function main()
     return res
 end
 local ok,res=pcall(main)
-if not ok then
+if not ok and not (type(res)=="table" and res.error=="compatibility" and type(res.node)=="string" and res.node:match("^[%w_]+$")) then
     local msg=tostring(res)
     res={error=msg:match("^[a-z_]+$") and msg or "internal"}
 end

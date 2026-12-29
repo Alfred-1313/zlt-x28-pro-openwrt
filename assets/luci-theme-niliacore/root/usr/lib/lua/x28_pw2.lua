@@ -105,14 +105,15 @@ local function coreNow(c)
     c:foreach(app,"global_subscribe",function(g) k=g.x28_core end)
     return k
 end
-local function runcheck(c,core,dir,only,strict)
+local function runcheck(c,core,dir,only)
     local saved=arg
+    local rejected
     local old_no_run=NO_RUN
     NO_RUN=true
     arg={}
     local ok,code=pcall(function()
         local util=require("luci.passwall2.util_"..names[core])
-        local obs={}
+        local obs,ids={},{}
         c:foreach(app,"nodes",function(n)
             if (not only or n[".name"]==only) and (n.protocol or ""):sub(1,1)~="_" then
                 need(n.type==core,"mixed")
@@ -120,21 +121,29 @@ local function runcheck(c,core,dir,only,strict)
                 need(type(out)=="table","compatibility")
                 for k in pairs(out) do if k:sub(1,1)=="_" then out[k]=nil end end
                 obs[#obs+1]=out
+                ids[#obs]=n[".name"]
             end
         end)
         if #obs==0 then return true end
         local path=dir.."/verify.json"
         local f=assert(io.open(path,"wb"))
         f:write(json.stringify({outbounds=obs}));f:close()
-        if strict==false then return true end
         local cmd=core=="Xray" and "/usr/bin/xray run -test -config " or "/usr/bin/sing-box check -c "
-        local rc=os.execute("timeout 9 "..cmd..path.." >/dev/null 2>&1")
+        -- Keep native diagnostics private. Return only the saved node ID, if identified.
+        local rc=os.execute("timeout 9 "..cmd..path.." >"..dir.."/verify.log 2>&1")
+        if rc~=0 then
+            local diagnostic=fs.readfile(dir.."/verify.log") or ""
+            local index=diagnostic:match("failed to build outbound config with tag[^%w]*node(%d+)")
+            if index then rejected=ids[tonumber(index)] end
+        end
         fs.unlink(path)
         return rc==0
     end)
     arg=saved
     NO_RUN=old_no_run
+    fs.unlink(dir.."/verify.log")
     fs.unlink(dir.."/verify.json")
+    if rejected then error({error="compatibility",node=rejected},0) end
     need(ok and code,"compatibility")
 end
 local function migrate(c,q,dir)
@@ -157,7 +166,17 @@ local function migrate(c,q,dir)
             if n.protocol=="_shunt" then
                 need(c:set(app,i,"type",core),"write")
             elseif core=="Xray" and n.protocol=="_urltest" then
-                -- PassWall2's Xray generator calls this virtual group a balancer.
+                -- Keep automatic selection latency-based, including explicit members.
+                if n.node_add_mode~="batch" then
+                    need(type(n.urltest_node)=="table" and #n.urltest_node>0,"incompatible")
+                    need(c:set(app,i,"balancing_node",n.urltest_node),"write")
+                end
+                need(c:set(app,i,"balancingStrategy","leastPing"),"write")
+                if n.urltest_interval then need(c:set(app,i,"probeInterval",n.urltest_interval),"write") end
+                if n.urltest_url and n.urltest_url~="" then
+                    need(c:set(app,i,"useCustomProbeUrl","1"),"write")
+                    need(c:set(app,i,"probeUrl",n.urltest_url),"write")
+                end
                 need(c:set(app,i,"protocol","_balancing"),"write")
                 need(c:set(app,i,"type",core),"write")
             elseif (n.protocol or ""):sub(1,1)~="_" and n.type~=core then
@@ -165,18 +184,11 @@ local function migrate(c,q,dir)
                 if t=="tcp" or t=="raw" then need(c:set(app,i,"transport",core=="Xray" and "raw" or "tcp"),"write") end
                 need(c:set(app,i,"type",core),"write")
             end
-            if core=="Xray" and n.protocol=="vless" and n.encryption and n.encryption~="" and n.encryption~="none" then
-                -- sing-box ML-KEM labels are not valid VLESS encryption values
-                -- for Xray. Xray uses the VLESS `none` value and keeps flow.
-                need(c:set(app,i,"encryption","none"),"write")
-            end
         end
     end
     need(found,"config")
-    -- The core switch is checked by generating every outbound. A full binary
-    -- check is reserved for a newly entered node because existing profiles
-    -- can contain optional settings that differ between installed core builds.
-    runcheck(c,core,dir,nil,false)
+    -- Validate the actual transport and encryption with the installed core.
+    runcheck(c,core,dir)
 end
 local function uid(c)
     local f=assert(io.open("/dev/urandom","rb"))

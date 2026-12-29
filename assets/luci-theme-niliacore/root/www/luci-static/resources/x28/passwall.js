@@ -165,7 +165,7 @@ function shortcuts(current){
   nav.append(details);return nav;
 }
 function styleLink(){
-  return el('link','',null,{rel:'stylesheet',href:'/luci-static/niliacore/css/x28-routing.css?v=3'});
+  return el('link','',null,{rel:'stylesheet',href:'/luci-static/niliacore/css/x28-routing.css?v=1.2.2'});
 }
 function activateDNS(){
   // LuCI can translate the label and replace its text with an icon.
@@ -191,7 +191,25 @@ function legacyNav(host,id,classic){
   var loc=id==='settings'?'?classic='+classic:id;
   head.append(el('div','rb-flex',[el('h2','pw-name',[icon('brand'),el('bdi','','PassWall2'),el('span','',titles[id]||'تنظیمات')]),routeLink('بازگشت به روتینگ','','back')]),shortcuts(loc));
   host.insertBefore(head,host.firstChild);host.classList.add('pw-native-on');
-  if(id==='settings'&&classic==='dns')activateDNS();
+  if(id!=='settings')return;
+  if(classic==='dns')activateDNS();
+  // Hide only the replaced Shunt tab. Keep LuCI inputs intact for other form saves.
+  // Leave the original editor available for errors and unsupported or shared profiles.
+  if(host.querySelector('.cbi-section-error,.cbi-input-invalid,.cbi-value-error,.cbi-error'))return;
+  call('list').then(function(cfg){
+    if(!list(cfg.profiles).some(function(p){return p.id===cfg.selected&&!p.shared})||cfg.pending)return;
+    host.classList.add('pw-has-routing');
+    function sync(){
+      var shunt=host.querySelector('.cbi-tabmenu li[data-tab="Shunt" i],.cbi-tabmenu li[id$=".Shunt" i]');
+      if(!shunt||!shunt.classList.contains('cbi-tab'))return;
+      var main=shunt.parentElement.querySelector('li[data-tab="Main" i] a,li[id$=".Main" i] a');
+      if(classic==='dns')activateDNS();else if(main)main.click();
+    }
+    sync();
+    var watch=new MutationObserver(sync);
+    watch.observe(host,{childList:true,subtree:true,attributeFilter:['class']});
+    setTimeout(function(){watch.disconnect()},4500);
+  }).catch(function(){ /* The original tabs remain accessible if the dashboard is unavailable. */ });
 }
 async function mount(){
   var host=document.getElementById('maincontent'),id=(document.body.dataset.page||'').replace(/^admin-services-passwall2-?/,'')||'settings';
@@ -213,7 +231,7 @@ async function mount(){
 }
 
 function app(cfg,integrated,initial) {
-  var root=el('div','rb-app',null,{dir:'rtl',lang:'fa'}), active, draft, page=initial||'rules', search='', strict=false, exact=false, reverse=false, busy=false, pingBusy=false, pings={};
+  var root=el('div','rb-app',null,{dir:'rtl',lang:'fa'}), active, draft, page=initial||'rules', search='', strict=false, exact=false, reverse=false, busy=false, pings=new Map();
   var container=el('div','rb-content'), live=el('div','rb-notice',null,{role:'status','aria-live':'polite'});
   if(!integrated)root.append(styleLink());
   root.append(live,container);
@@ -239,7 +257,7 @@ function app(cfg,integrated,initial) {
     render();
   }
   function navBar(){
-    var nav=shortcuts(({rules:'',out:'node_list',nodes:'node_list',subs:'node_subscribe',core:'?panel=core'})[page]);
+    var nav=shortcuts(({rules:'',nodes:'node_list',subs:'node_subscribe',core:'?panel=core'})[page]);
     var dest=['rules','nodes','subs','core'];
     Array.from(nav.children).slice(0,4).forEach(function(a,i){
       a.onclick=function(ev){if(ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey)return;ev.preventDefault();setPage(dest[i],true)};
@@ -248,24 +266,63 @@ function app(cfg,integrated,initial) {
   }
   async function manage(q){
     var res=await sendPrivate(JSON.stringify(Object.assign({version:cfg.version},q)));
+    if(res&&res.error==='compatibility'&&res.node){
+      var failed=cfg.nodes.find(function(n){return n.id===res.node});
+      if(failed)throw Error('هسته کانفیگ «'+failed.name+'» را نپذیرفت. آن را در مدیریت نودها بررسی کن. تنظیمات قبلی حفظ شد.');
+    }
     if(!res||res.error)throw Error(errors[res&&res.error]||'ارتباط با ابزار مدیریت برقرار نشد.');
     return res;
   }
-  async function pingServers(id){
-    if(pingBusy||busy||dirty||cfg.pending){
-      if(dirty)message('ابتدا تغییرات فعلی را ذخیره یا لغو کن.',true);
-      return;
+  // One short RPC per saved node. A slow or filtered host cannot hold the whole batch.
+  var pingRun=null, pingInfo='', paintPing=null, nodeQuery='';
+  function resetPings(){
+    pingRun=null;pingInfo='';pings=new Map();
+  }
+  async function pingServers(node){
+    if(pingRun||busy||cfg.pending||meta().job==='running')return;
+    var rows=node?[node]:cfg.nodes.slice();
+    if(!rows.length)return;
+    var run=pingRun={next:0,done:0,ok:0,total:rows.length,errors:0,version:cfg.version};
+    rows.forEach(function(n){pings.set(n.id,{state:'queued',label:'در صف'})});
+    function paint(){
+      if(paintPing)paintPing();
     }
-    pingBusy=true;
-    message(id==='all'?'در حال گرفتن پینگ همهٔ سرورها…':'در حال گرفتن پینگ سرور…');
-    render();
-    try{
-      var res=await call('ping',{id:id||'all',version:cfg.version});
-      list(res.results).forEach(function(v){pings[v.id]=v});
-      var ok=list(res.results).filter(function(v){return v.ok}).length;
-      message('پینگ انجام شد · '+ok+' از '+(res.count||0)+' سرور پاسخ دادند.');
-    }catch(e){message(e.message,true)}
-    finally{pingBusy=false;render()}
+    function progress(){
+      pingInfo='بررسی شد '+run.done+' از '+run.total+' · پاسخ '+run.ok;
+      if(run.errors)pingInfo+=' · خطا '+run.errors;
+      paint();
+    }
+    async function worker(){
+      while(pingRun===run&&root.isConnected&&run.next<rows.length){
+        var n=rows[run.next++],value;
+        pings.set(n.id,{state:'working',label:'در حال تست…'});paint();
+        try{
+          var res=await call('ping',{id:n.id,version:run.version});
+          if(res.id!==n.id||typeof res.ok!=='boolean')throw Error();
+          if(res.ok){
+            if(!Number.isFinite(res.ms)||res.ms<0)throw Error();
+            run.ok++;
+            value={state:'ok',label:(res.ms<0.1?'<0.1':String(Math.round(res.ms*10)/10))+' ms'};
+          }else{
+            var note={timeout:'بدون پاسخ',dns:'خطای DNS',unreachable:'خارج از دسترس',tool:'پینگ در دسترس نیست'}[res.reason];
+            if(res.reason!=='timeout')run.errors++;
+            value={state:'bad',label:note||'بدون پاسخ'};
+          }
+        }catch(e){
+          run.errors++;
+          if(e.message===errors.conflict){
+            if(pingRun===run){resetPings();pingInfo=errors.conflict;paint()}
+            return;
+          }
+          value={state:'bad',label:'خطای بررسی'};
+        }
+        if(pingRun!==run)return;
+        pings.set(n.id,value);run.done++;progress();
+      }
+    }
+    progress();
+    try{await Promise.all(Array.from({length:Math.min(3,rows.length)},worker))}
+    finally{if(pingRun===run){pingRun=null;progress()}}
   }
   function ready(){
     if(dirty){message('تغییرات روتینگ را ابتدا ذخیره یا لغو کن.',true);return false}
@@ -426,9 +483,9 @@ function app(cfg,integrated,initial) {
       apply.disabled=!!failed.length||!m.guard||busy||m.job==='running';
       if(!m.guard)review.append(el('p','rb-error',errors.guard));
       if(failed.length){
-        review.append(el('p','rb-copy','برای انتخاب این هسته باید موارد زیر جایگزین شوند. هیچ کانفیگی حذف یا به هستهٔ دیگری منتقل نمی‌شود.'));
+        review.append(el('p','rb-copy','برای انتخاب این هسته باید موارد زیر جایگزین شوند. تا زمان رفع ناسازگاری، تنظیمات فعلی حفظ می‌شوند.'));
         failed.forEach(function(v){review.append(el('div','pw-subrow',[el('bdi','',v.name),tag(v.reason,'amber')]))});
-      }else review.append(el('p','rb-copy','پیش از ذخیره، خروجی‌ها با خود '+chosen+' بررسی می‌شوند. گروه‌های ویژهٔ بدون استفاده مثل URLTest به‌عنوان سرور تبدیل نمی‌شوند.'));
+      }else review.append(el('p','rb-copy','پیش از ذخیره، خروجی‌ها با خود '+chosen+' بررسی می‌شوند. در تبدیل به Xray، گروه URLTest با روش کمترین پینگ تنظیم می‌شود.'));
       review.append(el('div','rb-actions pw-corefoot',[apply]));
     }
     draw();panel.append(cards,review);container.append(panel);
@@ -466,31 +523,58 @@ function app(cfg,integrated,initial) {
   }
   function serverPage(){
     var body=el('section','rb-panel rb-top pw-servers');
+    var pingAll=btn('پینگ همهٔ سرورها',function(){pingServers()},'ping','rb-primary pw-ping-all');
+    var count=el('span','pw-ping-count','',{role:'status','aria-live':'polite'});
+    var bar=el('progress','pw-progress',null,{'aria-label':'پیشرفت بررسی سرورها'});
     body.append(el('div','rb-flex pw-node-add',[el('h3','','مدیریت نودها'),el('div','rb-actions',[
-      btn('کانفیگ خالی',manualNode,'add'),btn('ورود با لینک',importLinks,'servers'),btn('گرفتن پینگ همهٔ سرورها',function(){pingServers('all')},'ping','rb-primary')
+      btn('کانفیگ خالی',manualNode,'add'),btn('ورود با لینک',importLinks,'servers'),pingAll
     ])]));
-    var fallback=select(options(draft.fallback,false),draft.fallback,'خروجی پیش‌فرض');
-    fallback.disabled=blocked||draft.chained;
-    var searchNode=input('','جست‌وجوی سرور','نام یا پروتکل سرور');searchNode.dir='auto';
-    var grid=el('div','pw-node-grid');
+    var searchNode=input(nodeQuery,'جست‌وجوی سرور','نام، پروتکل یا هسته');searchNode.dir='auto';
+    var grid=el('div','pw-node-grid'),visible=new Map();
     function choose(id){draft.fallback=id;render();markChanged()}
-    fallback.onchange=function(){choose(fallback.value)};
-    body.append(el('div','rb-flex',[field('خروجی پیش‌فرض',fallback,'مسیر مقصدهایی که هیچ قانونی شامل آن‌ها نمی‌شود.')]),
-      el('div','pw-node-search',[icon('search'),searchNode]),grid);
+    body.append(el('div','rb-flex pw-node-tools',[el('div','pw-node-search',[icon('search'),searchNode]),
+      el('div','pw-ping-status',[count,bar])]),
+      el('p','pw-ping-hint','پینگ، زمان رفت‌وبرگشت پیام ICMP از مودم تا سرور است. بعضی سرورها به آن پاسخ نمی‌دهند، حتی وقتی پروکسی کار می‌کند.'),grid);
+    paintPing=function(){
+      var disabled=!!pingRun||busy||cfg.pending||meta().job==='running';
+      pingAll.disabled=!!disabled||!cfg.nodes.length;
+      pingAll.setAttribute('aria-busy',String(!!pingRun));
+      count.textContent=pingInfo||cfg.nodes.length+' سرور';
+      bar.hidden=!pingRun;
+      if(pingRun){bar.max=pingRun.total;bar.value=pingRun.done}
+      visible.forEach(function(ui,id){
+        var v=pings.get(id)||{state:'idle',label:'—'};
+        ui.button.disabled=!!disabled;
+        if(ui.result.textContent===v.label&&ui.result.dataset.state===v.state)return;
+        ui.result.className='pw-ping-result '+v.state;
+        ui.result.dataset.state=v.state;
+        ui.result.dir=v.state==='ok'?'ltr':'rtl';
+        ui.result.textContent=v.label;
+      });
+    };
     function drawServers(){
-      grid.replaceChildren();
-      cfg.nodes.filter(function(n){return (n.name+' '+n.protocol+' '+n.kind).toLowerCase().includes(searchNode.value.trim().toLowerCase())}).forEach(function(n){
+      grid.replaceChildren();visible.clear();
+      cfg.nodes.filter(function(n){return (n.name+' '+n.protocol+' '+n.kind).toLowerCase().includes(nodeQuery.trim().toLowerCase())}).forEach(function(n){
         var chosen=n.id===draft.fallback;
         var b=btn(chosen?'انتخاب شده':'انتخاب',function(){choose(n.id)},chosen?'check':'servers',chosen?'pw-chosen':'');
         b.disabled=blocked||draft.chained||chosen;
-        var ping=pings[n.id], pingButton=btn('پینگ',function(){pingServers(n.id)},'ping','pw-ping');
-        pingButton.disabled=pingBusy||busy||blocked;
-        var pingResult=el('span','pw-ping-result '+(ping?(ping.ok?'ok':'bad'):'idle'),ping?(ping.ok?String(ping.ms)+' ms':'بدون پاسخ'):'—',{'aria-label':ping?'نتیجهٔ پینگ':'پینگ انجام نشده'});
-        grid.append(el('div','pw-node'+(chosen?' pw-selected':''),[el('bdi','',n.name),el('div','rb-pills',[tag(n.kind,'blue'),tag(n.protocol,'violet')]),el('div','rb-flex',[b,pingButton,pingResult])]));
+        var ping=btn('پینگ',function(){pingServers(n)},'ping','pw-ping');
+        ping.title='پینگ '+n.name;
+        var result=el('bdi','pw-ping-result','—',{'aria-label':'نتیجهٔ پینگ '+n.name});
+        visible.set(n.id,{button:ping,result:result});
+        var editNode=routeLink('ویرایش','node_config/'+encodeURIComponent(n.id),'edit');
+        editNode.title='ویرایش '+n.name;editNode.setAttribute('aria-label',editNode.title);
+        editNode.classList.add('pw-edit-node');
+        grid.append(el('article','pw-node'+(chosen?' pw-selected':''),[
+          el('div','pw-node-heading',[el('bdi','',n.name),editNode]),
+          el('div','rb-pills',[tag(n.kind,'blue'),tag(n.protocol,'violet'),result]),
+          el('div','pw-node-actions',[b,ping])
+        ]));
       });
       if(!grid.children.length)grid.append(el('p','rb-empty','سروری پیدا نشد.'));
+      paintPing();
     }
-    searchNode.oninput=drawServers;drawServers();container.append(body);
+    searchNode.oninput=function(){nodeQuery=searchNode.value;drawServers()};drawServers();container.append(body);
   }
   function isCurrent(){return cfg.enabled&&cfg.selected===draft.id}
   function outLabel(o){
@@ -521,6 +605,7 @@ function app(cfg,integrated,initial) {
     if(dirty&&!live.classList.contains('bad'))live.textContent='';
   }
   function update(next){
+    if(cfg.version!==next.version)resetPings();
     next.profiles=list(next.profiles);next.nodes=list(next.nodes);
     next.profiles.forEach(function(p){p.rules=list(p.rules)});
     cfg=next;
@@ -632,6 +717,7 @@ function app(cfg,integrated,initial) {
     dest.focus();
   }
   function render(){
+    paintPing=null;
     container.replaceChildren();
     var profiles=select(cfg.profiles.map(function(p){return [p.id,p.name+(p.group?' · '+p.group:'')]}),draft.id,'پروفایل روتینگ');
     profiles.onchange=function(){
@@ -668,13 +754,10 @@ function app(cfg,integrated,initial) {
       return;
     }
     var nav=el('div','rb-tabs');
-    [['rules','قوانین روتینگ','route'],['out','خروجی‌ها','servers']].forEach(function(o){
-      var b=btn(o[1],function(){page=o[0];render()},o[2],page===o[0]?'is-tab':'');b.setAttribute('aria-pressed',String(page===o[0]));nav.append(b);
-    });
-    nav.append(btn('آزمایش مسیر',function(){preview()},'test'));container.append(nav);
+    nav.append(el('h3','','قوانین روتینگ'),btn('آزمایش مسیر',function(){preview()},'test'));
+    container.append(nav);
     if(blocked)container.append(el('p','rb-copy',errors[cfg.pending?'pending':'shared']));
     change();
-    if(page==='out'){serverPage();return}
     var total=draft.rules.length, count=el('strong'),percent=el('small'),searchBox=input(search,'جست‌وجوی قوانین','جست‌وجو');
     searchBox.dir='auto';
     var toggleCase=btn('حساس به حروف',function(){strict=!strict;draw()},null,'rb-mini');toggleCase.textContent='Aa';
@@ -762,7 +845,7 @@ function app(cfg,integrated,initial) {
     container.append(el('div','rb-foot',[el('span','','برای تغییر اولویت، نمایش همهٔ قوانین را انتخاب کن و جست‌وجو را پاک کن.'),el('bdi','','پیش‌فرض · '+outLabel(draft.fallback))]));
   }
   update(cfg);
-  if(!cfg.profiles.length){container.append(el('p','rb-copy','پروفایل Xray Shunt پیدا نشد. ابتدا در PassWall2 یک پروفایل بساز.'),el('a','rb-link','باز کردن PassWall2',{href:href('?classic=1')}));return root}
+  if(!cfg.profiles.length){container.append(el('p','rb-copy','پروفایل Shunt سازگار پیدا نشد. ابتدا در PassWall2 یک پروفایل بساز.'),el('a','rb-link','باز کردن PassWall2',{href:href('?classic=1')}));return root}
   pick(cfg.selected);render();
   if(meta().job==='running')jobTimer=setTimeout(pollJob,1900);
   if(integrated)window.addEventListener('popstate',function(e){

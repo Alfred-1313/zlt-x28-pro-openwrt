@@ -49,12 +49,23 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   await page.goto('https://fixture.test/');
   await page.evaluate(async({js,data})=>{
     window.calls=[];window.pingCalls=[];window.db=data;window.rejectSave=false;
-    window.ops=[];
+    window.ops=[];window.maxPings=0;window.pendingPings=0;
+    ['لندن','فرانکفورت','استانبول','پاریس'].forEach((name,i)=>data.nodes.push({id:'n'+(i+2),name,kind:'sing-box',protocol:'Trojan'}));
     var v=new Function('fs','baseclass','L','rpc',js)({exec:async (file,args)=>{
       if(file!='/usr/bin/x28-routing')throw Error('unexpected command');
-       let [cmd,param]=args;
-       if(cmd==='ping'){let q=JSON.parse(param);window.pingCalls.push(q.id);return {code:0,stdout:JSON.stringify({results:[{id:'n1',name:'برلین',ok:true,ms:42}],count:1,reachable:1})};}
-       window.calls.push(cmd);
+      let [cmd,param]=args;
+      if(cmd==='ping'){
+        const q=JSON.parse(param);
+        if(q.version!==data.version||Object.keys(q).length!==2)throw Error('request');
+        window.pingCalls.push(q.id);
+        window.maxPings=Math.max(++window.pendingPings,window.maxPings);
+        await new Promise(resolve=>setTimeout(resolve,100));
+        window.pendingPings--;
+        if(q.id==='n5')throw Error('rpc');
+        const result={id:q.id,ok:q.id!=='n2'&&q.id!=='n3',ms:q.id==='n1'?42.1:0,reason:q.id==='n2'?'timeout':'dns'};
+        return {code:0,stdout:JSON.stringify(result)};
+      }
+      window.calls.push(cmd);
       if(cmd==='switch'){let q=JSON.parse(param);data.enabled=q.enabled;data.selected=q.id;}
       if(cmd==='save'){
         if(window.rejectSave)return {code:0,stdout:'{"error":"conflict"}'};
@@ -78,13 +89,32 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   async function fits(){assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
   await $('.rb-row').first().waitFor();
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.rb-row')).display==='grid');
-   await fits();await shot('pw2-desktop');
-   const tab=async name=>page.getByRole('link',{name,exact:true}).first().click();
-   await tab('مدیریت نودها');await page.getByRole('button',{name:'پینگ',exact:true}).click();
-   await $('.pw-ping-result.ok').waitFor();
-   await click('گرفتن پینگ همهٔ سرورها');await $('.pw-ping-result.ok').waitFor();
-   assert.deepEqual(await page.evaluate(()=>pingCalls),['n1','all']);
-   await tab('روتینگ');
+  await fits();await shot('pw2-desktop');
+  const tab=async name=>page.getByRole('link',{name,exact:true}).first().click();
+  assert.equal(await button('خروجی‌ها').count(),0);
+  await tab('مدیریت نودها');
+  assert.equal(await $('.pw-node .pw-ping').count(),5);
+  assert.equal(await $('.pw-edit-node').count(),5);
+  assert.equal(await $('.pw-servers select').count(),0);
+  await click('پینگ');await $('.pw-ping-result.ok').waitFor();
+  assert.equal(await $('.pw-ping-result.ok').textContent(),'42.1 ms');
+  await $('.pw-node-search input').fill('لندن');
+  await click('پینگ همهٔ سرورها');
+  assert(await $('.pw-ping-all').isDisabled());
+  await tab('اشتراک‌ها');await tab('مدیریت نودها');
+  await page.waitForFunction(()=>!document.querySelector('.pw-ping-all').disabled);
+  assert.equal(await $('.pw-node-search input').inputValue(),'لندن');
+  assert.equal(await $('.pw-ping-result').textContent(),'بدون پاسخ');
+  await $('.pw-node-search input').fill('');
+  assert.equal(await $('.pw-ping-result.ok').count(),2);
+  assert.equal(await $('.pw-ping-result.bad').count(),3);
+  assert.equal(await $('.pw-ping-result').nth(2).textContent(),'خطای DNS');
+  assert.equal(await $('.pw-ping-result').nth(3).textContent(),'<0.1 ms');
+  assert.deepEqual(await page.evaluate(()=>pingCalls),['n1','n1','n2','n3','n4','n5']);
+  assert.equal(await page.evaluate(()=>maxPings),3);
+  assert.equal(await $('.pw-choices select').last().inputValue(),'n1');
+  assert(await button('ذخیره').isDisabled());
+  await tab('روتینگ');
   for(const width of [1190,390]){
     await page.setViewportSize({width,height:900});
     await tab('اشتراک‌ها');await fits();
@@ -95,7 +125,7 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
     await tab('هسته');await click('sing-box');await fits();await shot('core-'+width);
     assert(await button('اعمال هسته برای همه').isDisabled());
     await click('Xray');assert(!await button('اعمال هسته برای همه').isDisabled());
-    await tab('مدیریت نودها');await fits();
+    await tab('مدیریت نودها');await fits();await shot('ping-'+width);
     await click('کانفیگ خالی');await click('ثبت کانفیگ');
     assert(await $('dialog .rb-error').isVisible());
     await click('انصراف');await click('ورود با لینک');await click('وارد کردن');
@@ -155,8 +185,7 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   assert.equal(await $('.rb-row').count(),6);
   await $('.rb-row').last().getByRole('button',{name:'عملیات بیشتر'}).click();
   await click('حذف قانون');await click('حذف');assert.equal(await $('.rb-row').count(),5);
-  await click('خروجی‌ها');await page.getByLabel('خروجی پیش‌فرض',{exact:true}).selectOption('_direct');
-  await click('قوانین روتینگ');
+  await page.getByLabel('مسیر سایر سایت‌ها',{exact:true}).selectOption('_direct');
   await click('آزمایش مسیر');await $('dialog input').first().fill('news.example');await click('بررسی مسیر');
   assert.match(await $('.rb-result').textContent(),/BLOCK/);await page.keyboard.press('Escape');
   assert.deepEqual(await page.evaluate(()=>calls),['list']);
@@ -196,12 +225,16 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
     document.body.dataset.page='admin-services-passwall2-settings';
     history.replaceState(null,'','?classic=dns');
     const form=document.getElementById('native');
-    form.insertAdjacentHTML('beforeend','<ul class="cbi-tabmenu"><li class="cbi-tab" data-tab="Main"><a>Main</a></li><li class="cbi-tab-disabled" data-tab="DNS"><a>نام دامنه</a></li></ul>');
+    form.insertAdjacentHTML('beforeend','<ul class="cbi-tabmenu"><li class="cbi-tab" data-tab="Main"><a>Main</a></li><li class="cbi-tab-disabled" data-tab="Shunt"><a>قوانین تفکیک</a></li><li class="cbi-tab-disabled" data-tab="DNS"><a>نام دامنه</a></li></ul>');
     const t=form.querySelector('[data-tab=DNS]');
     t.firstChild.onclick=()=>{t.className='cbi-tab'};
     await panel.mount()
   });
   assert(await $('.cbi-tabmenu [data-tab=DNS]').evaluate(t=>t.className==='cbi-tab'));
+  await $('#maincontent.pw-has-routing').waitFor();
+  assert(!await $('.cbi-tabmenu [data-tab=Shunt]').isVisible());
+  assert(await $('.cbi-tabmenu [data-tab=DNS]').isVisible());
+  console.log('Single and grouped ICMP, bounded queue, filter, errors, navigation, Shunt + DNS passed');
   assert.deepEqual(errors,[]);
   console.log('UI desktop + mobile: search, validation, edit, sort, duplicate, delete, preview, conflict, save, cancel, mocked restart and inactive profile passed');
  }finally{await browser.close()}

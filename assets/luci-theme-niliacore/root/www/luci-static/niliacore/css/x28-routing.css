@@ -196,15 +196,26 @@
 .rb-app .pw-first input[type=checkbox]{accent-color:#e4003b;appearance:auto;width:16px;height:16px}
 .rb-app .pw-node-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(245px,100%),1fr));gap:10px}
 .rb-app .pw-node{display:grid;gap:12px;min-width:0;background:#1c1c1c;border:1px solid var(--rb-line);border-radius:11px;padding:14px;align-content:space-between}
-.rb-app .pw-node>bdi{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.rb-app .pw-node-heading>bdi{min-width:0;font-size:14px;font-weight:600;overflow-wrap:anywhere}
 .rb-app .pw-node.pw-selected{border-color:#338660}
 .rb-app .pw-node .pw-chosen:disabled{color:#6ee299;background:#20372c;opacity:1}
-.rb-app .pw-ping{border-color:#4f596b;color:#d7e1ff}
-.rb-app .pw-ping-result{display:inline-flex;align-items:center;min-width:56px;justify-content:center;padding:5px 8px;border-radius:999px;font:600 11px/1.2 Arial;direction:ltr;background:#28282a;color:#a7a7ad}
-.rb-app .pw-ping-result.ok{background:#193a2d;color:#79e2a8}
-.rb-app .pw-ping-result.bad{background:#43252d;color:#ff9caf}
-.rb-app .pw-ping-result.idle{background:#27272a;color:#a3a3aa}
-.rb-app .pw-node-search{max-width:400px;padding:12px 0 16px}
+.rb-app .pw-node-heading,.rb-app .pw-node-actions,.rb-app .pw-ping-status{display:flex;gap:8px;align-items:center;justify-content:space-between;min-width:0}
+.rb-app .pw-node .pw-edit-node{flex:none;padding:5px;min-height:28px}
+.rb-app .pw-node .pw-edit-node span{display:none}
+.rb-app .pw-node .pw-edit-node svg{width:16px;height:16px}
+.rb-app .pw-node-actions .rb-btn{flex:1;padding:0 4px;gap:5px;font-size:12px}
+.rb-app .pw-node .pw-ping{color:#e1e6ff;border-color:#51586b}
+.rb-app .pw-ping-result{margin-inline-start:auto;display:inline-flex;align-items:center;min-width:52px;justify-content:center;padding:4px 8px;border-radius:7px;font-size:12px;font-weight:600;line-height:1.5;font-variant-numeric:tabular-nums;background:#2b2b2e;color:#b8b8c1}
+.rb-app .pw-ping-result.ok{background:#193a2d;color:#79e2a8;font-family:Arial,sans-serif}
+.rb-app .pw-ping-result.bad{background:#43252d;color:#ffacbc}
+.rb-app .pw-ping-result.working{color:#ffda82;background:#41321b}
+.rb-app .pw-ping-status{flex-wrap:wrap;font-size:13px;color:#e3e3e7}
+.rb-app .pw-progress{width:90px;height:6px;accent-color:#ff3465}
+.rb-app .pw-progress[hidden]{display:none!important}
+.rb-app .pw-node-search{max-width:400px;flex:1 1 230px;min-width:0}
+.rb-app .pw-ping-hint{font-size:12px;line-height:1.9;color:#b4b4bd;margin:10px 0 16px}
+.rb-app .rb-tabs h3{font-size:15px;margin:0}
+#maincontent.pw-has-routing .cbi-tabmenu li:is([data-tab="Shunt" i],[id$=".Shunt" i]){display:none!important}
 .rb-app .pw-servers .rb-field{max-width:100%;width:min(100%,440px)}
 .rb-app.pw-native{min-height:0;border-radius:15px 15px 0 0;padding-bottom:0;margin-bottom:14px}
 #maincontent.pw-native-on{--proton-primary:#e4003b;--proton-accent:#ff3668;--proton-primary-rgb:228,0,59;background-color:#111;color:#ececec;padding:12px;border-radius:15px;color-scheme:dark}
