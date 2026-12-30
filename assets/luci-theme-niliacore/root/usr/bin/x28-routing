@@ -156,6 +156,38 @@ local function valid(r, old)
     end
     check(count>0,"empty")
 end
+local function route_conflict(rules)
+    local direct,blocked={domain={},ip={},iran_domain=false,iran_ip=false},{domain={},ip={},iran_domain=false,iran_ip=false}
+    local function add(bucket,kind,value)
+        for line in tostring(value or ""):gmatch("[^\r\n]+") do
+            line=line:match("^%s*(.-)%s*$"):lower()
+            if line~="" and not line:match("^#") then
+                if kind=="domain" then
+                    local bare=line:gsub("^domain:",""):gsub("^full:","")
+                    if line=="geosite:ir" or bare=="ir" or bare=="xn--mgba3a4f16a" then bucket.iran_domain=true end
+                    bucket.domain[(line=="geosite:ir" and "geosite:ir" or (line:match("^full:") and "full:" or "domain:")..bare)]=true
+                else
+                    if line=="geoip:ir" then bucket.iran_ip=true end
+                    bucket.ip[line]=true
+                end
+            end
+        end
+    end
+    for _,r in ipairs(rules) do
+        local bucket=r.out=="_direct" and direct or r.out=="_blackhole" and blocked
+        if bucket then add(bucket,"domain",r.domain_list);add(bucket,"ip",r.ip_list) end
+    end
+    for key in pairs(direct.domain) do if blocked.domain[key] then return true end end
+    for key in pairs(direct.ip) do if blocked.ip[key] then return true end end
+    local function has_iran_domain(bucket)
+        for key in pairs(bucket.domain) do if key:match("%.ir$") then return true end end
+        return false
+    end
+    if (direct.iran_domain and (blocked.iran_domain or has_iran_domain(blocked))) or
+       (blocked.iran_domain and has_iran_domain(direct)) then return true end
+    if direct.iran_ip and blocked.iran_ip then return true end
+    return false
+end
 local function byid(t,id)
     for _,v in ipairs(t) do if v.id==id then return v end end
 end
@@ -164,6 +196,7 @@ local function mutation(c,q)
     local p=check(byid(cfg.profiles, q.id),"profile")
     check(not p.shared,"shared")
     check(type(q.rules)=="table" and #q.rules<=256)
+    check(not route_conflict(q.rules),"route_conflict")
     local targets={_direct=true,_blackhole=true}
     for _,n in ipairs(cfg.nodes) do targets[n.id]=true end
     local function put(id,key,val)

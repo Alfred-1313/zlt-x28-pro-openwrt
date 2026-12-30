@@ -18,7 +18,7 @@ const data={manager:{repairs:[{id:'n1',name:'نمونه'}],logging:{level:'debug
  ]},
  {id:'empty',name:'خالی',group:'LAB',rules:[],fallback:'_direct'}
 ]};
-const logic=new Function('view','var rpc={declare:()=>{}};return (function(){'+js.slice(0,js.indexOf('return baseclass.extend'))+'return {testRoute,cleanDest,cidr,previewTarget,latinDigits}})()')({});
+const logic=new Function('view','var rpc={declare:()=>{}};return (function(){'+js.slice(0,js.indexOf('return baseclass.extend'))+'return {testRoute,cleanDest,cidr,previewTarget,latinDigits,routeConflict}})()')({});
 const p=data.profiles[0];
 assert.deepEqual(logic.previewTarget(' HTTPS://STORE.Example.IR.:8443/a?q=b#user '),{host:'store.example.ir',port:'8443'});
 assert.deepEqual(logic.previewTarget('http://[2001:db8::5]:8080/docs'),{host:'2001:db8::5',port:'8080'});
@@ -26,6 +26,8 @@ assert.deepEqual(logic.previewTarget('site.example/test'),{host:'site.example',p
 assert.deepEqual(logic.previewTarget('site.example:۸۰'),{host:'site.example',port:'80'});
 assert.equal(logic.previewTarget('ایران.ir').host,new URL('https://ایران.ir').hostname);
 assert.equal(logic.latinDigits('۴۴۳'),'443');
+assert.equal(logic.routeConflict([{out:'_direct',domain_list:'geosite:ir',ip_list:'geoip:ir'},{out:'_blackhole',domain_list:'blocked.ir',ip_list:'geoip:ir'}]),true);
+assert.equal(logic.routeConflict([{out:'_direct',domain_list:'example.org',ip_list:'192.0.2.1'},{out:'_blackhole',domain_list:'blocked.org',ip_list:'192.0.2.2'}]),false);
 for(const raw of ['','script:alert(1)','https://u:p@example.com','bad host','site.test:65536','https://.','file:///x','127.0.1'])
   assert.throws(()=>logic.previewTarget(raw));
 assert.equal(logic.testRoute({...p,rules:[{...rule,out:'_blackhole',domain_list:'domain:example.ir'},...p.rules]},'cdn.example.ir','tcp','443',{kind:'geosite',match:true}).out,'_blackhole');
@@ -428,6 +430,11 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   await shot('pw2-form');
   assert(await $('dialog textarea').first().evaluate(a=>a.clientHeight>=115));
   await $('dialog input').first().fill('آزمایشی');
+  await $('dialog input').first().fill('\u062a\u0639\u0627\u0631\u0636');
+  await $('textarea').first().fill('blocked.ir');await $('textarea').last().fill('');
+  await $('dialog select').first().selectOption('_blackhole');await click('\u0627\u0641\u0632\u0648\u062f\u0646');
+  assert(await $('.rb-error').isVisible());
+  await $('dialog input').first().fill('\u0622\u0632\u0645\u0627\u06cc\u0634\u06cc');
   await $('textarea').first().fill('https://invalid.example/');await click('افزودن');
   assert(await $('.rb-error').isVisible());
   await $('textarea').first().fill('news.example');
@@ -464,13 +471,10 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   await click('ویرایش خبر');await fits();
   assert(await page.evaluate(()=>document.querySelector('dialog').scrollWidth<=document.querySelector('dialog').clientWidth+2));
   await click('انصراف');
-  await $('.pw-choices select').first().selectOption('empty');assert.equal(await $('.rb-row').count(),0);
-  assert(!await button('راه‌اندازی مجدد PassWall2').isVisible());
-  await click('فعال‌سازی پروفایل');await click('انصراف');
-  assert.equal(await page.evaluate(()=>db.selected),'profile');
-  await click('فعال‌سازی پروفایل');await click('فعال‌سازی');
-  assert.equal(await page.evaluate(()=>db.selected),'empty');
-  await click('خاموش کردن');await $('dialog .rb-primary').click();
+  assert.equal(await $('.pw-choices select').count(),1);
+  assert.equal(await $('.pw-global-routing').count(),1);
+  assert.equal(await $('.pw-choices select').inputValue(),'_direct');
+  await click('\u062e\u0627\u0645\u0648\u0634 \u06a9\u0631\u062f\u0646');await $('dialog .rb-primary').click();
   assert.equal(await page.evaluate(()=>db.enabled),false);
   await page.evaluate(async()=>{
     document.querySelector('#pw-rebecca').remove();

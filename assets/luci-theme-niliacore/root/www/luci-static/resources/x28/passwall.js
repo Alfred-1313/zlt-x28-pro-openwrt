@@ -149,6 +149,36 @@ function testRoute(p,raw,network,port,geo){
   }
   return {out:p.fallback,uncertain:uncertain};
 }
+/* A direct and a blocked rule must never describe the same destination. */
+function routeConflict(rules){
+  var direct={domain:new Set(),ip:new Set(),iranDomain:false,iranIp:false};
+  var blocked={domain:new Set(),ip:new Set(),iranDomain:false,iranIp:false};
+  function add(bucket,kind,value){
+    lines(value).forEach(function(raw){
+      var v=raw.toLowerCase();
+      if(!v||v[0]==='#')return;
+      if(kind==='domain'){
+        var bare=v.replace(/^(domain|full):/,'');
+        if(v==='geosite:ir'||bare==='ir'||bare==='xn--mgba3a4f16a')bucket.iranDomain=true;
+        bucket.domain.add(v==='geosite:ir'?'geosite:ir':(v.startsWith('full:')?'full:':'domain:')+bare);
+      }else{
+        if(v==='geoip:ir')bucket.iranIp=true;
+        bucket.ip.add(v);
+      }
+    });
+  }
+  (rules||[]).forEach(function(r){
+    var bucket=r.out==='_direct'?direct:r.out==='_blackhole'?blocked:null;
+    if(!bucket)return;
+    add(bucket,'domain',r.domain_list);add(bucket,'ip',r.ip_list);
+  });
+  for(var k of direct.domain)if(blocked.domain.has(k))return true;
+  for(var k of direct.ip)if(blocked.ip.has(k))return true;
+  if((direct.iranDomain&& (blocked.iranDomain||Array.from(blocked.domain).some(function(k){return k.endsWith('.ir')})))||
+     (blocked.iranDomain&&Array.from(direct.domain).some(function(k){return k.endsWith('.ir')})))return true;
+  if(direct.iranIp&&blocked.iranIp)return true;
+  return false;
+}
 var errors={
   schedule:'ساعت یا فاصلهٔ به‌روزرسانی معتبر نیست.',
   version:'شمارهٔ نسخه باید مانند v1.14.11 یا v26.11.9 باشد.',same_version:'همین نسخه از قبل نصب است.',missing:'نسخهٔ فعلی هسته قابل تشخیص نیست.',
@@ -173,7 +203,7 @@ var errors={
   size:'حجم قوانین برای یک درخواست بیش از حد است. از صفحهٔ اصلی PassWall2 استفاده کن.', empty:'حداقل یک دامنه یا IP لازم است.',
   chain:'این خروجی از زنجیرهٔ سرور استفاده می‌کند. آن را در PassWall2 ویرایش کن.', inactive:'این پروفایل در تنظیمات فعال نیست.',
   port:'پورت معتبر نیست.',domain_list:'دامنه معتبر نیست.',ip_list:'IP معتبر نیست.',source:'مبدأ معتبر نیست.',
-  restart:'راه‌اندازی مجدد ناموفق بود. وضعیت PassWall2 را بررسی کن.', invalid:'مقادیر فرم معتبر نیستند.'
+  restart:'راه‌اندازی مجدد ناموفق بود. وضعیت PassWall2 را بررسی کن.', invalid:'مقادیر فرم معتبر نیستند.', route_conflict:'قانون مستقیم و مسدود با هم تداخل دارند. مقصدهای مشترک یا قانون‌های ایران را در دو خروجی متفاوت استفاده نکن.'
 };
 var sendPrivate=rpc.declare({object:'x28.passwall',method:'manage',params:['payload'],reject:true});
 async function call(cmd,q){
@@ -1200,6 +1230,7 @@ function app(cfg,integrated,initial) {
     cfg=next;
   }
   async function submit(restart,apply){
+    if(!restart&&routeConflict(draft.rules)){message(errors.route_conflict,true);return}
     if(busy||blocked&&!restart)return;
     busy=true;container.inert=true;message(restart?'در حال راه‌اندازی مجدد PassWall2…':'در حال بررسی و ذخیرهٔ قوانین…');
     try{
@@ -1278,6 +1309,9 @@ function app(cfg,integrated,initial) {
         if(!lines(v.domain_list+'\n'+v.ip_list).some(function(x){return !x.startsWith('#')}))throw Error(errors.empty);
         function val(group){return Array.from(group.querySelectorAll('input:checked'),function(a){return a.value}).join(' ')}
         v.protocol=val(proto);v.inbound=val(inbound);
+        var candidate=draft.rules.slice();
+        if(fresh){if(first.checked)candidate.unshift(v);else candidate.push(v)}else candidate[draft.rules.indexOf(r)]=v;
+        if(routeConflict(candidate))throw Error(errors.route_conflict);
         if(fresh){if(first.checked)draft.rules.unshift(v);else draft.rules.push(v)}else draft.rules[draft.rules.indexOf(r)]=v;
         dismiss();search='';filter='all';reverse=false;render();markChanged();
       }catch(e){err.textContent=e.message;err.scrollIntoView({block:'nearest'})}
@@ -1302,13 +1336,17 @@ function app(cfg,integrated,initial) {
     function present(state,children){
       result.dataset.state=state;
       result.replaceChildren(el('div','pw-path-body',children));
-      requestAnimationFrame(function(){
+      function fit(){
         if(!result.isConnected||!result.firstChild)return;
         var box=result.closest('dialog'),bounds=box.getBoundingClientRect(),area=result.getBoundingClientRect();
         var foot=box.querySelector('.rb-bottom');
         var limit=Math.min(bounds.bottom,foot.getBoundingClientRect().top);
-        if(area.bottom>limit||area.top<bounds.top)box.scrollTop+=area.top-bounds.top-12;
-      });
+        if(area.bottom>limit)box.scrollTop+=area.bottom-limit+12;
+        else if(area.top<bounds.top)box.scrollTop+=area.top-bounds.top-12;
+      }
+      requestAnimationFrame(fit);
+      setTimeout(fit,0);
+      window.addEventListener('resize',fit);
     }
     async function run(){
       var step=++serial;
@@ -1367,12 +1405,6 @@ function app(cfg,integrated,initial) {
     paintPing=null;
     if(stopJournal){stopJournal();stopJournal=null}
     container.replaceChildren();
-    var profiles=select(cfg.profiles.map(function(p){return [p.id,p.name+(p.group?' · '+p.group:'')]}),draft.id,'پروفایل روتینگ');
-    profiles.onchange=function(){
-      var id=profiles.value;profiles.value=draft.id;
-      function next(){pick(id);message('');render()}
-      if(dirty)confirmBox('تغییر پروفایل','تغییرات ذخیره‌نشده کنار گذاشته شوند؟',next);else next();
-    };
     saveBtn=btn('ذخیره',function(){submit(false)},'save','rb-subtle');
     clearBtn=btn('لغو تغییرات',function(){confirmBox('لغو تغییرات','ویرایش‌های ذخیره‌نشده کنار گذاشته شوند؟',function(){pick(active.id);message('');render()})});
     refreshBtn=btn('راه‌اندازی مجدد PassWall2',function(){confirmBox('اجرای قوانین ذخیره‌شده','اتصال پراکسی برای لحظاتی قطع می‌شود. سرویس PassWall2 دوباره راه‌اندازی شود؟',function(){submit(true)},'راه‌اندازی مجدد')},'restart','rb-soft',true);
@@ -1390,7 +1422,7 @@ function app(cfg,integrated,initial) {
     var cmds=el('div','rb-actions pw-commands',[clearBtn,powerBtn,refreshBtn,saveBtn,applyBtn]);
     var titlebox=el('section','rb-panel rb-top',[
       el('div','rb-flex',[info,page==='log'&&!dirty?null:cmds]),
-      page==='log'&&!dirty?null:el('div','pw-choices',[field('پروفایل روتینگ',profiles),field('مسیر سایر سایت‌ها',fallbackTop)])
+      page==='log'&&!dirty?null:el('div','pw-choices',[el('div','pw-global-routing',[tag('سراسری','green'),el('span','','قوانین این صفحه به‌صورت خودکار روی همهٔ کانفیگ‌ها اعمال می‌شوند.')],{role:'status'}),field('مسیر سایر سایت‌ها',fallbackTop)])
     ]);
     container.append(titlebox);
     engines.sync();
