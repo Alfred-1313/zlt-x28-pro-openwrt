@@ -53,7 +53,7 @@ sleep 2
 [ -e "$dir/finished" ]
 sms_once
 [ ! -f "$dir/out" ]
-echo '[{"dir":"in","time":1,"ids":[1],"text":"old"},{"dir":"out","time":2,"ids":[2],"text":"outgoing"},{"dir":"in","time":3,"ids":[3,4],"number":"+989120000000","text":"سلام تست\nX28 & <b>"}]' >"$dir/inbox"
+echo '[{"dir":"in","time":1,"ids":[1],"text":"old"},{"dir":"out","time":2,"ids":[2],"text":"outgoing"},{"dir":"in","time":1790692200,"ids":[3,4],"number":"+989120000000","text":"سلام تست\nX28 & <b>"}]' >"$dir/inbox"
 touch "$dir/fail"
 if sms_once; then exit 1; fi
 [ ! -e "$dir/out" ]
@@ -64,15 +64,16 @@ sms_once
 lua -e '
 local p=require("luci.jsonc").parse(io.read("*l"))
 assert(p.chat_id=="111" and p.parse_mode=="HTML")
-assert(p.text=="<blockquote><b>+989120000000</b></blockquote>\n\n<blockquote><b>نام &lt;نمونه&gt; &amp; تست</b></blockquote>\n\nسلام تست\nX28 &amp; &lt;b&gt;")
+assert(p.text=="<blockquote><b>+989120000000\nنام &lt;نمونه&gt; &amp; تست</b></blockquote>\n\nسلام تست\nX<code>28</code> &amp; &lt;b&gt;\n\n<b>1405/7/7 | 18:00</b>")
 local r=p.reply_markup.inline_keyboard[1]
 assert(#r==2 and r[1].text=="کپی پیام" and r[1].copy_text.text=="سلام تست\nX28 & <b>")
+assert(r[1].style=="danger" and r[2].style=="primary")
 assert(r[2].text=="ارسال پیام" and r[2].url=="https://192.168.33.1/cgi-bin/luci/admin/services/telephony/messages?to=%2B989120000000")
 ' <"$dir/out"
 ! grep -Eq 'old|outgoing' "$dir/out"
 echo 'bad input' >"$dir/inbox"
 if sms_once; then exit 1; fi
-echo '[{"dir":"in","time":3,"ids":[3,4],"text":"duplicate"},{"dir":"in","time":4,"ids":[3,4],"text":"new-message"}]' >"$dir/inbox"
+echo '[{"dir":"in","time":1790692200,"ids":[3,4],"text":"duplicate"},{"dir":"in","time":4,"ids":[3,4],"text":"new-message"}]' >"$dir/inbox"
 sms_once
 [ "$(grep -c new-message "$dir/out")" = 1 ]
 ! grep -q duplicate "$dir/out"
@@ -93,6 +94,11 @@ for line in io.lines() do
 	count=count+1
 	assert(p.text:find(count==4 and "نام &lt;نمونه&gt;" or "بدون نام",1,true))
 	local r=p.reply_markup.inline_keyboard[1]
+	for _,row in ipairs(p.reply_markup.inline_keyboard) do
+		for _,button in ipairs(row) do
+			assert(button.style==(button.copy_text and "danger" or "primary"))
+		end
+	end
 	if count==1 then
 		assert(#r==2 and r[1].copy_text.text==string.rep("ی",255).."✨" and r[2].copy_text.text=="\nپایان")
 	elseif count==3 or count==4 then
@@ -100,6 +106,24 @@ for line in io.lines() do
 	else assert(#r==1 and r[1].copy_text.text=="پیام") end
 end
 assert(count==5)
+'
+echo '[{"dir":"in","time":45,"id":7,"number":"Bank","text":"ساعت ۱۸:۳۰\nمبلغ ۱٬۲۳۴٫۵۰ و 123.45 ریال، ٠١٢ / 12-34! <code>A</code> ✨۷"}]' >"$dir/inbox"
+sms_once
+tail -n 1 "$dir/out" | lua -e '
+local p=require("luci.jsonc").parse(io.read("*l"))
+local body=p.text:match(".*</blockquote>\n\n(.*)\n\n<b>.-</b>$")
+assert(body=="ساعت <code>۱۸:۳۰</code>\nمبلغ <code>۱٬۲۳۴٫۵۰</code> و <code>123.45</code> ریال، <code>٠١٢</code> / <code>12-34</code>! &lt;code&gt;A&lt;/code&gt; ✨<code>۷</code>")
+assert(p.reply_markup.inline_keyboard[1][1].copy_text.text=="ساعت ۱۸:۳۰\nمبلغ ۱٬۲۳۴٫۵۰ و 123.45 ریال، ٠١٢ / 12-34! <code>A</code> ✨۷")
+'
+echo '[{"dir":"in","time":1742472000,"text":"a"},{"dir":"in","time":1774038540,"text":"b"},{"dir":"in","time":1774038600000,"text":"c"}]' >"$dir/inbox"
+sms_once
+tail -n 3 "$dir/out" | lua -e '
+local expected={"1403/12/30 | 15:30","1404/12/29 | 23:59","1405/1/1 | 00:00"}
+for _,stamp in ipairs(expected) do
+	local m=require("luci.jsonc").parse(io.read("*l"))
+	assert(m.text:find("<blockquote><b>شماره نامشخص\nبدون نام</b></blockquote>",1,true)==1)
+	assert(m.text:find("\n\n<b>"..stamp.."</b>",1,true))
+end
 '
 enabled=0
 sms_setup ''

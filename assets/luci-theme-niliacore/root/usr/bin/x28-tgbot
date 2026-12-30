@@ -378,6 +378,27 @@ end
 local function html(s)
 	return (s:gsub("&","&amp;"):gsub("<","&lt;"):gsub(">","&gt;"))
 end
+-- OpenWrt Lua 5.1 patterns are byte-oriented. Match whole UTF-8 characters
+-- and keep punctuation in one code span only when it joins two digits.
+local function sms_body(text)
+	local chars,out = {},{}
+	local digits = "0123456789۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩"
+	local separators = ".,٬٫:/-"
+	local function digit(c)
+		return c and digits:find(c,1,true) ~= nil
+	end
+	for c in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do chars[#chars+1] = c end
+	local mono = false
+	for i,c in ipairs(chars) do
+		local numeric = digit(c) or (separators:find(c,1,true) and digit(chars[i-1]) and digit(chars[i+1]))
+		if numeric and not mono then out[#out+1] = "<code>" end
+		if mono and not numeric then out[#out+1] = "</code>" end
+		out[#out+1] = html(c)
+		mono = numeric
+	end
+	if mono then out[#out+1] = "</code>" end
+	return table.concat(out)
+end
 local function dial(raw)
 	local n = tostring(raw or ""):gsub("[%s()%-]", "")
 	if n:match("^00989%d+$") then n = "+"..n:sub(3) end
@@ -436,26 +457,43 @@ local function buttons(text,number)
 		if i%2 == 1 then rows[#rows+1] = {} end
 		local row = rows[#rows]
 		local title = #parts==1 and "کپی پیام" or ("کپی پیام "..i.."/"..#parts)
-		row[#row+1] = {text=title,copy_text={text=part}}
+		row[#row+1] = {text=title,style="danger",copy_text={text=part}}
 	end
 	if origin and can_reply(number) then
 		if #parts>1 then rows[#rows+1] = {} end
 		local row = rows[#rows]
-		row[#row+1] = {text="ارسال پیام",url=origin..number:gsub("^%+","%%2B")}
+		row[#row+1] = {text="ارسال پیام",style="primary",url=origin..number:gsub("^%+","%%2B")}
 	end
 	return {inline_keyboard=rows}
+end
+-- Unix epoch starts on 1348/10/11. The contemporary Persian leap cycle
+-- and Tehran time are independent of the router display timezone.
+local function sms_stamp(value)
+	local t = tonumber(value)
+	if t and t>=1000000000000 then t = math.floor(t/1000) end
+	if not t or t<=0 or t>=4102444800 then t = os.time() end
+	local tehran = t+12600
+	local day,year = math.floor(tehran/86400)+286,1348
+	local leap = {[1]=true,[5]=true,[9]=true,[13]=true,[17]=true,[22]=true,[26]=true,[30]=true}
+	while day>=365 do
+		local length = leap[year%33] and 366 or 365
+		if day<length then break end
+		day,year = day-length,year+1
+	end
+	local month = day<186 and (1+math.floor(day/31)) or (7+math.floor((day-186)/30))
+	local dom = 1+(day<186 and day%31 or (day-186)%30)
+	return string.format("%d/%d/%d | %02d:%02d",year,month,dom,math.floor(tehran/3600)%24,math.floor(tehran/60)%60)
 end
 local function message(m,text)
 	load_context()
 	local sender = clean(m.number or m.from or m.sender):match("^%s*(.-)%s*$")
 	local number = dial(sender)
-	local function quote(s)
-		return "<blockquote><b>"..html(s).."</b></blockquote>\n\n"
-	end
-	local header = quote(sender~="" and sender or "شماره نامشخص")..quote(contacts[number] or "بدون نام")
+	local header = "<blockquote><b>"..html(sender~="" and sender or "شماره نامشخص")
+		.."\n"..html(contacts[number] or "بدون نام").."</b></blockquote>\n\n"
+	local footer = "\n\n<b>"..sms_stamp(m.time).."</b>"
 	return jsonc.stringify({
 		chat_id=os.getenv("SMS_CHAT"), parse_mode="HTML", disable_web_page_preview=true,
-		text=header..html(text), reply_markup=buttons(text,number)
+		text=header..sms_body(text)..footer, reply_markup=buttons(text,number)
 	})
 end
 for _,m in ipairs(list) do
