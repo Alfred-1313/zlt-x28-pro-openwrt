@@ -26,7 +26,19 @@ assert.deepEqual(logic.previewTarget('site.example/test'),{host:'site.example',p
 assert.deepEqual(logic.previewTarget('site.example:۸۰'),{host:'site.example',port:'80'});
 assert.equal(logic.previewTarget('ایران.ir').host,new URL('https://ایران.ir').hostname);
 assert.equal(logic.latinDigits('۴۴۳'),'443');
-assert.equal(logic.routeConflict([{out:'_direct',domain_list:'geosite:ir',ip_list:'geoip:ir'},{out:'_blackhole',domain_list:'blocked.ir',ip_list:'geoip:ir'}]),true);
+for(const [key,a,b] of [
+  ['domain_list','geosite:ir','geosite:ir'],['domain_list','domain:ir','full:blocked.ir'],
+  ['domain_list','domain:EXAMPLE.org','example.org'],['ip_list','geoip:ir','geoip:ir'],
+  ['ip_list','192.0.2.1','192.0.2.1'],['ip_list','2001:db8::/32','2001:db8::/32']
+]){
+  for(const [x,y] of [[a,b],[b,a]]){
+    const direct={out:'_direct',[key]:x},block={out:'_blackhole',[key]:y};
+    assert(logic.routeConflict([direct,block]));
+    assert(logic.routeConflict([block,direct]));
+    assert(!logic.routeConflict([direct,{...block,out:''}]));
+  }
+}
+assert(!logic.routeConflict([]));
 assert.equal(logic.routeConflict([{out:'_direct',domain_list:'example.org',ip_list:'192.0.2.1'},{out:'_blackhole',domain_list:'blocked.org',ip_list:'192.0.2.2'}]),false);
 for(const raw of ['','script:alert(1)','https://u:p@example.com','bad host','site.test:65536','https://.','file:///x','127.0.1'])
   assert.throws(()=>logic.previewTarget(raw));
@@ -429,12 +441,16 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   assert.match(await $('textarea').first().inputValue(),/geosite:ir/);
   await shot('pw2-form');
   assert(await $('dialog textarea').first().evaluate(a=>a.clientHeight>=115));
+  await $('dialog input').first().fill('تعارض');
+  await $('dialog select').first().selectOption('_blackhole');
+  for(const [domain,ip] of [['domain:ir\ngeosite:ir','geoip:ir'],['','geoip:ir'],['blocked.ir','']]){
+    await $('textarea').first().fill(domain);await $('textarea').last().fill(ip);
+    await click('افزودن');
+    assert.match(await $('dialog .rb-error').textContent(),/تداخل/);
+    assert.equal(await $('.rb-row').count(),4);
+    assert.deepEqual(await page.evaluate(()=>calls),['list']);
+  }
   await $('dialog input').first().fill('آزمایشی');
-  await $('dialog input').first().fill('\u062a\u0639\u0627\u0631\u0636');
-  await $('textarea').first().fill('blocked.ir');await $('textarea').last().fill('');
-  await $('dialog select').first().selectOption('_blackhole');await click('\u0627\u0641\u0632\u0648\u062f\u0646');
-  assert(await $('.rb-error').isVisible());
-  await $('dialog input').first().fill('\u0622\u0632\u0645\u0627\u06cc\u0634\u06cc');
   await $('textarea').first().fill('https://invalid.example/');await click('افزودن');
   assert(await $('.rb-error').isVisible());
   await $('textarea').first().fill('news.example');
@@ -474,7 +490,56 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   assert.equal(await $('.pw-choices select').count(),1);
   assert.equal(await $('.pw-global-routing').count(),1);
   assert.equal(await $('.pw-choices select').inputValue(),'_direct');
-  await click('\u062e\u0627\u0645\u0648\u0634 \u06a9\u0631\u062f\u0646');await $('dialog .rb-primary').click();
+  // An inline change skips the edit dialog. Save and apply must still reject it.
+  await click('عملیات بیشتر');await click('کپی قانون');await click('افزودن');
+  await $('.pw-dest').last().selectOption('_blackhole');
+  const callsBefore=await page.evaluate(()=>calls);
+  await click('ذخیره');assert.match(await $('.rb-notice').textContent(),/تداخل/);
+  await click('ذخیره و اجرا');await $('dialog .rb-primary').click();
+  assert.match(await $('.rb-notice').textContent(),/تداخل/);
+  assert.deepEqual(await page.evaluate(()=>calls),callsBefore);
+  await click('لغو تغییرات');await click('تأیید');
+  const untouched=await page.evaluate(()=>db.profiles[1]);
+  async function useNode(index){
+    const before=await page.evaluate(()=>db.profiles[0].rules);
+    await tab('مدیریت نودها');
+    await $('.pw-node').nth(index).getByRole('button',{name:'انتخاب',exact:true}).click();
+    await $('button.rb-primary').filter({hasText:'ذخیره و اجرا'}).first().click();
+    await $('dialog .rb-primary').click();
+    await page.waitForFunction(i=>db.profiles[0].fallback===db.nodes[i].id&&calls.at(-1)==='restart',index);
+    await tab('روتینگ');
+    const [active,other,selected]=await page.evaluate(()=>[db.profiles[0],db.profiles[1],db.selected]);
+    assert.equal(selected,active.id);
+    assert.deepEqual(other,untouched);
+    assert.deepEqual(active.rules,before);
+    return active;
+  }
+  async function keepRules(count){
+    while(await $('.rb-row').count()>count){
+      await $('.rb-row').last().getByRole('button',{name:'عملیات بیشتر'}).click();
+      await click('حذف قانون');await click('حذف');
+    }
+    await click('ذخیره');
+    await page.waitForFunction(n=>db.profiles[0].rules.length===n,count);
+  }
+  await keepRules(2);
+  for(const index of [1,2]){
+    const active=await useNode(index);
+    assert.equal(logic.testRoute(active,'example.org','tcp','443').out,'_direct');
+    assert.equal(logic.testRoute(active,'ads.example','tcp','443').out,'_blackhole');
+    assert.equal(logic.testRoute(active,'other.test','tcp','443').out,active.fallback);
+  }
+  await keepRules(1);
+  const single=await useNode(3);
+  assert.equal(logic.testRoute(single,'example.org','udp','443').out,'_direct');
+  assert.equal(logic.testRoute(single,'ads.example','tcp','443').out,single.fallback);
+  await keepRules(0);
+  const empty=await useNode(4);
+  assert.equal(await $('.rb-row').count(),0);
+  assert.equal(logic.testRoute(empty,'example.org','tcp','443').out,empty.fallback);
+  assert.equal(logic.testRoute(empty,'ads.example','tcp','443').out,empty.fallback);
+  console.log('Changing nodes with two, one and zero rules preserves selection and actions');
+  await click('خاموش کردن');await $('dialog .rb-primary').click();
   assert.equal(await page.evaluate(()=>db.enabled),false);
   await page.evaluate(async()=>{
     document.querySelector('#pw-rebecca').remove();
@@ -505,6 +570,6 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   assert.equal(await $('#id-dns_hosts textarea').inputValue(),'keep');
   console.log('HTTPS, Geo lookup, global core validation, VLESS repair, single and grouped ICMP, bounded queue, filter, errors, navigation, Shunt + DNS passed');
   assert.deepEqual(errors,[]);
-  console.log('UI desktop + mobile: search, validation, edit, sort, duplicate, delete, preview, conflict, save, cancel, mocked restart and inactive profile passed');
+  console.log('UI desktop + mobile: search, validation, edit, sort, duplicate, delete, preview, conflict, save, cancel, mocked restart and shared routing passed');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
