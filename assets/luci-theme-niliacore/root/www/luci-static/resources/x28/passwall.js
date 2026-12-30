@@ -680,7 +680,11 @@ function app(cfg,integrated,initial) {
         rows[name]={button:button,value:value,select:b};
         return el('div','pw-core-unit',[b,el('div','pw-version-row',[value,button])]);
       },
-      attach:function(){panel.append(notice);refresh()}
+      attach:function(){
+        panel.append(notice);
+        // A direct ?panel=core visit builds the first render before host.prepend(root).
+        timer=setTimeout(refresh,0);
+      }
     };
   }
   function corePage(){

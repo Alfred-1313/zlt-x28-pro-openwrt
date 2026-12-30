@@ -112,6 +112,7 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
       }
       return structuredClone(data);
     }});
+    history.replaceState(null,'','/?panel=core');
     window.panel=v;await v.mount();
   },{js,data});
   const $=s=>page.locator(s), button=(name)=>page.getByRole('button',{name,exact:true}).first();
@@ -121,6 +122,9 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
     if(process.env.RB_SHOTS)await page.screenshot({path:path.join(process.env.RB_SHOTS,name+'.png'),fullPage:true});
   }
   async function fits(){assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
+  await page.waitForFunction(()=>document.querySelectorAll('.pw-upgrade:enabled').length===2);
+  assert.deepEqual(await $('.pw-version').allTextContents(),['v26.11.9','v1.14.12']);
+  await page.getByRole('link',{name:'روتینگ',exact:true}).first().click();
   await $('.rb-row').first().waitFor();
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.rb-row')).display==='grid');
   await fits();await shot('pw2-desktop');
