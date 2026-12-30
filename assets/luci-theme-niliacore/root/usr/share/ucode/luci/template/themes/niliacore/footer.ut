@@ -15,6 +15,11 @@
 	// change times and inode numbers so Chrome cannot reuse a previous release.
 	const __pwScript = stat('/www/luci-static/resources/x28/passwall.js') || {};
 	const __pwStyle = stat('/www/luci-static/niliacore/css/x28-routing.css') || {};
+	const __suiteMenu = stat('/usr/share/luci/menu.d/luci-app-x28-suite.json') || {};
+	const __routingMenu = stat('/usr/share/luci/menu.d/luci-app-x28-routing.json') || {};
+	const __menuRevision = sprintf('x28m-%d-%d-%d-%d-%d-%d',
+		__suiteMenu.ctime, __suiteMenu.inode, __suiteMenu.size,
+		__routingMenu.ctime, __routingMenu.inode, __routingMenu.size);
 	const __pwRevision = sprintf('x28-%d-%d-%d-%d-%d-%d',
 		__pwScript.ctime, __pwScript.inode, __pwScript.size,
 		__pwStyle.ctime, __pwStyle.inode, __pwStyle.size);
@@ -45,9 +50,21 @@
 		}
 	}
 
-	if (window.L && typeof window.L.require === 'function') {
+	function startMenu() {
 		window.L.require('menu-niliacore');
 		signalCoreReady();
+	}
+
+	if (window.L && typeof window.L.require === 'function') {
+		// LuCI caches its tree per session and tab. Refresh only that tree
+		// before the theme and the navigation router read it.
+		window.L.require('session').then(function(session) {
+			var revision = '{{ __menuRevision }}';
+			if (session.getLocalData('x28-menu-rev') !== revision) {
+				session.setLocalData('menu', null);
+				session.setLocalData('x28-menu-rev', revision);
+			}
+		}).then(startMenu, startMenu);
 		return;
 	}
 

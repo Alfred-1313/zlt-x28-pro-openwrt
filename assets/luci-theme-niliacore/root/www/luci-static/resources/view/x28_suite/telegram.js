@@ -210,7 +210,7 @@ return view.extend({
 		];
 
 		return E('div', { class: 'cbi-map nilia-pw2b-page' }, [
-			E('h2', {}, _('اس ام اس فورواردر')),
+			E('h2', {}, _('اس ام اس فوروارد تلگرام')),
 			E('div', { class: 'cbi-map-descr' },
 				_('پیامک‌های سیم‌کارت را به تلگرام فوروارد کن و هشدارهای مودم را در همان گفت‌وگو دریافت کن. فقط Chat ID مجاز پیام دریافت می‌کند.')),
 			E('div', { class: 'cbi-section nilia-pw2b-card' }, [
@@ -222,7 +222,7 @@ return view.extend({
 					])
 				]),
 				E('div', { class: 'nilia-suite-formgrid' }, [
-					E('label', { class: 'nilia-pw2b-autolabel nilia-suite-span2' }, [this._enChk, E('span', {}, _('فعال‌سازی اس ام اس فورواردر و هشدارهای تلگرام'))]),
+					E('label', { class: 'nilia-pw2b-autolabel nilia-suite-span2' }, [this._enChk, E('span', {}, _('فعال‌سازی اس ام اس فوروارد تلگرام و هشدارها'))]),
 					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Bot Token (@BotFather)')), this._tokIn]),
 					E('div', { class: 'nilia-suite-field' }, [
 						E('label', { for: 'tg_chat' }, _('Allowed Chat ID')),
