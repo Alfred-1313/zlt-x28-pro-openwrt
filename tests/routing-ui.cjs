@@ -18,8 +18,18 @@ const data={manager:{repairs:[{id:'n1',name:'نمونه'}],logging:{level:'debug
  ]},
  {id:'empty',name:'خالی',group:'LAB',rules:[],fallback:'_direct'}
 ]};
-const logic=new Function('view','var rpc={declare:()=>{}};return (function(){'+js.slice(0,js.indexOf('return baseclass.extend'))+'return {testRoute,cleanDest,cidr}})()')({});
+const logic=new Function('view','var rpc={declare:()=>{}};return (function(){'+js.slice(0,js.indexOf('return baseclass.extend'))+'return {testRoute,cleanDest,cidr,previewTarget,latinDigits}})()')({});
 const p=data.profiles[0];
+assert.deepEqual(logic.previewTarget(' HTTPS://STORE.Example.IR.:8443/a?q=b#user '),{host:'store.example.ir',port:'8443'});
+assert.deepEqual(logic.previewTarget('http://[2001:db8::5]:8080/docs'),{host:'2001:db8::5',port:'8080'});
+assert.deepEqual(logic.previewTarget('site.example/test'),{host:'site.example',port:''});
+assert.deepEqual(logic.previewTarget('site.example:۸۰'),{host:'site.example',port:'80'});
+assert.equal(logic.previewTarget('ایران.ir').host,new URL('https://ایران.ir').hostname);
+assert.equal(logic.latinDigits('۴۴۳'),'443');
+for(const raw of ['','script:alert(1)','https://u:p@example.com','bad host','site.test:65536','https://.','file:///x','127.0.1'])
+  assert.throws(()=>logic.previewTarget(raw));
+assert.equal(logic.testRoute({...p,rules:[{...rule,out:'_blackhole',domain_list:'domain:example.ir'},...p.rules]},'cdn.example.ir','tcp','443',{kind:'geosite',match:true}).out,'_blackhole');
+assert.equal(logic.testRoute({...p,rules:[...p.rules,{...rule,out:'_blackhole',domain_list:'domain:example.ir'}]},'cdn.example.ir','tcp','443',{kind:'geosite',match:true}).out,'_direct');
 assert.equal(logic.testRoute(p,'a.example.org','tcp','443').rule.id,'Example');
 assert.equal(logic.testRoute(p,'badexample.org','tcp','443').rule,undefined);
 assert.equal(logic.testRoute(p,'bank.example','tcp','80').rule.id,'Example');
@@ -60,7 +70,13 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
     var v=new Function('fs','baseclass','L','rpc',js)({exec:async (file,args)=>{
       if(file!='/usr/bin/x28-routing')throw Error('unexpected command');
       let [cmd,param]=args;
-      if(cmd==='iran')return {code:0,stdout:JSON.stringify({kind:'geosite',match:JSON.parse(param).value==='tabdeal.org'})};
+      if(cmd==='iran'){
+        const v=JSON.parse(param).value;
+        window.lastLookup=v;
+        if(v==='unavailable.example')throw Error('GeoView failed');
+        if(v==='slow.example')await new Promise(r=>setTimeout(r,550));
+        return {code:0,stdout:JSON.stringify({kind:v.includes(':')?'geoip':'geosite',match:['ir','tabdeal.org','test.ir'].includes(v)})};
+      }
       if(cmd==='runtime')return {code:0,stdout:JSON.stringify(window.engineState||{Xray:true,'sing-box':false})};
       if(cmd==='ping'){
         const q=JSON.parse(param);
@@ -370,12 +386,35 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   await click('فیلتر همهٔ قوانین');
   await click('ایران مستقیم');
   assert((await $('dialog textarea').first().inputValue()).includes('geosite:ir'));await click('انصراف');
-  await click('آزمایش مسیر');await $('dialog input').first().fill('tabdeal.org');await click('بررسی مسیر');
+  await click('آزمایش مسیر');
+  const dest=$('dialog input').first(),portField=$('dialog input').last(),verdict=$('.pw-path-result');
+  await dest.fill('ir');await click('بررسی مسیر');
+  await $('.pw-geo-match').waitFor();assert.equal(await verdict.getAttribute('data-state'),'direct');
+  await dest.fill('https://ads.example/a?token=private');await dest.press('Enter');
+  await $('.pw-geo-match').waitFor();
+  assert.equal(await verdict.getAttribute('data-state'),'block');
+  assert(!(await verdict.textContent()).includes('private'));
+  assert.equal(await page.evaluate(()=>lastLookup),'ads.example');
+  await dest.fill('http://ads.example/');assert.equal(await portField.inputValue(),'80');await click('بررسی مسیر');
+  await $('.pw-geo-match').waitFor();assert.equal(await verdict.getAttribute('data-state'),'proxy');
+  await dest.fill('bad host');await click('بررسی مسیر');
+  assert.equal(await verdict.getAttribute('data-state'),'error');
+  await dest.fill('slow.example');await click('بررسی مسیر');await dest.fill('unavailable.example');await click('بررسی مسیر');
+  await $('.pw-path-warning').first().waitFor();
+  await page.waitForTimeout(600);assert.match(await verdict.textContent(),/unavailable\.example/);
+  await dest.fill('https://tabdeal.org/about?token=test');await click('بررسی مسیر');
   await $('.pw-geo-match').waitFor();assert((await $('.pw-geo-match').textContent()).includes('عضو فهرست'));await click('بستن');
   await click('مستقیم');await click('انصراف');await click('مسدود');
   await $('dialog input').first().fill('استثنا');
   await $('dialog textarea').first().fill('exception.example');
   await click('افزودن');assert.equal(await $('.pw-dest').first().inputValue(),'_blackhole');
+  await click('آزمایش مسیر');await dest.fill('https://sub.exception.example/news');
+  await click('بررسی مسیر');await $('.pw-geo-match').waitFor();
+  assert.equal(await verdict.getAttribute('data-state'),'block');
+  assert.match(await verdict.textContent(),/استثنا/);
+  await page.setViewportSize({width:390,height:570});await fits();await shot('preview-block');
+  assert(await verdict.evaluate(r=>r.getBoundingClientRect().bottom<=document.querySelector('dialog .rb-bottom').getBoundingClientRect().top+1));
+  await page.keyboard.press('Escape');await page.setViewportSize({width:1190,height:900});
   await $('.pw-dest').first().selectOption('_direct');
   assert.equal(await $('.pw-dest').first().inputValue(),'_direct');
   await click('لغو تغییرات');await click('تأیید');

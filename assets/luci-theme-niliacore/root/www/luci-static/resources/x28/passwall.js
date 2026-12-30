@@ -96,22 +96,51 @@ function cleanDest(v,ip,original) {
     return h===s?'domain:'+s:s;
   }).join('\n');
 }
+function latinDigits(value){
+  return value.replace(/[۰-۹٠-٩]/g,function(d){return String(d.charCodeAt(0)%16)});
+}
+// Extract only the host for matching and GeoView. Never send a pasted path,
+// query string, fragment or credentials in a lookup request.
+function previewTarget(raw){
+  var value=raw.trim(),bad='یک دامنه، آدرس سایت یا IP معتبر وارد کن.';
+  if(!value||value.length>8192||/[\x00-\x1f\\]/.test(value))throw Error(bad);
+  if(ipbytes(value))return {host:value.toLowerCase()};
+  var scheme=/^https?:\/\//i.test(value);
+  if(!scheme&&/^[a-z][a-z0-9+.-]*:\/\//i.test(value))throw Error(bad);
+  var authority=value.replace(/^https?:\/\//i,'').replace(/^\/\//,'').split(/[/?#]/)[0];
+  if(!authority||/[\s@%]/.test(authority))throw Error(bad);
+  var endpoint=authority.match(/^(\[[^\]]+\]|[^:]+)(?::([0-9۰-۹٠-٩]+))?$/);
+  if(!endpoint)throw Error(bad);
+  var h=endpoint[1].replace(/\.$/,'').toLowerCase();
+  if(h[0]==='['){
+    h=h.slice(1,-1);
+    if(!ipbytes(h)||!h.includes(':'))throw Error(bad);
+  }else if(!ipbytes(h)){
+    if(/[^\x00-\x7f]/.test(h)){
+      try{h=new URL('https://'+h).hostname.replace(/\.$/,'')}catch(_){throw Error(bad)}
+    }
+    if(!host(h))throw Error(bad);
+  }
+  var port=endpoint[2]?latinDigits(endpoint[2]):scheme?(/^http:/i.test(value)?'80':'443'):'';
+  if(port&&(+port<1||+port>65535))throw Error('پورت باید بین ۱ و ۶۵۵۳۵ باشد.');
+  return {host:h,port:port};
+}
 function testRoute(p,raw,network,port,geo){
   var s=raw.trim().toLowerCase(),a=ipbytes(s),uncertain=false;
   if(!a&&!host(s))throw Error('فقط نام دامنه یا IP را وارد کن.');
   if(!/^\d+$/.test(port)||+port<1||+port>65535)throw Error('پورت باید بین ۱ و ۶۵۵۳۵ باشد.');
   for(var r of p.rules){
-    if(!r.out||!r.network.split(',').includes(network))continue;
+    if(!r.out||!(r.network||'tcp,udp').split(',').includes(network))continue;
     if(r.port&&!r.port.split(',').some(function(v){var q=v.split('-');return +q[0]<=+port&&+port<=+(q[1]||q[0])}))continue;
     var unknown=false,matched=false,entries=lines(a?r.ip_list:r.domain_list);
     for(var l of entries){
       if(l.startsWith('#'))continue;
+      l=l.toLowerCase();
       if(geo&&l===geo.kind+':ir'&&typeof geo.match==='boolean'){
         if(geo.match){matched=true;break}
         continue;
       }
       if(/^geo(ip|site):/.test(l)||/^(regexp|ext|rule-set|rs):/.test(l)){unknown=true;continue}
-      l=l.toLowerCase();
       if(a?inRange(a,l):l.startsWith('full:')?s===l.slice(5):l.startsWith('domain:')?(s===l.slice(7)||s.endsWith('.'+l.slice(7))):s.includes(l)){matched=true;break}
     }
     if(!r.domain_list&&!r.ip_list)matched=true;
@@ -1259,32 +1288,78 @@ function app(cfg,integrated,initial) {
   }
   function preview(r){
     var example=r&&lines(r.domain_list).find(function(x){return /^(domain:|full:)/.test(x)});
-    var dest=input(example?example.split(':')[1]:'','مقصد آزمایش','example.org');
+    var address=r&&lines(r.ip_list).find(function(x){return cidr(x)});
+    var dest=input(example?example.slice(example.indexOf(':')+1):address?address.split('/')[0]:'','مقصد آزمایش','example.org');
     var network=select([['tcp','TCP'],['udp','UDP']],r&&r.network==='udp'?'udp':'tcp','شبکه');
-    var port=input('443','پورت','443'),result=el('div','rb-result',null,{role:'status'});
-    var serial=0;
+    var defaultPort=r&&r.port?r.port.split(/[,-]/)[0]:'443';
+    var port=input(defaultPort,'پورت','443'),serial=0,autoPort=false;
+    var result=el('div','rb-result pw-path-result',null,{role:'status','aria-live':'polite','aria-atomic':'true'});
+    function clear(){
+      serial++;
+      result.replaceChildren();
+      result.removeAttribute('data-state');
+    }
+    function present(state,children){
+      result.dataset.state=state;
+      result.replaceChildren(el('div','pw-path-body',children));
+      requestAnimationFrame(function(){
+        if(!result.isConnected||!result.firstChild)return;
+        var box=result.closest('dialog'),bounds=box.getBoundingClientRect(),area=result.getBoundingClientRect();
+        var foot=box.querySelector('.rb-bottom');
+        var limit=Math.min(bounds.bottom,foot.getBoundingClientRect().top);
+        if(area.bottom>limit||area.top<bounds.top)box.scrollTop+=area.top-bounds.top-12;
+      });
+    }
     async function run(){
       var step=++serial;
       try{
-        var value=dest.value.trim().toLowerCase(),geo;
-        if(/[^\x00-\x7f]/.test(value)&&!/[\s\/?#:]/.test(value))value=new URL('https://'+value).hostname;
-        var m=testRoute(draft,value,network.value,port.value);
-        if(draft.rules.some(function(x){return x.out&&lines(ipbytes(value)?x.ip_list:x.domain_list).includes(ipbytes(value)?'geoip:ir':'geosite:ir')})){
-          result.textContent='در حال بررسی فهرست ایران روی مودم…';
-          try{geo=await call('iran',{value:value})}catch(e){geo=null}
-          if(step!==serial||!result.isConnected)return;
-          m=testRoute(draft,value,network.value,port.value,geo);
+        var target=previewTarget(dest.value),value=target.host,net=network.value,num=latinDigits(port.value.trim());
+        var ip=!!ipbytes(value),key=ip?'geoip:ir':'geosite:ir';
+        var m=testRoute(draft,value,net,num);
+        var needGeo=draft.rules.some(function(x){
+          return x.out&&lines(ip?x.ip_list:x.domain_list).some(function(line){return line.toLowerCase()===key});
+        });
+        var label=el('bdi','pw-path-address',(value.includes(':')?'['+value+']':value)+':'+num+' · '+net.toUpperCase(),{dir:'ltr'});
+        function paint(lookup,waiting){
+          var state=kind(m.out),index=m.rule?draft.rules.indexOf(m.rule)+1:0;
+          var title=state==='block'?'مسدود · BLOCK':state==='direct'?'مستقیم · DIRECT':'پروکسی · PROXY';
+          var reason=index?'قانون '+index+' · '+m.rule.remarks:'مسیر پیش‌فرض';
+          var geoText=waiting?'در حال بررسی فهرست ایران روی مودم…':
+            lookup&&typeof lookup.match==='boolean'?(ip?'GeoIP':'GeoSite')+' ایران · '+(lookup.match?'عضو فهرست':'در فهرست نیست'):'';
+          present(state,[
+            el('div','rb-flex',[el('strong','pw-path-verdict',title),label]),
+            el('div','pw-path-rule',[reason,state==='proxy'?el('bdi','',outLabel(m.out)):null]),
+            r&&r!==m.rule?el('small','',r.out?'این مقصد به قانون انتخابی نرسید. ترتیب و شرایط را بررسی کن.':'قانون انتخابی غیرفعال است.'):null,
+            geoText?el('small',waiting?'pw-path-loading':'pw-geo-match',geoText):null,
+            needGeo&&!waiting&&!geoText?el('small','pw-path-warning','فهرست ایران در دسترس نیست. نتیجه فقط از قوانین محلی است.'):null,
+            m.uncertain?el('small','pw-path-warning','نتیجه قطعی نیست. DNS، فهرست‌های جغرافیایی یا شرط‌های پیشرفته می‌توانند مسیر را تغییر دهند.'):null
+          ]);
         }
-        result.replaceChildren(el('strong','',m.uncertain?'نتیجه قطعی نیست':'اولین تطبیق در پیش‌نویس'),
-          el('div','rb-actions',[m.rule?m.rule.remarks:'مسیر پیش‌فرض',icon('back'),tag(outLabel(m.out),'blue')]),
-          geo&&typeof geo.match==='boolean'?el('small','pw-geo-match',(geo.kind==='geoip'?'GeoIP':'GeoSite')+' ایران · '+(geo.match?'عضو فهرست':'در فهرست نیست')):null,
-          m.uncertain?'ممکن است قانون قبلی با داده‌های جغرافیایی، DNS یا شرایط پیشرفته تطبیق پیدا کند. خروجی بالا فقط بر اساس مقادیر قابل بررسی است.':'');
-      }catch(e){result.textContent=e.message}
+        if(!needGeo){paint(null,false);return}
+        if(!m.uncertain&&m.rule)paint(null,true);
+        else present('loading',[label,el('span','pw-path-loading','در حال بررسی فهرست ایران روی مودم…')]);
+        var timer,geo;
+        try{
+          geo=await Promise.race([call('iran',{value:value}),new Promise(function(done){timer=setTimeout(function(){done(null)},10000)})]);
+        }catch(_){geo=null}finally{clearTimeout(timer)}
+        if(step!==serial||!result.isConnected)return;
+        m=testRoute(draft,value,net,num,geo);
+        paint(geo,false);
+      }catch(e){if(step===serial)present('error',[e.message])}
     }
-    dest.onkeydown=function(e){if(e.key==='Enter'){e.preventDefault();run()}};
-    dialog('پیش‌نمایش مسیر',el('div','rb-form',[field('دامنه یا IP',dest),
-      el('div','rb-grid',[field('شبکه',network),field('پورت',port)]),
-      el('p','rb-copy','فهرست ایران روی مودم و ترتیب قوانین پیش‌نویس بررسی می‌شوند. این پیش‌نمایش به مقصد وصل نمی‌شود و برای نام دامنه، IP را از DNS نمی‌گیرد.'),result]),
+    dest.oninput=function(){
+      clear();
+      var t;
+      try{t=previewTarget(dest.value)}catch(_){}
+      if(t&&t.port){port.value=t.port;autoPort=true}
+      else if(autoPort){port.value=defaultPort;autoPort=false}
+    };
+    port.oninput=function(){autoPort=false;clear()};
+    network.onchange=clear;
+    dest.onkeydown=port.onkeydown=function(e){if(e.key==='Enter'&&!e.isComposing){e.preventDefault();run()}};
+    dialog('پیش‌نمایش مسیر',el('div','rb-form pw-path-form',[field('دامنه، لینک سایت یا IP',dest),
+      el('div','rb-grid',[field('شبکه',network),field('پورت',port)]),result,
+      el('small','pw-path-hint',[(dirty?'پیش‌نویس ذخیره‌نشده':isCurrent()?'پروفایل فعال':'پروفایل غیرفعال')+' · مقصد طبق ترتیب قوانین بررسی می‌شود. این آزمایش به سایت وصل نمی‌شود و برای دامنه، IP را از DNS نمی‌گیرد.'])]),
       [btn('بستن',dismiss),btn('بررسی مسیر',run,'test','rb-primary')]);
     dest.focus();
   }

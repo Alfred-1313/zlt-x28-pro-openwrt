@@ -461,3 +461,16 @@
   .rb-app .pw-subscriptions>.rb-flex>.rb-actions .rb-btn{width:100%;padding-inline:5px;font-size:12px}
   .rb-app .pw-subscriptions>.rb-flex>.rb-actions .rb-primary{grid-column:1/-1}
 }
+/* Keep the route verdict in the dialog, including on small screens. */
+.rb-app .pw-path-result[data-state]{display:block;min-width:0;margin:0;border:1px solid #335675;color:#e3f0ff;background:#192c3d}
+.rb-app .pw-path-result[data-state=direct]{background:#162e26;border-color:#297450}
+.rb-app .pw-path-result:is([data-state=block],[data-state=error]){background:#391d28;border-color:#a33655;color:#ffb0c1}
+.rb-app .pw-path-body{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
+.rb-app .pw-path-body .pw-path-verdict{margin:0;color:#99ceff;font-size:16px}
+.rb-app .pw-path-result[data-state=block] .pw-path-verdict{color:#ff7d9e}
+.rb-app .pw-path-result[data-state=direct] .pw-path-verdict{color:#64e4a8}
+.rb-app .pw-path-address{font:500 13px/1.6 ui-monospace,monospace;min-width:0;overflow-wrap:anywhere}
+.rb-app .pw-path-rule{display:flex;gap:7px 14px;flex-wrap:wrap;justify-content:space-between;align-items:center}
+.rb-app .pw-path-body .pw-geo-match{margin:0}
+.rb-app .pw-path-body .pw-path-warning{color:#ffd494}
+.rb-app .pw-path-hint{line-height:1.9}
