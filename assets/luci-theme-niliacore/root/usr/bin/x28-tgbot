@@ -284,7 +284,7 @@ commands_enabled() {
 command_api() {
 	local sms_request
 	case "$BOT_TOKEN" in ''|*[!a-zA-Z0-9:_-]*) return 1;; esac
-	case "$1" in getMe|getUpdates|setMyCommands|sendMessage) ;; *) return 1;; esac
+	case "$1" in getWebhookInfo|getMe|getUpdates|setMyCommands|sendMessage) ;; *) return 1;; esac
 	sms_request=$(printf 'url = "https://api.telegram.org/bot%s/%s"\ndata-binary = "%s"\n' \
 		"$BOT_TOKEN" "$1" "$(printf '%s' "$2" | sed 's/\\/\\\\/g; s/"/\\"/g')")
 	tg_curl -H 'Content-Type: application/json' 2>/dev/null

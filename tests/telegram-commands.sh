@@ -42,6 +42,15 @@ pidof(){ return 0; }
 crontab(){ cp "$1" "$dir/cron"; }
 uci(){ echo __all__; }
 build_status_text(){ echo status_OK; }
+# Exercise the real API allowlist before substituting fixture responses.
+(
+ BOT_TOKEN=example
+ tg_curl(){ printf '%s\n' "$sms_request"; }
+ for method in getWebhookInfo getMe getUpdates setMyCommands sendMessage; do
+  command_api "$method" '{}' | grep -q "/$method\""
+ done
+ if command_api deleteWebhook '{}'; then exit 1; fi
+)
 command_api(){
  case "$1" in
   getWebhookInfo) echo '{"ok":true,"result":{"url":""}}' ;;
