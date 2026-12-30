@@ -348,7 +348,8 @@ local function main()
         local prefix=ip(value) and "geoip" or "geosite"
         check(prefix=="geoip" or domain(value),"invalid")
         local bin=prefix=="geoip" and "geoip" or "geosite"
-        local f=check(io.popen("timeout 4 geoview -type "..bin.." -input /usr/share/v2ray/"..bin..".dat -action lookup -value '"..value.."' 2>/dev/null && echo __OK"),"geo")
+        -- A cold GeoIP read on the X28 can exceed four seconds.
+        local f=check(io.popen("timeout 8 geoview -lowmem=true -type "..bin.." -input /usr/share/v2ray/"..bin..".dat -action lookup -value '"..value.."' 2>/dev/null && echo __OK"),"geo")
         local result="\n"..(f:read("*a") or "")
         f:close()
         check(result:find("__OK",1,true),"geo")
