@@ -577,9 +577,28 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   await page.goBack();await $('.pw-cores').waitFor();
   await page.goForward();await $('.pw-vpn-page').waitFor();
   assert.equal(await $('.pw-vpn-card').count(),2);
+  async function checkVpnLogo(scope,kind,size){
+    const mark=scope.locator('.pw-vpn-logo[data-vpn="'+kind+'"]');
+    assert.equal(await mark.count(),1);
+    assert.equal(await mark.getAttribute('aria-hidden'),'true');
+    assert.deepEqual(await mark.locator('svg').evaluate(svg=>{
+      const r=svg.getBoundingClientRect();
+      return [r.width,r.height,getComputedStyle(svg).stroke,Array.from(svg.children,n=>n.getAttribute('fill'))];
+    }),[size,size,'none',kind==='wireguard'?['#88161a']:['#f47c17','#193866']]);
+  }
+  for(const width of [320,390,1190]){
+    await page.setViewportSize({width,height:844});
+    await fits();
+    await checkVpnLogo($('.pw-vpn-card[aria-label="WireGuard"]'),'wireguard',44);
+    await checkVpnLogo($('.pw-vpn-card[aria-label="OpenVPN"]'),'openvpn',44);
+    await shot('vpn-logos-'+width);
+  }
+  await page.setViewportSize({width:390,height:844});
   for(const [title,kind,ext] of [['WireGuard','wireguard','conf'],['OpenVPN','openvpn','ovpn']]){
     const wg=kind==='wireguard',card=$('.pw-vpn-card[aria-label="'+title+'"]');
     await click('افزودن '+title);
+    await checkVpnLogo($('dialog .rb-head'),kind,32);
+    await fits();await shot('vpn-import-'+kind);
     assert.equal(await $('dialog select').count(),wg?1:0);
     if(wg)await $('dialog select').selectOption('sing-box');
     await $('dialog input[type=file]').setInputFiles({name:'lab.'+ext,mimeType:'text/plain',buffer:Buffer.from('invalid')});
@@ -614,7 +633,7 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   await page.setViewportSize({width:390,height:844});
   await tab('مدیریت نودها');assert.equal(await $('.pw-vpn-add').count(),0);
   await click('مدیریت OpenVPN');await $('.pw-vpn-page').waitFor();
-  console.log('Dedicated VPN tab, history, safe import, WireGuard engine, cancel, save and direct/block routing passed');
+  console.log('VPN card and dialog logos, history, safe import, WireGuard engine, cancel, save and direct/block routing passed');
   await tab('روتینگ');
   await keepRules(1);
   const single=await useNode(3);

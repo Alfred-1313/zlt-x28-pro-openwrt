@@ -14,6 +14,8 @@
 
 ## اتصال با WireGuard یا OpenVPN
 
+نشان‌های [WireGuard](https://github.com/simple-icons/simple-icons/blob/develop/icons/wireguard.svg) و [OpenVPN](https://github.com/simple-icons/simple-icons/blob/develop/icons/openvpn.svg) از طرح‌های برداری Simple Icons گرفته شده‌اند. هر دو نشان در کارت اتصال و فرم افزودن از خود روتر بارگذاری می‌شوند.
+
 ۱. بالای PassWall2، بین «هسته» و DNS وارد تب **Open - Wireguard** شوید و «افزودن WireGuard» یا «افزودن OpenVPN» را بزنید. نشانی مستقیم این تب `/cgi-bin/luci/admin/services/passwall2?panel=vpn` است.
 
 ۲. نام اتصال را بنویسید. فایل سرویس‌دهنده را انتخاب کنید یا متن آن را وارد کنید. سقف فایل ۴۴۰۰۰ بایت است.

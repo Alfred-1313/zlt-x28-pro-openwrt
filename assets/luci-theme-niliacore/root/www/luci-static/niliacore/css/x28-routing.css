@@ -488,7 +488,12 @@
 .rb-app .pw-vpn-card{display:grid;gap:14px;min-width:0;padding:17px;background:#202022;border:1px solid #45454a;border-radius:15px}
 .rb-app .pw-vpn-title,.rb-app .pw-vpn-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .rb-app .pw-vpn-title bdi{font:700 16px/1.4 Arial,sans-serif;color:#fff}
-.rb-app .pw-vpn-title svg{color:#ff516e;width:22px;height:22px}
+.rb-app .pw-vpn-title,.rb-app .pw-vpn-heading{display:flex;align-items:center;gap:10px}
+.rb-app .pw-vpn-logo{display:block;flex:none;width:44px;height:44px;overflow:hidden;border-radius:12px;background:#fff}
+.rb-app .pw-vpn-logo[data-vpn="wireguard"]{border-radius:50%}
+.rb-app .pw-vpn-heading .pw-vpn-logo{width:32px;height:32px}
+.rb-app .pw-vpn-heading .pw-vpn-logo[data-vpn="openvpn"]{border-radius:9px}
+.rb-app .pw-vpn-logo>svg{display:block;stroke:none;width:100%;height:100%}
 .rb-app .pw-vpn-status{background:#303035;color:#cdcdd3;font-size:12px;border-radius:14px;padding:3px 10px}
 .rb-app .pw-vpn-status.pw-in-route{background:#15392e;color:#68ebad}
 .rb-app .pw-vpn-card small,.rb-app .pw-vpn-note,.rb-app .pw-vpn-empty{line-height:1.9;overflow-wrap:anywhere;color:#bdbdc9}
