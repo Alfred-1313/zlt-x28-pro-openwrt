@@ -45,8 +45,8 @@
 		}
 	},
 	"admin/services/telegram": {
-		"title": "Telegram & Alerts",
-		"order": 20,
+		"title": "اس ام اس فورواردر",
+		"order": 25,
 		"action": {
 			"type": "view",
 			"path": "x28_suite/telegram"

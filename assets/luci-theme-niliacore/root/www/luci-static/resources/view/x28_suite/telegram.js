@@ -294,19 +294,19 @@ return view.extend({
 		];
 
 		return E('div', { class: 'cbi-map nilia-pw2b-page' }, [
-			E('h2', {}, _('Telegram Bot, Remote SMS OTP & Alerts')),
+			E('h2', {}, _('اس ام اس فورواردر')),
 			E('div', { class: 'cbi-map-descr' },
-				_('Control your modem remotely via Telegram, forward incoming SIM OTP SMS messages automatically, and receive instant alerts on quota, failover, temperature, or new Wi-Fi devices. Strict Chat ID allowlist enforced.')),
+				_('پیامک‌های سیم‌کارت را به تلگرام فوروارد کن و هشدارهای مودم را در همان گفت‌وگو دریافت کن. فقط Chat ID مجاز پیام دریافت می‌کند.')),
 			E('div', { class: 'cbi-section nilia-pw2b-card' }, [
 				E('div', { class: 'nilia-pw2b-topbar', style: 'margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--nilia-border-subtle);' }, [
 					E('div', { class: 'nilia-pw2b-stat' }, [
-						E('span', { class: 'nilia-pw2b-stat-lbl' }, _('Telegram Routing via PassWall 2')),
+						E('span', { class: 'nilia-pw2b-stat-lbl' }, _('مسیر تلگرام از طریق PassWall2')),
 						E('div', { class: 'nilia-qov-nums' }, [this._routeBadge]),
 						this._routeMeta
 					])
 				]),
 				E('div', { class: 'nilia-suite-formgrid' }, [
-					E('label', { class: 'nilia-pw2b-autolabel nilia-suite-span2' }, [this._enChk, E('span', {}, _('Enable Telegram Bot & Instant Alerts (1-min cron tick)'))]),
+					E('label', { class: 'nilia-pw2b-autolabel nilia-suite-span2' }, [this._enChk, E('span', {}, _('فعال‌سازی اس ام اس فورواردر و هشدارهای تلگرام'))]),
 					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Bot Token (@BotFather)')), this._tokIn]),
 					E('div', { class: 'nilia-suite-field' }, [
 						E('label', { for: 'tg_chat' }, _('Allowed Chat ID')),
@@ -319,7 +319,7 @@ return view.extend({
 					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Thermal Alert Threshold (°C)')), this._thIn])
 				]),
 				E('div', { class: 'nilia-suite-checks-grid' }, [
-					E('label', { class: 'nilia-pw2b-autolabel' }, [this._aSms, E('span', {}, _('Forward SIM SMS / OTP'))]),
+					E('label', { class: 'nilia-pw2b-autolabel' }, [this._aSms, E('span', {}, _('فوروارد پیامک سیم‌کارت به تلگرام'))]),
 					E('label', { class: 'nilia-pw2b-autolabel' }, [this._aQuota, E('span', {}, _('SIM Quota 80% / 95%'))]),
 					E('label', { class: 'nilia-pw2b-autolabel' }, [this._aFail, E('span', {}, _('PassWall 2 Failover'))]),
 					E('label', { class: 'nilia-pw2b-autolabel' }, [this._aTemp, E('span', {}, _('High Temperature'))]),

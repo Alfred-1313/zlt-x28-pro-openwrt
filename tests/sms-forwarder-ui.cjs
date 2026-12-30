@@ -1,0 +1,14 @@
+﻿const fs = require('fs');
+const path = require('path');
+const root = path.join(__dirname, '..', 'assets', 'luci-theme-niliacore', 'root');
+const menu = JSON.parse(fs.readFileSync(path.join(root, 'usr/share/luci/menu.d/luci-app-x28-suite.json'), 'utf8'));
+const page = fs.readFileSync(path.join(root, 'www/luci-static/resources/view/x28_suite/telegram.js'), 'utf8');
+const bot = fs.readFileSync(path.join(root, 'usr/bin/x28-tgbot'), 'utf8');
+const build = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'build_routing_addon.py'), 'utf8');
+if (!menu['admin/services/telegram'] || menu['admin/services/telegram'].title !== 'اس ام اس فورواردر') throw new Error('SMS Forwarder menu title missing');
+if (menu['admin/services/telegram'].order !== 25 || menu['admin/services/telegram'].action.path !== 'x28_suite/telegram') throw new Error('SMS Forwarder menu placement missing');
+for (const text of ['اس ام اس فورواردر', 'فوروارد پیامک سیم‌کارت به تلگرام', '/usr/bin/x28-tgbot', '--save', '--detect-chat']) if (!page.includes(text)) throw new Error(`SMS Forwarder UI missing: ${text}`);
+if (/xray|sing-box/i.test(page)) throw new Error('SMS Forwarder UI must not add a separate Xray or sing-box core');
+for (const text of ['/usr/sbin/x28-sms', 'tg_send', 'alert_sms']) if (!bot.includes(text)) throw new Error(`Existing SMS Telegram service missing: ${text}`);
+for (const file of ['etc/config/x28_tgbot', 'usr/bin/x28-tgbot', 'usr/share/luci/menu.d/luci-app-x28-suite.json', 'usr/share/rpcd/acl.d/luci-app-x28-suite.json', 'www/luci-static/resources/view/x28_suite/telegram.js']) if (!build.includes(`"${file}"`)) throw new Error(`Build package missing: ${file}`);
+console.log('SMS Forwarder menu, Telegram forwarding UI and existing modem service integration passed');
