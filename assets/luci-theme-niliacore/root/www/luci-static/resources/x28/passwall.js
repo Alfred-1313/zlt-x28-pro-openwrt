@@ -15,6 +15,7 @@ var svg = {
   block:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M6 6l12 12',
   check:'M4 12l5 5L20 6',
   bolt:'M14 2 4 14h7l-1 8 10-12h-7z',
+  vpn:'M14 10a5 5 0 1 0-4 4l3 3h3v3h4v-4zM7 7h.1',
 
   add:'M12 5v14M5 12h14', close:'m6 6 12 12M6 18 18 6',
   edit:'m4 16 11-11 4 4L8 20l-5 1zM14 6l4 4M16 4l1-1a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3l-1 1',
@@ -230,11 +231,17 @@ function routeLink(title,sub,ico,active){
   if(active)a.setAttribute('aria-current','page');
   return a;
 }
+function panelPage(url){
+  var panel=url.searchParams.get('panel');
+  return panel==='core'||panel==='vpn'?panel:'rules';
+}
 function shortcuts(current){
   var nav=el('nav','pw-nav',null,{'aria-label':'صفحات PassWall2'});
   [['روتینگ','','route'],['مدیریت نودها','node_list','servers'],['اشتراک‌ها','node_subscribe','subscribe'],['هسته','?panel=core','bolt'],
-    ['DNS','?classic=dns','globe'],['کنترل دسترسی','acl','shield'],['گزارش‌ها','?panel=log','log']].forEach(function(o){
-      nav.append(routeLink(o[0],o[1],o[2],current===o[1]));
+    ['Open - Wireguard','?panel=vpn','vpn'],['DNS','?classic=dns','globe'],['کنترل دسترسی','acl','shield'],['گزارش‌ها','?panel=log','log']].forEach(function(o){
+      var link=routeLink(o[0],o[1],o[2],current===o[1]);
+      if(o[2]==='vpn'){link.classList.add('pw-vpn-link');link.lastElementChild.dir='ltr'}
+      nav.append(link);
   });
   var details=el('details','pw-more'),pop=el('div','pw-pop');
   var entries=[['سایر تنظیمات','other'],['قوانین و داده‌های جغرافیایی','rule'],['به‌روزرسانی','app_update'],['سمت سرور','server']];
@@ -253,7 +260,7 @@ function styleLink(){
 // The selected profile and the running core can differ during a restart.
 function runtimeStrip(scope){
   var strip=el('div','pw-runtime',null,{'aria-label':'هستهٔ مسیر اصلی',role:'group'});
-  var names=['Xray','sing-box','WireGuard','OpenVPN'],cards=names.map(function(name){
+  var names=['Xray','sing-box'],cards=names.map(function(name){
     var text=el('small','','در حال بررسی');
     var card=el('div','pw-engine',[el('span','pw-engine-icon',name[0].toUpperCase(),{'aria-hidden':'true'}),
       el('div','',[el('bdi','',name,{dir:'ltr'}),text])],{'data-engine':name});
@@ -263,11 +270,15 @@ function runtimeStrip(scope){
     names.forEach(function(name,i){
       var state=values&&typeof values[name]==='boolean'?values[name]:null;
       cards[i].item.classList.toggle('pw-running',state===true);
-      cards[i].text.textContent=state===null?'نامشخص':i>1?(state?'در مسیریابی':'غیرفعال'):state?'در حال اجرا':'متوقف';
-      if(i>1)cards[i].item.title='حضور در تنظیمات در حال اجرا را نشان می‌دهد. برای بررسی اتصال، پینگ HTTPS بگیر.';
+      cards[i].text.textContent=state===null?'نامشخص':state?'در حال اجرا':'متوقف';
       scope.querySelectorAll('.pw-corecard[data-engine="'+name+'"]').forEach(function(b){
         b.classList.toggle('pw-running',state===true);
       });
+    });
+    scope.querySelectorAll('[data-vpn-status]').forEach(function(b){
+      var used=values&&values[b.dataset.vpnStatus];
+      b.textContent=typeof used!=='boolean'?'نامشخص':used?'در مسیریابی':'غیرفعال';
+      b.classList.toggle('pw-in-route',used===true);
     });
   }
   var last,started=false,timer;
@@ -382,7 +393,7 @@ async function mount(){
   var cfg=await call('list');
   if(!list(cfg.profiles).length){legacyNav(host,id,'1');return}
   if(host.contains(document.activeElement)&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))return;
-  var start=id==='log'||url.searchParams.get('panel')==='log'?'log':id==='node_list'?'nodes':id==='node_subscribe'?'subs':url.searchParams.get('panel')==='core'?'core':'rules';
+  var start=id==='log'||url.searchParams.get('panel')==='log'?'log':id==='node_list'?'nodes':id==='node_subscribe'?'subs':panelPage(url);
   var root=app(cfg,true,start);
   root.id='pw-rebecca';
   host.prepend(root);
@@ -409,17 +420,18 @@ function app(cfg,integrated,initial) {
 
 
   function meta(){return cfg.manager||{cores:[],subs:[],core:'',job:'idle'}}
+  var pageKeys={rules:'',nodes:'node_list',subs:'node_subscribe',core:'?panel=core',vpn:'?panel=vpn',log:'?panel=log'};
   function setPage(next,record){
     page=next;
     if(record&&integrated){
-      var key={rules:'',nodes:'node_list',subs:'node_subscribe',core:'?panel=core',log:'?panel=log'}[page];
+      var key=pageKeys[page];
       if(key!==undefined)history.pushState({x28:page},'',href(key));
     }
     render();
   }
   function navBar(){
-    var nav=shortcuts(({rules:'',nodes:'node_list',subs:'node_subscribe',core:'?panel=core',log:'?panel=log'})[page]);
-    var dest=['rules','nodes','subs','core',null,null,'log'];
+    var nav=shortcuts(pageKeys[page]);
+    var dest=['rules','nodes','subs','core','vpn',null,null,'log'];
     Array.from(nav.children).slice(0,dest.length).forEach(function(a,i){
       if(!dest[i])return;
       a.onclick=function(ev){if(ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey)return;ev.preventDefault();setPage(dest[i],true)};
@@ -951,9 +963,16 @@ function app(cfg,integrated,initial) {
       }
     };
   }
+  function wgChoice(value,label,allowAuto){
+    var opts=list(meta().cores).filter(function(c){return c.name==='Xray'||c.name==='sing-box'}).map(function(c){return [c.name,c.name]});
+    if(allowAuto)opts.unshift(['auto','همراه هستهٔ اصلی ('+draft.core+')']);
+    if(!opts.some(function(o){return o[0]===value})&&value&&allowAuto)opts.push([value,value+' (در دسترس نیست)']);
+    return select(opts,opts.some(function(o){return o[0]===value})?value:opts.length?opts[0][0]:'',label);
+  }
   function addVPN(kind){
     if(!ready())return;
     var ov=kind==='openvpn',title=ov?'OpenVPN':'WireGuard',ext=ov?'.ovpn':'.conf';
+    var engine=ov?null:wgChoice(draft.core,'هستهٔ WireGuard',false);
     var name=input('','نام اتصال',title);name.dir='auto';name.maxLength=60;
     var file=el('input','pw-vpn-file',null,{type:'file',accept:ext+',.txt',dir:'ltr'});
     var paste=input('','متن کانفیگ',ov?'client\n…':'[Interface]\n…',true);
@@ -975,6 +994,7 @@ function app(cfg,integrated,initial) {
         if(!current||current!==modal)return;
         var q={op:'vpn',kind:kind,name:name.value.trim(),config:text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n')};
         if(ov){q.username=user.value;q.password=pass.value}
+        else q.core=engine.value;
         if(new TextEncoder().encode(JSON.stringify(q)).length>53500)throw Error(errors.size);
         await action(q,'کانفیگ ثبت شد. برای استفاده، نود را انتخاب کن و «ذخیره و اجرا» را بزن.');
       }catch(e){err.textContent=e.message}finally{save.disabled=false}
@@ -983,31 +1003,57 @@ function app(cfg,integrated,initial) {
       field('نام اتصال',name),field('فایل '+ext,file,ov?
         'فایل تک‌سرور TUN با گواهی CA و کلیدهای داخلی. فایل‌های دارای اسکریپت قابل استفاده نیستند.':
         'فایل تک‌سرور با یک Peer و مسیر کامل IPv4. تنظیمات DNS پنل حفظ می‌شوند.'),
-      toggle,ov?el('div','rb-grid',[field('نام کاربری سرویس (اختیاری)',user),field('رمز سرویس (اختیاری)',pass)]):null,
+      toggle,ov?el('div','rb-grid',[field('نام کاربری سرویس (اختیاری)',user),field('رمز سرویس (اختیاری)',pass)]):field('هستهٔ WireGuard',engine,'بعداً هم می‌توانی هستهٔ این اتصال را تغییر بدهی.'),
       el('small','',ov?'اتصال را sing-box برقرار می‌کند. در حالت Xray هم قوانین مسیر اجرا می‌شوند.':'کلیدها فقط برای ثبت اتصال به روتر فرستاده می‌شوند.'),err]),
       [btn('انصراف',dismiss),save]);
   }
-  function vpnCard(kind){
-    var title=kind==='wireguard'?'WireGuard':'OpenVPN',can=!!(meta().vpn||{})[kind];
-    var rows=cfg.nodes.filter(function(n){return n.protocol===title});
-    var chosen=rows.find(function(n){return n.id===draft.fallback});
-    var card=btn('مدیریت '+title,function(){
-      if(!rows.length){addVPN(kind);return}
-      var menu=select(rows.map(function(n){return [n.id,n.name]}),chosen?chosen.id:rows[0].id,'سرور '+title);
-      var use=btn('انتخاب نود',function(){
-        dismiss();draft.fallback=menu.value;render();markChanged();
-        message('مسیر سایر سایت‌ها تغییر کرد. برای اعمال، «ذخیره و اجرا» را بزن.');
-      },'check','rb-primary');
-      use.disabled=blocked||draft.chained;
-      dialog(title,el('div','rb-form',[field('سرور '+title,menu,'قوانین فعلی روتینگ حفظ می‌شوند.')]),[btn('انصراف',dismiss),use]);
-    },null,'pw-corecard pw-vpn-card');
-    card.dataset.engine=title;card.disabled=!can;
-    card.setAttribute('aria-pressed',String(!!chosen));
-    card.replaceChildren(el('span','pw-emblem',title[0]),el('span','',[el('bdi','',title),
-      el('small','',!can?'در این نصب آماده نیست':chosen?chosen.name:rows.length?rows.length+' نود · انتخاب سرور':'هنوز نودی ثبت نشده')]),chosen?icon('check'):'');
-    var add=btn('افزودن '+title,function(){addVPN(kind)},'add','pw-vpn-add');
-    add.disabled=!can;
-    return el('div','pw-core-unit',[card,el('div','pw-version-row',[el('bdi','',kind==='wireguard'?'.conf':'.ovpn',{dir:'ltr'}),add])]);
+  function vpnPage(){
+    var wrap=el('section','rb-panel rb-top pw-vpn-page');
+    var boxes=el('div','pw-vpn-grid');
+    wrap.append(el('div','rb-flex',[el('h3','','اتصال‌های VPN'),
+      btn('مشاهدهٔ قوانین',function(){setPage('rules',true)},'route','rb-subtle')]),
+      el('p','pw-vpn-note','قوانین مستقیم و مسدود حفظ می‌شوند. برای مقصدهای دیگر یک اتصال انتخاب کن و «ذخیره و اجرا» را بزن.'),boxes);
+    ['wireguard','openvpn'].forEach(function(kind){
+      var wg=kind==='wireguard',title=wg?'WireGuard':'OpenVPN';
+      var rows=cfg.nodes.filter(function(n){return n.vpn===kind});
+      var can=!!(meta().vpn||{})[kind];
+      var add=btn('افزودن '+title,function(){addVPN(kind)},'add','pw-vpn-add');
+      add.disabled=!can;
+      var status=el('span','pw-vpn-status','در حال بررسی',{'data-vpn-status':title,
+        title:'حضور در تنظیمات در حال اجرا را نشان می‌دهد. برای بررسی اتصال، پینگ HTTPS بگیر.'});
+      var panel=el('section','pw-vpn-card',[
+        el('div','rb-flex',[el('div','pw-vpn-title',[icon('vpn'),el('bdi','',title),status]),add]),
+        el('small','',wg?'فایل ‎.conf یا متن کانفیگ • هستهٔ هر اتصال جدا انتخاب می‌شود.':'فایل ‎.ovpn یا متن کانفیگ • اجرا با sing-box')
+      ],{'aria-label':title});
+      if(!can)panel.append(el('p','rb-error','ابزار لازم برای این خروجی در دسترس نیست.'));
+      else if(!rows.length)panel.append(el('p','pw-vpn-empty','هنوز اتصالی اضافه نشده است.'));
+      rows.forEach(function(n){
+        var chosen=draft.fallback===n.id;
+        var use=btn(chosen?'انتخاب شده':'انتخاب',function(){
+          draft.fallback=n.id;render();markChanged();
+        },chosen?'check':'servers',chosen?'pw-chosen':'');
+        use.disabled=blocked||draft.chained||chosen||!can;
+        var item=el('article','pw-vpn-item'+(chosen?' pw-selected':''),[
+          el('div','rb-flex',[el('bdi','pw-vpn-name',n.name),use])
+        ]);
+        if(wg){
+          var choice=(draft.wgCores||{})[n.id]||n.wgCore||'auto';
+          var engine=wgChoice(choice,'هستهٔ '+n.name,true);
+          engine.disabled=blocked||!can;
+          engine.onchange=function(){
+            var changes=Object.assign(Object.create(null),draft.wgCores);
+            if(engine.value===(n.wgCore||'auto'))delete changes[n.id];
+            else changes[n.id]=engine.value;
+            if(Object.keys(changes).length)draft.wgCores=changes;else delete draft.wgCores;
+            render();markChanged();
+          };
+          item.append(field('هستهٔ اتصال',engine,choice!==(n.wgCore||'auto')?'تغییر ذخیره نشده است.':''));
+        }else item.append(tag('sing-box','violet'));
+        panel.append(item);
+      });
+      boxes.append(panel);
+    });
+    container.append(wrap);engines.sync();
   }
   function corePage(){
     var m=meta(),cores=list(m.cores),active=m.mixed?'':m.core;
@@ -1023,7 +1069,7 @@ function app(cfg,integrated,initial) {
       if(failed.length){
         var assist=c.assist===true&&m.guard;
         var items=el('div','rb-form',[el('p','',assist?
-          'مسیریابی با sing-box انجام می‌شود. برای اتصال به '+failed.length+' نود زیر از Xray استفاده می‌شود. سایر نودها با sing-box اجرا می‌شوند. این انتخاب برای اشتراک‌های بعدی هم اعمال می‌شود.':
+            'مسیریابی با sing-box انجام می‌شود. برای اتصال به '+failed.length+' نود زیر از Xray استفاده می‌شود. تنظیم جداگانهٔ WireGuard حفظ می‌شود. این انتخاب برای اشتراک‌های بعدی هم اعمال می‌شود.':
           'این موارد با '+c.name+' سازگار نیستند. هیچ تغییری ثبت نشد.')]);
         var details=el('details','pw-blocked',[el('summary','',failed.length+' نود · نمایش جزئیات')]);
         details.open=!assist;
@@ -1044,7 +1090,7 @@ function app(cfg,integrated,initial) {
       if(!m.guard){message(errors.guard,true);return}
       confirmBox('انتخاب سراسری '+c.name,'خروجی هر '+cfg.nodes.length+' نود ابتدا بررسی می‌شود. پروتکل و تنظیمات امنیتی حفظ می‌شوند.'+
         (cfg.enabled?' هنگام راه‌اندازی مجدد ممکن است اتصال چند ثانیه قطع شود.':' سرویس خاموش می‌ماند.'),function(){
-        action({op:'core',core:c.name},'هستهٔ همهٔ نودها به '+c.name+' تغییر کرد.');
+        action({op:'core',core:c.name},'هستهٔ اصلی به '+c.name+' تغییر کرد. تنظیم جداگانهٔ اتصال‌های VPN حفظ شد.');
       },'تأیید و اجرا');
     }
     cores.forEach(function(c){
@@ -1073,8 +1119,7 @@ function app(cfg,integrated,initial) {
       review.append(el('div','rb-flex pw-repair',[el('div','',[el('strong','',repairs.length+' کانفیگ VLESS روی sing-box'),
         el('p','','این کانفیگ‌ها تنظیمات رمزنگاری دارند که خروجی فعلی sing-box استفاده نمی‌کند. تغییر فقط پس از تأیید انجام می‌شود.')]),fix]));
     }
-    cards.append(vpnCard('wireguard'),vpnCard('openvpn'));
-    panel.append(cards,el('p','pw-vpn-note','WireGuard و OpenVPN خروجی VPN هستند. انتخاب آن‌ها مسیر سایر سایت‌ها را عوض می‌کند. OpenVPN با کمک sing-box اجرا می‌شود.'),review);container.append(panel);engines.sync();updates.attach();
+    panel.append(cards,review);container.append(panel);engines.sync();updates.attach();
   }
   function selected(){return cfg.selected===draft.id}
   async function power(on){
@@ -1210,9 +1255,7 @@ function app(cfg,integrated,initial) {
     var count=el('span','pw-ping-count','',{role:'status','aria-live':'polite'});
     var bar=el('progress','pw-progress',null,{'aria-label':'پیشرفت بررسی سرورها'});
     body.append(el('div','rb-flex pw-node-add',[el('h3','','مدیریت نودها'),el('div','rb-actions',[
-      btn('کانفیگ خالی',manualNode,'add'),mode,pingAll,btn('ورود با لینک',importLinks,'servers'),
-      (meta().vpn||{}).wireguard?btn('افزودن WireGuard',function(){addVPN('wireguard')},'add'):null,
-      (meta().vpn||{}).openvpn?btn('افزودن OpenVPN',function(){addVPN('openvpn')},'add'):null
+      btn('کانفیگ خالی',manualNode,'add'),mode,pingAll,btn('ورود با لینک',importLinks,'servers')
     ])]));
     var searchNode=input(nodeQuery,'جست‌وجوی سرور','نام، پروتکل یا رمزنگاری');searchNode.dir='auto';
     var grid=el('div','pw-node-grid'),visible=new Map();
@@ -1249,7 +1292,7 @@ function app(cfg,integrated,initial) {
         ping.title='پینگ '+n.name;
         var result=el('bdi','pw-ping-result','—',{'aria-label':'نتیجهٔ پینگ '+n.name});
         visible.set(n.id,{button:ping,result:result});
-        var editNode=n.vpn==='openvpn'?btn('مدیریت OpenVPN',function(){setPage('core',true)},'settings','',true):routeLink('ویرایش','node_config/'+encodeURIComponent(n.id),'edit');
+        var editNode=n.vpn==='openvpn'?btn('مدیریت OpenVPN',function(){setPage('vpn',true)},'settings','',true):routeLink('ویرایش','node_config/'+encodeURIComponent(n.id),'edit');
         editNode.title='ویرایش '+n.name;editNode.setAttribute('aria-label',editNode.title);
         if(n.vpn==='openvpn'){editNode.title='مدیریت OpenVPN';editNode.setAttribute('aria-label',editNode.title)}
         editNode.classList.add('pw-edit-node');
@@ -1310,6 +1353,7 @@ function app(cfg,integrated,initial) {
         message('دستور راه‌اندازی مجدد PassWall2 انجام شد. وضعیت اتصال را در پنل بررسی کن.');
       }else{
         q.rules=draft.rules;q.fallback=draft.fallback;
+        if(draft.wgCores)q.wgCores=draft.wgCores;
         var next=await call('save',q);update(next);pick(q.id);
         if(apply){
           try{await call('restart',{id:q.id,version:cfg.version});message('تغییرات ذخیره شد و فرمان راه‌اندازی مجدد اجرا شد.')}
@@ -1499,9 +1543,9 @@ function app(cfg,integrated,initial) {
     if(integrated)container.append(navBar());
     if(meta().job==='running')container.append(el('p','rb-copy','به‌روزرسانی در حال اجراست…'));
     if(page==='log'){change();journalPage();return}
-    if(page==='nodes'||page==='subs'||page==='core'){
+    if(page==='nodes'||page==='subs'||page==='core'||page==='vpn'){
       change();
-      if(page==='nodes')serverPage();else if(page==='subs')subsPage();else corePage();
+      if(page==='nodes')serverPage();else if(page==='subs')subsPage();else if(page==='vpn')vpnPage();else corePage();
       return;
     }
     var nav=el('div','rb-tabs');
@@ -1608,7 +1652,7 @@ function app(cfg,integrated,initial) {
   if(integrated)window.addEventListener('popstate',function(e){
     if(root.isConnected){
       var u=new URL(location.href);
-      setPage((e.state&&e.state.x28)||(u.pathname.endsWith('/log')||u.searchParams.get('panel')==='log'?'log':u.pathname.endsWith('/node_list')?'nodes':u.pathname.endsWith('/node_subscribe')?'subs':u.searchParams.get('panel')==='core'?'core':'rules'),false);
+      setPage((e.state&&e.state.x28)||(u.pathname.endsWith('/log')||u.searchParams.get('panel')==='log'?'log':u.pathname.endsWith('/node_list')?'nodes':u.pathname.endsWith('/node_subscribe')?'subs':panelPage(u)),false);
     }
   });
   function protect(e){

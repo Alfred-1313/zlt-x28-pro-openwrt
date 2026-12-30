@@ -55,6 +55,8 @@ local function security(n)
 end
 function M.describe(n)
     return {id=n[".name"],name=n.remarks or n[".name"],protocol=protocols[n.protocol] or n.protocol,
+        wgCore=n.protocol=="wireguard" and (names[n.x28_wg_core] and n.x28_wg_core or "auto") or nil,
+        wgEngine=n.protocol=="wireguard" and names[n.type] and n.type or nil,
         security=security(n),vpn=n.x28_openvpn and "openvpn" or n.protocol=="wireguard" and "wireguard" or nil}
 end
 local function repairable(n)
@@ -102,6 +104,7 @@ local function needs_xray(n)
     return n.transport=="xhttp" or n.transport=="splithttp" or protected_vless(n)
 end
 local function target(n,core,compat)
+    if n.protocol=="wireguard" and names[n.x28_wg_core] then return n.x28_wg_core end
     -- PassWall2 runs a sing-box helper for this endpoint when the shunt is Xray.
     if n.protocol=="openvpn" and n.x28_openvpn then return "sing-box" end
     if compat and core=="sing-box" and needs_xray(n) and (n.protocol or ""):sub(1,1)~="_" then return "Xray" end
@@ -133,7 +136,9 @@ local function issues(c,core)
         return false
     end
     c:foreach(app,"nodes",function(n)
-        local reason=unsupported(n,core)
+        local engine=target(n,core,false)
+        local reason=unsupported(n,engine)
+        if engine~=core and not available(engine) then reason=engine end
         if reason then
             local helper=core=="sing-box" and needs_xray(n) and target(n,core,true)=="Xray"
                 and not unsupported(n,"Xray") and not n.to_node and not n.preproxy_node
@@ -196,29 +201,29 @@ function M.runtime()
             local file=helper or "/tmp/etc/passwall2/acl/acl_default.json"
             local ok,cfg=pcall(json.parse,fs.readfile(file) or "")
             if ok and type(cfg)=="table" then
-                if main then
-                    for _,out in ipairs(cfg.outbounds or {}) do
-                        if out.protocol=="wireguard" then live.WireGuard=true end
-                        if out.protocol=="socks" and out.settings and out.settings.address=="127.0.0.1" then
-                            ports[tostring(out.settings.port)]=true
-                        end
+                local function found(name)
+                    if main then live[name]=true;return end
+                    for _,i in ipairs(cfg.inbounds or {}) do
+                        local port=tonumber(i.listen_port or i.port)
+                        if i.listen=="127.0.0.1" and port then helpers[port]=name end
+                    end
+                end
+                for _,out in ipairs(cfg.outbounds or {}) do
+                    if out.protocol=="wireguard" then found("WireGuard") end
+                    if main and (out.protocol=="socks" or out.type=="socks") then
+                        local s=out.settings or out
+                        local port=tonumber(s.port or s.server_port)
+                        if (s.address or s.server)=="127.0.0.1" and port then ports[port]=true end
                     end
                 end
                 for _,ep in ipairs(cfg.endpoints or {}) do
-                    if main and ep.type=="wireguard" then live.WireGuard=true end
-                    if ep.type=="openvpn-client" then
-                        if main then live.OpenVPN=true
-                        else
-                            for _,i in ipairs(cfg.inbounds or {}) do
-                                if i.listen=="127.0.0.1" then helpers[tostring(i.listen_port)]=true end
-                            end
-                        end
-                    end
+                    if ep.type=="wireguard" then found("WireGuard") end
+                    if ep.type=="openvpn-client" then found("OpenVPN") end
                 end
             end
         end
     end
-    for port in pairs(ports) do if helpers[port] then live.OpenVPN=true end end
+    for port in pairs(ports) do if helpers[port] then live[helpers[port]]=true end end
     return live
 end
 
@@ -470,7 +475,7 @@ local function runcheck(c,core,dir,only,group,skip)
         local util=require("luci.passwall2.util_"..names[core])
         local obs,ids,endpoints={},{},{}
         c:foreach(app,"nodes",function(n)
-            if (not only or n[".name"]==only) and (not group or n.type==core)
+            if (not only or n[".name"]==only or (type(only)=="table" and only[n[".name"]])) and (not group or n.type==core)
                 and not (skip and skip[n[".name"]]) and (n.protocol or ""):sub(1,1)~="_" then
                 need(n.type==core,"mixed")
                 -- The native generators normalize their argument in place.
@@ -619,15 +624,13 @@ local function migrate(c,q,dir)
     end
     need(found,"config")
     -- Validate the actual transport and encryption with the installed core.
-    if core=="sing-box" then runcheck(c,core,dir,nil,compat) end
-    if core=="Xray" then
-        for _,n in ipairs(rows) do
-            if n[".type"]=="nodes" and n.protocol=="openvpn" then
-                runcheck(c,"sing-box",dir,n[".name"])
-            end
-        end
-    end
-    if core=="Xray" or compat then return check_xray(c,dir,rows,true) end
+    -- Validate both groups, including pinned WireGuard and OpenVPN helpers.
+    local used={}
+    c:foreach(app,"nodes",function(n)
+        if names[n.type] and (n.protocol or ""):sub(1,1)~="_" then used[n.type]=true end
+    end)
+    if used["sing-box"] then runcheck(c,"sing-box",dir,nil,true) end
+    if used.Xray then return check_xray(c,dir,rows,true) end
 end
 local function uid(c)
     local f=assert(io.open("/dev/urandom","rb"))
@@ -644,16 +647,42 @@ local function create(c,kind,values)
     end
     return k
 end
+-- Only WireGuard may override the shunt's engine. The shunt and its rules
+-- stay in charge of which requests reach this particular output.
+function M.wireguard(c,changes,dir,main)
+    need(type(changes)=="table","invalid")
+    local affected={}
+    for key,value in pairs(changes) do
+        need(id(key),"id")
+        local n=c:get_all(app,key)
+        need(n and n[".type"]=="nodes" and n.protocol=="wireguard","id")
+        local engine=value=="auto" and main or value
+        need(available(engine),"core")
+        need(not unsupported(n,engine),"incompatible")
+        if value=="auto" then
+            if n.x28_wg_core then need(c:delete(app,key,"x28_wg_core"),"write") end
+        else need(c:set(app,key,"x28_wg_core",engine),"write") end
+        need(c:set(app,key,"type",engine),"write")
+        affected[engine]=true
+    end
+    for engine in pairs(affected) do runcheck(c,engine,dir,changes,true) end
+end
 local function vpn_node(c,q,dir)
     local vpn=require("x28_vpn")
     local engine=coreNow(c)
     if not available(engine) then
         c:foreach(app,"global",function(g) engine=g.node and c:get(app,g.node,"type") end)
     end
+    if q.kind=="wireguard" and q.core~=nil then engine=q.core end
+    if q.kind=="openvpn" then
+        need(q.core==nil,"invalid")
+        engine="sing-box"
+    end
     need(available(engine),"core")
     need(safe(q.name,110),"invalid")
     if q.kind=="openvpn" then need(available("sing-box") and vpn.enabled(),"vpn_missing") end
     local node=vpn.parse(q,engine)
+    if q.kind=="wireguard" and q.core then node.x28_wg_core=engine end
     node.remarks=q.name
     node.add_mode="1"
     node.timeout="60"

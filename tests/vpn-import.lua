@@ -72,5 +72,15 @@ assert(live.Xray and not live["sing-box"] and live.WireGuard and live.OpenVPN)
 files[acl]="{}"
 live=m.runtime()
 assert(live.Xray and not live.OpenVPN and not live.WireGuard)
+files[acl]=json.stringify({outbounds={{protocol="socks",settings={address="127.0.0.1",port=3250}}}})
+files[sidecar]=json.stringify({inbounds={{listen="127.0.0.1",listen_port=3250}},endpoints={{type="wireguard"}}})
+live=m.runtime()
+assert(live.Xray and live.WireGuard and not live.OpenVPN)
+files["/proc/555/cmdline"]=prefix.."bin/sing-box\0run\0-c\0"..acl.."\0"
+files["/proc/556/cmdline"]=prefix.."bin/xray\0run\0-c\0"..sidecar.."\0"
+files[acl]=json.stringify({outbounds={{type="socks",server="127.0.0.1",server_port=3250}}})
+files[sidecar]=json.stringify({inbounds={{listen="127.0.0.1",port=3250}},outbounds={{protocol="wireguard"}}})
+live=m.runtime()
+assert(live["sing-box"] and not live.Xray and live.WireGuard and not live.OpenVPN)
 fs.readfile,io.popen=read,popen
 print("VPN import, rejection, redaction and runtime attribution OK")

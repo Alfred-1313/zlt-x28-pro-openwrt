@@ -99,6 +99,31 @@ local function checks()
     assert(status.compat and not status.mixed and status.core=="sing-box")
     manager.write(cursor(),{op="core",core="Xray"},dir)
     assert(not cursor():get(app,"defaults","x28_compat"))
+    -- Test explicit and automatic WireGuard choices against an isolated shunt.
+    local test=cursor()
+    assert(test:delete(app,"a1","transport"))
+    assert(test:set(app,"a1","transport","raw"))
+    local bin=require("nixio").bin
+    local wg=("[Interface]\nAddress = 10.42.1.2/32\nPrivateKey = %s\n[Peer]\nPublicKey = %s\nEndpoint = 192.0.2.1:51820\nAllowedIPs = 0.0.0.0/0"):format(
+        bin.b64encode(string.rep("a",32)),bin.b64encode(string.rep("b",32)))
+    local id=manager.write(test,{op="vpn",kind="wireguard",name="VPN fixture",config=wg,core="sing-box"},dir)
+    assert(test:set(app,"route","default_node",id))
+    assert(test:commit(app))
+    assert(not pcall(manager.wireguard,cursor(),{[id]="invalid"},dir,"Xray"))
+    assert(not pcall(manager.wireguard,cursor(),{a2="sing-box"},dir,"Xray"))
+    for _,pin in ipairs({"sing-box","Xray","auto"}) do
+        local fresh=cursor()
+        manager.wireguard(fresh,{[id]=pin},dir,"Xray")
+        assert(fresh:commit(app))
+        for _,main in ipairs({"sing-box","Xray"}) do
+            manager.write(cursor(),{op="core",core=main},dir)
+            local saved=cursor()
+            local view=manager.describe(saved:get_all(app,id))
+            assert(view.wgCore==pin and view.wgEngine==(pin=="auto" and main or pin))
+            assert(saved:get(app,"route","type")==main and saved:get(app,"route","default_node")==id)
+            assert(not manager.summary(saved).mixed)
+        end
+    end
     if os.getenv("X28_TEST_EXPORT")=="1" then print(json.stringify(export)) else print("Core round-trip OK") end
 end
 local ok,err=pcall(checks)

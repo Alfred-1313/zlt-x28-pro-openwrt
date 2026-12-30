@@ -254,9 +254,15 @@ local function mutation(c,q)
             table.insert(order,idx,table.remove(order,j))
         end
     end
+    if q.wgCores~=nil then manager.wireguard(c,q.wgCores,tmp,p.core) end
     put(global,"flush_set","1")
     check(c:commit("passwall2"),"commit")
-    local saved=byid(inspect(uci.cursor(tmp,tmp.."/delta")).profiles,q.id)
+    local committed=inspect(uci.cursor(tmp,tmp.."/delta"))
+    for key,choice in pairs(q.wgCores or {}) do
+        local row=byid(committed.nodes,key)
+        check(row and row.wgCore==choice and row.wgEngine==(choice=="auto" and p.core or choice),"verify")
+    end
+    local saved=byid(committed.profiles,q.id)
     check(saved and saved.fallback==q.fallback and #saved.rules==#q.rules,"verify")
     for i,r in ipairs(q.rules) do
         local v=saved.rules[i]
