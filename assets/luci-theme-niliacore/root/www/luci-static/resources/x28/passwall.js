@@ -571,7 +571,7 @@ function app(cfg,integrated,initial) {
       var next=await call('list'),state=(next.manager||{}).job;
       if(state==='running'){jobTimer=setTimeout(pollJob,2500);return}
       if(!dirty){update(next);pick(draft.id);render()}
-      var states={complete:'انجام شد. فهرست سرورها به‌روز شد.',unchanged:'دانلود انجام شد. تغییری در فهرست نبود.',partial:'بعضی اشتراک‌ها به‌روز نشدند.',failed:'درخواست انجام نشد. اتصال، فرمت لینک و سازگاری با هسته را بررسی کن.',timeout:'پاسخی از به‌روزرسانی دریافت نشد.'};
+      var states={complete:'فهرست سرورها بدون راه‌اندازی مجدد به‌روز شد.',unchanged:'دانلود انجام شد. تغییری در فهرست نبود.',partial:'بعضی اشتراک‌ها به‌روز نشدند.',failed:'درخواست انجام نشد. اتصال، فرمت لینک و سازگاری با هسته را بررسی کن.',timeout:'پاسخی از به‌روزرسانی دریافت نشد.'};
       message(states[state]||'وضعیت را در گزارش‌ها بررسی کن.',!['complete','unchanged'].includes(state));
     }catch(e){message('بررسی نتیجه متوقف شد. وضعیت اتصال یا گزارش‌ها را بررسی کن.',true)}
   }
@@ -623,13 +623,13 @@ function app(cfg,integrated,initial) {
     }
     dialog(old?'تغییر لینک اشتراک':'افزودن اشتراک',el('div','rb-form',[
       field('نام اشتراک',name),field('لینک اشتراک',url,old?'لینک جدید جایگزین لینک فعلی می‌شود.':'لینک ساب را در این کادر قرار بده.'),el('div','rb-actions',[see]),
-      el('p','rb-copy','با «ذخیره و دریافت»، فهرست سرورها از ارائه‌دهنده دریافت می‌شود و ممکن است پراکسی لحظه‌ای قطع شود.'),err]),
+      el('p','rb-copy','با «ذخیره و دریافت»، فهرست سرورها بدون راه‌اندازی مجدد PassWall2 دریافت می‌شود.'),err]),
       [btn('انصراف',dismiss),btn('فقط ذخیره',function(){add(false)}),btn('ذخیره و دریافت',function(){add(true)},'subscribe','rb-primary')]);
     (old?url:name).focus();
   }
   function refreshSub(id,label){
     if(!ready())return;
-    confirmBox('به‌روزرسانی اشتراک','فهرست سرورهای «'+label+'» دوباره دریافت شود؟ ممکن است اتصال پراکسی برای لحظاتی قطع شود.',
+    confirmBox('به‌روزرسانی اشتراک','فهرست سرورهای «'+label+'» دوباره دریافت شود؟ اتصال فعلی با تنظیمات قبلی ادامه پیدا می‌کند.',
       function(){action({op:'refresh',id:id})},'به‌روزرسانی');
   }
   function quotaBytes(value){
@@ -1406,13 +1406,20 @@ function app(cfg,integrated,initial) {
       var q={version:cfg.version,id:draft.id};
       if(restart){
         await call('restart',q);
+        if(meta().refreshPending)update(await call('list'));
+        engines.refresh();
         message('دستور راه‌اندازی مجدد PassWall2 انجام شد. وضعیت اتصال را در پنل بررسی کن.');
       }else{
         q.rules=draft.rules;q.fallback=draft.fallback;
         if(draft.wgCores)q.wgCores=draft.wgCores;
         var next=await call('save',q);update(next);pick(q.id);
         if(apply){
-          try{await call('restart',{id:q.id,version:cfg.version});message('تغییرات ذخیره شد و فرمان راه‌اندازی مجدد اجرا شد.')}
+          try{
+            await call('restart',{id:q.id,version:cfg.version});
+            if(meta().refreshPending)update(await call('list'));
+            engines.refresh();
+            message('تغییرات ذخیره شد و فرمان راه‌اندازی مجدد اجرا شد.');
+          }
           catch(err){message('تغییرات ذخیره شد. وضعیت اجرای مجدد را بررسی کن. '+err.message,true)}
           return;
         }
@@ -1598,6 +1605,8 @@ function app(cfg,integrated,initial) {
     engines.sync();
     if(integrated)container.append(navBar());
     if(meta().job==='running')container.append(el('p','rb-copy','به‌روزرسانی در حال اجراست…'));
+    if(meta().refreshPending&&isCurrent())container.append(el('p','rb-copy pw-refresh-pending',
+      'اشتراک یکی از نودهای مورد استفاده تغییر کرده است. اتصال فعلی با تنظیمات قبلی ادامه دارد. برای اجرای تنظیمات جدید، نود انتخاب‌شده را بررسی کن و هر وقت آماده بودی «راه‌اندازی مجدد PassWall2» را بزن.',{role:'status'}));
     if(page==='log'){change();journalPage();return}
     if(page==='nodes'||page==='subs'||page==='core'||page==='vpn'){
       change();

@@ -109,6 +109,7 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
         return {code:0,stdout:JSON.stringify(result)};
       }
       window.calls.push(cmd);
+      if(cmd==='restart')data.manager.refreshPending=false;
       if(cmd==='switch'){let q=JSON.parse(param);data.enabled=q.enabled;data.selected=q.id;}
       if(cmd==='save'){
         if(window.rejectSave)return {code:0,stdout:'{"error":"conflict"}'};
@@ -155,6 +156,16 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
         return structuredClone(data);
       }
       window.ops.push(q.op);
+      if(q.op==='refresh'&&window.testBackground){
+        window.lastRefresh=q.id;
+        data.manager.job='running';
+        setTimeout(()=>{
+          data.manager.job='complete';
+          data.manager.refreshPending=q.id!=='all';
+          data.version='refreshed-'+q.id;
+        },125);
+        return {started:true};
+      }
       if(q.op==='schedule'){
         window.savedCalendar=q;
         for(const s of data.manager.subs)if(s.id===q.id||q.id==='all')Object.assign(s,{auto:q.mode,boot:q.boot,hours:q.hours,time:q.time});
@@ -401,6 +412,27 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   await $('.pw-node-search input').fill('');
   assert.deepEqual(await page.evaluate(()=>ops),['subscription','schedule','schedule','refresh','links','manual','core','refresh','core','core','core']);
   console.log('Repeated global selection, runtime strip, independent protocol and security chips OK');
+  await tab('اشتراک‌ها');
+  const beforeRefresh=await page.evaluate(()=>{
+    window.savedCalls=window.calls.slice();
+    window.testBackground=true;
+    return [db.selected,db.enabled,db.profiles,calls.filter(c=>c!=='list')];
+  });
+  for(const id of ['all','s1']){
+    if(id==='all')await click('به‌روزرسانی همه');
+    else await $('.pw-plan').first().getByRole('button',{name:'به‌روزرسانی',exact:true}).click();
+    assert.match(await $('dialog').textContent(),/اتصال فعلی/);
+    await $('dialog .rb-primary').click();
+    await page.waitForFunction(id=>window.lastRefresh===id,id);
+    await page.getByText('فهرست سرورها بدون راه‌اندازی مجدد به‌روز شد.',{exact:true}).first().waitFor({timeout:5500});
+    assert.equal(await $('.pw-refresh-pending').count(),id==='all'?0:1);
+    assert.deepEqual(await page.evaluate(()=>[db.selected,db.enabled,db.profiles,calls.filter(c=>c!=='list')]),beforeRefresh);
+  }
+  await click('راه‌اندازی مجدد PassWall2');await click('راه‌اندازی مجدد');
+  await $('.pw-refresh-pending').waitFor({state:'detached',timeout:3000});
+  assert.deepEqual(await page.evaluate(()=>calls.filter(c=>c!=='list')),['restart']);
+  await page.evaluate(()=>{window.testBackground=false;window.calls=window.savedCalls});
+  console.log('Background one/all refresh, stable route and explicit deferred restart OK');
   await tab('روتینگ');
   assert(!await $('#native').isVisible());assert.equal(await $('#native input').inputValue(),'keep');
   await $('.pw-engine.pw-running').waitFor();

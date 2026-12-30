@@ -8,7 +8,7 @@ if fs.access("/usr/lib/lua/luci/passwall2/util_sing-box.lua") then
 end
 local path="/usr/share/passwall2/subscribe.lua"
 local text=assert(fs.readfile(path))
-if text:find("X28_USAGE_1",1,true) then print("guard present");return end
+if text:find("X28_REFRESH_1",1,true) then print("guard present");return end
 local function inject(key,body)
     local a,b=text:find(key,1,true)
     assert(a and not text:find(key,b+1,true),"Unknown PassWall2 layout. No changes made.")
@@ -61,11 +61,65 @@ inject('if (desired=="Xray" or desired=="sing-box") and n.type~=desired then',
 end
 -- Also capture traffic for scheduled updates and custom subscription access modes.
 -- Failure to cache optional metadata must never break a normal subscription update.
+if not text:find("X28_USAGE_1",1,true) then
 inject('local info = parse_clash_sub_info(headers)',[[
 local info = parse_clash_sub_info(headers)
                         -- X28_USAGE_1
                         pcall(function() require("x28_pw2").recordUsage(value,headers) end)
 ]])
+end
+-- Dashboard refresh is a catalog update. Do not tear down the active ACL,
+-- DNS or helpers. Keep native cron, classic LuCI and manual link import behavior.
+inject('if not parentConfig and not usedNodes then',[[
+if not parentConfig and not usedNodes then
+            -- If a selected node disappeared entirely, prefer its own feed
+            -- over an unrelated manual node or another provider.
+            if not server and os.getenv("X28_DASH_JOB")=="1" and config.currentNode.add_mode=="2" then
+                for _,candidate in ipairs(nodes) do
+                    if candidate.add_mode=="2" and candidate.group==config.currentNode.group then
+                        server=candidate[".name"]
+                        break
+                    end
+                end
+            end]])
+inject('local function update_node(manual)',[[
+-- X28_REFRESH_1
+local x28defer=false
+local function update_node(manual)]])
+inject('if manual == 0 and next(group) then',[[
+local index=x28job and manual==0 and require("x28_pw2").refreshIndex(group,uci_foreach,CONFIG)
+    if not index and manual == 0 and next(group) then]])
+inject('uci:section(c_config, "nodes", api.gen_random_char(), values)',[[
+if not index or not index.keep(values) then
+                uci:section(c_config, "nodes", api.gen_random_char(), values)
+            end]])
+inject('if next(CONFIG) then'.."\n\t\tlocal nodes = {}",[[
+if index then
+        local changed,affected,remap=index.finish(uci_del)
+        x28defer=affected
+        if not remap then return changed end
+        -- The original fallback list was taken before the refresh and can
+        -- contain a deleted section. Never save a dangling reference.
+        nodes_table={}
+        for _,n in ipairs(api.get_valid_nodes()) do
+            if n.node_type=="normal" then nodes_table[#nodes_table+1]=n end
+        end
+    end
+    if next(CONFIG) then
+        local nodes = {}]])
+inject('local info_changed = update_subscribe_info()',[[
+local info_changed = update_subscribe_info()
+        local hash_changed=false]])
+inject('uci_set(result.sub_cfg[".name"], "md5", result.md5)',[[
+if not x28job or result.sub_cfg.md5~=result.md5 then
+                uci_set(result.sub_cfg[".name"], "md5", result.md5)
+                hash_changed=true
+            end]])
+inject('if nodes_changed or next(info_changed) then',[[
+if nodes_changed or next(info_changed) or hash_changed then]])
+inject('restart_required = nodes_changed',[[
+restart_required = nodes_changed and not x28job
+            if x28defer then pcall(require("x28_pw2").deferRefresh) end]])
 local temp=path..".x28-new"
 assert(not fs.lstat(temp))
 assert(fs.writefile(temp,text))

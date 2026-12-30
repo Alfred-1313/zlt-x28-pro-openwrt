@@ -180,6 +180,93 @@ local function task()
     end
     return "idle"
 end
+-- Keep IDs for equal, fully normalized subscription nodes. Match after the
+-- parser has applied core, DNS and chain settings, not just by name or URL.
+local function nodeKey(n)
+    local fields={}
+    for k,v in pairs(n) do
+        if k:sub(1,1)~="." then fields[#fields+1]=k end
+    end
+    table.sort(fields)
+    local key={}
+    for _,k in ipairs(fields) do
+        key[#key+1]={k,n[k]}
+    end
+    -- Private, in-memory index only. It includes credentials.
+    return json.stringify(key)
+end
+function M.refreshIndex(groups,each,refs)
+    local available,old,used={},{},{}
+    local changed,batch=false,false
+    local function referenced(row)
+        local n=row.currentNode
+        if n and n[".name"] then used[n[".name"]]=true end
+    end
+    for _,r in pairs(refs) do
+        referenced(r)
+        for _,child in pairs(r.currentNodes or {}) do referenced(child) end
+    end
+    each("nodes",function(n)
+        if n.node_add_mode=="batch" then batch=true end
+        if n.add_mode=="2" and n.group and groups[n.group:lower()] then
+            local k=nodeKey(n)
+            local bucket=available[k] or {}
+            available[k]=bucket
+            -- If duplicates shrink, retain an explicitly referenced ID first.
+            if used[n[".name"]] then table.insert(bucket,n[".name"])
+            else table.insert(bucket,1,n[".name"]) end
+            old[n[".name"]]=true
+        end
+    end)
+    return {
+        keep=function(n)
+            local bucket=available[nodeKey(n)]
+            local key=bucket and table.remove(bucket)
+            if not key then changed=true;return false end
+            old[key]=nil
+            return true
+        end,
+        finish=function(remove)
+            local affected=false
+            for key in pairs(old) do
+                if used[key] then affected=true end
+                remove(key)
+                changed=true
+            end
+            return changed,affected or (changed and batch),affected
+        end
+    }
+end
+-- A restart (including one from outside the dashboard) consumes a deferred
+-- update. Tie the notice to the actual main process, never to a subscription URL.
+local function processStamp(pid)
+    local stat=fs.readfile("/proc/"..pid.."/stat") or ""
+    local fields=stat:match("^%d+ %(.+%) (.+)$") or ""
+    local index=0
+    for field in fields:gmatch("%S+") do
+        index=index+1
+        if index==20 and field:match("^%d+$") then return pid..":"..field end
+    end
+end
+local function refreshPending()
+    local saved=fs.readfile(jobs.."/pending") or ""
+    local pid=saved:match("^(%d+):%d+$")
+    return pid~=nil and saved==processStamp(pid)
+end
+function M.deferRefresh()
+    local p=io.popen("/bin/busybox pidof xray sing-box 2>/dev/null")
+    if not p then return end
+    local ids=p:read("*a") or ""
+    p:close()
+    for pid in ids:gmatch("%d+") do
+        local args=fs.readfile("/proc/"..pid.."/cmdline") or ""
+        if args:find("\0/tmp/etc/passwall2/acl/acl_default.json\0",1,true) then
+            local stamp=processStamp(pid)
+            if stamp then fs.writefile(jobs.."/pending",stamp) end
+            return
+        end
+    end
+end
 -- Inspect only the process serving the default PassWall2 ACL. A test process,
 -- a SOCKS listener, or a different application using Xray is not this route.
 function M.runtime()
@@ -259,6 +346,7 @@ end
 
 function M.summary(c)
     local x={cores={},subs={},repairs={},core="",job=task(),guard=hasguard()}
+    x.refreshPending=refreshPending()
     x.vpn={wireguard=available("Xray") or available("sing-box"),
         openvpn=available("sing-box") and require("x28_vpn").enabled()}
     c:foreach(app,"global",function(g)
@@ -837,6 +925,7 @@ function M.job(c,q)
     need(task()~="running","running")
     local a
     if q.op=="refresh" then
+        need(hasguard("X28_REFRESH_1"),"guard")
         if q.id=="all" then
             local count=0
             c:foreach(app,"subscribe_list",function(n) count=count+1 end)
