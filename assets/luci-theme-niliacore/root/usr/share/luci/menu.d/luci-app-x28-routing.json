@@ -1,7 +1,5 @@
 {
   "admin/services/x28-routing": {
-    "title": "مدیریت روتینگ",
-    "order": 11,
     "action": {
       "type": "view",
       "path": "x28_suite/routing"
