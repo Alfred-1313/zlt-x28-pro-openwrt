@@ -27,7 +27,8 @@ local protocols={vless="VLESS",vmess="VMess",trojan="Trojan",shadowsocks="Shadow
     shadowsocksr="ShadowsocksR",socks="SOCKS",http="HTTP",wireguard="WireGuard",
     hysteria="Hysteria",hysteria2="Hysteria2",tuic="TUIC",naive="Naive",masque="MASQUE",
     shadowtls="ShadowTLS",anytls="AnyTLS",ssh="SSH"}
-local shared={vless=true,vmess=true,trojan=true,shadowsocks=true,socks=true,http=true}
+protocols.openvpn="OpenVPN"
+local shared={vless=true,vmess=true,trojan=true,shadowsocks=true,socks=true,http=true,wireguard=true}
 local implicit_tls={hysteria=true,hysteria2=true,tuic=true,naive=true,masque=true,anytls=true}
 local function protected_vless(n)
     return n.protocol=="vless" and n.encryption and n.encryption~="" and n.encryption~="none"
@@ -38,6 +39,7 @@ local function channel(n)
     end
 end
 local function security(n)
+    if n.protocol=="openvpn" and n.x28_openvpn then return "TLS" end
     local layer=channel(n)
     if layer then return layer end
     if n.shadowtls=="1" or n.protocol=="shadowtls" then return "ShadowTLS" end
@@ -53,7 +55,7 @@ local function security(n)
 end
 function M.describe(n)
     return {id=n[".name"],name=n.remarks or n[".name"],protocol=protocols[n.protocol] or n.protocol,
-        security=security(n)}
+        security=security(n),vpn=n.x28_openvpn and "openvpn" or n.protocol=="wireguard" and "wireguard" or nil}
 end
 local function repairable(n)
     return n and n[".type"]=="nodes" and n.type=="sing-box" and n.protocol=="vless"
@@ -63,6 +65,10 @@ local function repairable(n)
 end
 local function unsupported(n,core)
     local proto=n.protocol or ""
+    if proto=="openvpn" then
+        if n.x28_openvpn and available("sing-box") and require("x28_vpn").enabled() then return end
+        return "openvpn"
+    end
     if proto=="_urltest" and core=="Xray" then return end
     if proto=="_balancing" and core=="sing-box" then
         if n.x28_urltest=="1" and n.balancingStrategy=="leastPing" then return end
@@ -96,10 +102,13 @@ local function needs_xray(n)
     return n.transport=="xhttp" or n.transport=="splithttp" or protected_vless(n)
 end
 local function target(n,core,compat)
+    -- PassWall2 runs a sing-box helper for this endpoint when the shunt is Xray.
+    if n.protocol=="openvpn" and n.x28_openvpn then return "sing-box" end
     if compat and core=="sing-box" and needs_xray(n) and (n.protocol or ""):sub(1,1)~="_" then return "Xray" end
     return core
 end
 local function transport(n,core)
+    if n.protocol=="wireguard" or n.protocol=="openvpn" then return end
     local t=n.transport or "tcp"
     if core=="Xray" and t=="splithttp" then return "xhttp" end
     if shared[n.protocol] and (t=="tcp" or t=="raw") then return core=="Xray" and "raw" or "tcp" end
@@ -169,18 +178,47 @@ end
 -- Inspect only the process serving the default PassWall2 ACL. A test process,
 -- a SOCKS listener, or a different application using Xray is not this route.
 function M.runtime()
-    local live={Xray=false,["sing-box"]=false}
+    local live={Xray=false,["sing-box"]=false,WireGuard=false,OpenVPN=false}
+    local helpers,ports={},{}
     local p=need(io.popen("/bin/busybox pidof xray sing-box 2>/dev/null"),"io")
     local ids=p:read("*a") or ""
     p:close()
     for pid in ids:gmatch("%d+") do
         local args=fs.readfile("/proc/"..pid.."/cmdline") or ""
-        if args:find("\0/tmp/etc/passwall2/acl/acl_default.json\0",1,true) then
+        local main=args:find("\0/tmp/etc/passwall2/acl/acl_default.json\0",1,true)
+        local helper=args:match("%z(/tmp/etc/passwall2/nodesocks_[%w_%-]+%.json)%z")
+        if main then
             for name,bin in pairs(names) do
                 if args:find("/tmp/etc/passwall2/bin/"..bin.."\0",1,true)==1 then live[name]=true end
             end
         end
+        if main or helper then
+            local file=helper or "/tmp/etc/passwall2/acl/acl_default.json"
+            local ok,cfg=pcall(json.parse,fs.readfile(file) or "")
+            if ok and type(cfg)=="table" then
+                if main then
+                    for _,out in ipairs(cfg.outbounds or {}) do
+                        if out.protocol=="wireguard" then live.WireGuard=true end
+                        if out.protocol=="socks" and out.settings and out.settings.address=="127.0.0.1" then
+                            ports[tostring(out.settings.port)]=true
+                        end
+                    end
+                end
+                for _,ep in ipairs(cfg.endpoints or {}) do
+                    if main and ep.type=="wireguard" then live.WireGuard=true end
+                    if ep.type=="openvpn-client" then
+                        if main then live.OpenVPN=true
+                        else
+                            for _,i in ipairs(cfg.inbounds or {}) do
+                                if i.listen=="127.0.0.1" then helpers[tostring(i.listen_port)]=true end
+                            end
+                        end
+                    end
+                end
+            end
+        end
     end
+    for port in pairs(ports) do if helpers[port] then live.OpenVPN=true end end
     return live
 end
 
@@ -216,6 +254,8 @@ end
 
 function M.summary(c)
     local x={cores={},subs={},repairs={},core="",job=task(),guard=hasguard()}
+    x.vpn={wireguard=available("Xray") or available("sing-box"),
+        openvpn=available("sing-box") and require("x28_vpn").enabled()}
     c:foreach(app,"global",function(g)
         x.logging=x.logging or {level=levels[g.loglevel] and g.loglevel or "warn",enabled=g.log_node=="1"}
     end)
@@ -284,9 +324,13 @@ local function make_probe(n,slot,token)
     local config=generate(n.type,n[".name"],port)
     local inbound=config.inbounds and config.inbounds[1]
     local out=config.outbounds[1]
+    if n.type=="sing-box" and (n.protocol=="wireguard" or n.protocol=="openvpn") then
+        out=(config.endpoints or {})[1]
+        need(out and config.route and config.route.final==out.tag,"compatibility")
+    end
     need(inbound and #config.inbounds==1 and inbound.listen=="127.0.0.1" and
         tonumber(inbound.port or inbound.listen_port)==port and out and
-        (out.protocol or out.type)==n.protocol,"compatibility")
+        (out.protocol or out.type)==(n.protocol=="openvpn" and "openvpn-client" or n.protocol),"compatibility")
     local path=slot.."/task"
     need(fs.writefile(path.."/config.json",json.stringify(config)),"io")
     local bin="/usr/bin/"..names[n.type]
@@ -373,6 +417,16 @@ local function check_output(n,core,out)
     end
     local x=core=="Xray"
     local proto=n.protocol
+    if proto=="openvpn" then
+        same(not x and out and out.type=="openvpn-client" and out.tls and out.tls.certificate)
+        return
+    elseif proto=="wireguard" then
+        local params=x and out.settings or out
+        same(params and (out.protocol or out.type)=="wireguard" and
+            (params.secretKey or params.private_key)==n.wireguard_secret_key and
+            (x and params.peers[1].publicKey or params.peer_public_key)==n.wireguard_public_key)
+        return
+    end
     same(type(out)=="table" and (x and out.protocol or out.type)==
         (x and proto=="hysteria2" and "hysteria" or proto))
     if not shared[proto] then return end
@@ -414,7 +468,7 @@ local function runcheck(c,core,dir,only,group,skip)
     arg={}
     local ok,code=pcall(function()
         local util=require("luci.passwall2.util_"..names[core])
-        local obs,ids={},{}
+        local obs,ids,endpoints={},{},{}
         c:foreach(app,"nodes",function(n)
             if (not only or n[".name"]==only) and (not group or n.type==core)
                 and not (skip and skip[n[".name"]]) and (n.protocol or ""):sub(1,1)~="_" then
@@ -422,20 +476,24 @@ local function runcheck(c,core,dir,only,group,skip)
                 -- The native generators normalize their argument in place.
                 local copy={}
                 for k,v in pairs(n) do copy[k]=v end
-                local built,out=pcall(util.gen_outbound,"pw2check",copy,"node"..tostring(#obs+1))
+                local built,out=pcall(util.gen_outbound,"pw2check",copy,"node"..tostring(#obs+#endpoints+1))
                 if not built then error({error="compatibility",node=n[".name"]},0) end
                 check_output(n,core,out)
                 for k in pairs(out) do if k:sub(1,1)=="_" then out[k]=nil end end
-                obs[#obs+1]=out
-                ids[#obs]=n[".name"]
+                if core=="sing-box" and (n.protocol=="wireguard" or n.protocol=="openvpn") then
+                    endpoints[#endpoints+1]=require("x28_vpn").endpoint(out)
+                else
+                    obs[#obs+1]=out
+                    ids[#obs]=n[".name"]
+                end
             end
         end)
-        if #obs==0 then return true end
+        if #obs==0 and #endpoints==0 then return true end
         local path=dir.."/verify.json"
         local f=assert(io.open(path,"wb"))
         -- PassWall2 emits domain_resolver.server="local" for hostnames. Its
         -- generated service config declares this tag, so the dry run must too.
-        local check={outbounds=obs}
+        local check={outbounds=#obs>0 and obs or nil,endpoints=#endpoints>0 and endpoints or nil}
         if core=="sing-box" then check.dns={servers={{type="local",tag="local"}}} end
         f:write(json.stringify(check));f:close()
         local cmd=core=="Xray" and "/usr/bin/xray run -test -config " or "/usr/bin/sing-box check -c "
@@ -562,7 +620,14 @@ local function migrate(c,q,dir)
     need(found,"config")
     -- Validate the actual transport and encryption with the installed core.
     if core=="sing-box" then runcheck(c,core,dir,nil,compat) end
-    if core=="Xray" or compat then return check_xray(c,dir,rows,compat) end
+    if core=="Xray" then
+        for _,n in ipairs(rows) do
+            if n[".type"]=="nodes" and n.protocol=="openvpn" then
+                runcheck(c,"sing-box",dir,n[".name"])
+            end
+        end
+    end
+    if core=="Xray" or compat then return check_xray(c,dir,rows,true) end
 end
 local function uid(c)
     local f=assert(io.open("/dev/urandom","rb"))
@@ -578,6 +643,23 @@ local function create(c,kind,values)
         if v and v~="" then need(c:set(app,k,field,v),"write") end
     end
     return k
+end
+local function vpn_node(c,q,dir)
+    local vpn=require("x28_vpn")
+    local engine=coreNow(c)
+    if not available(engine) then
+        c:foreach(app,"global",function(g) engine=g.node and c:get(app,g.node,"type") end)
+    end
+    need(available(engine),"core")
+    need(safe(q.name,110),"invalid")
+    if q.kind=="openvpn" then need(available("sing-box") and vpn.enabled(),"vpn_missing") end
+    local node=vpn.parse(q,engine)
+    node.remarks=q.name
+    node.add_mode="1"
+    node.timeout="60"
+    local key=create(c,"nodes",node)
+    runcheck(c,node.type,dir,key)
+    return key
 end
 local function sub(c,q)
     need(safe(q.name,110) and not q.name:find("[\"'\\;|&$]"),"name")
@@ -716,6 +798,7 @@ function M.write(c,q,dir)
     elseif q.op=="schedule" then schedule(c,q)
     elseif q.op=="subscription" then k=sub(c,q)
     elseif q.op=="manual" then k=manual(c,q,dir)
+    elseif q.op=="vpn" then k=vpn_node(c,q,dir)
     else error("invalid",0) end
     need(c:commit(app),"commit")
     return k,warnings

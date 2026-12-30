@@ -2,6 +2,10 @@
 -- Add the single-core check to the installed PassWall2 parser without replacing its protocol parsers.
 -- Run explicitly after installing the add-on or updating PassWall2.
 local fs=require "nixio.fs"
+if fs.access("/usr/lib/lua/luci/passwall2/util_sing-box.lua") then
+    local ok=pcall(require("x28_vpn").install)
+    if not ok then io.stderr:write("OpenVPN integration unavailable. Verify the PassWall2 generator and its backup.\n") end
+end
 local path="/usr/share/passwall2/subscribe.lua"
 local text=assert(fs.readfile(path))
 if text:find("X28_USAGE_1",1,true) then print("guard present");return end

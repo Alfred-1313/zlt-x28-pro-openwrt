@@ -76,6 +76,7 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   await page.goto('https://fixture.test/');
   await page.evaluate(async({js,data,attach,stamp})=>{
     window.calls=[];window.pingCalls=[];window.db=data;window.rejectSave=false;
+    data.manager.vpn={wireguard:true,openvpn:true};
     window.ops=[];window.maxPings=0;window.pendingPings=0;
     ['لندن','فرانکفورت','استانبول','پاریس'].forEach((name,i)=>data.nodes.push({
       id:'n'+(i+2),name,kind:i===1?'Xray':'sing-box',protocol:['VMess','VLESS','VLESS','Shadowsocks'][i],
@@ -91,7 +92,7 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
         if(v==='slow.example')await new Promise(r=>setTimeout(r,550));
         return {code:0,stdout:JSON.stringify({kind:v.includes(':')?'geoip':'geosite',match:['ir','tabdeal.org','test.ir'].includes(v)})};
       }
-      if(cmd==='runtime')return {code:0,stdout:JSON.stringify(window.engineState||{Xray:true,'sing-box':false})};
+      if(cmd==='runtime')return {code:0,stdout:JSON.stringify({WireGuard:false,OpenVPN:false,...(window.engineState||{Xray:true,'sing-box':false})})};
       if(cmd==='ping'){
         const q=JSON.parse(param);
         if(q.version!==data.version||!['https','icmp'].includes(q.mode))throw Error('request');
@@ -139,6 +140,12 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
         window.coreVersions[q.core]=q.target;
         window.vJob={core:q.core,target:q.target,step:'done'};
         return {running:true,core:q.core,target:q.target,step:'queued'};
+      }
+      if(q.op==='vpn'){
+        if(q.config==='invalid')return {error:'vpn_option'};
+        window.vpnKind=q.kind;
+        data.nodes.push({id:'lab'+q.kind,name:q.name,vpn:q.kind,protocol:q.kind==='wireguard'?'WireGuard':'OpenVPN'});
+        return structuredClone(data);
       }
       window.ops.push(q.op);
       if(q.op==='schedule'){
@@ -200,7 +207,7 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
     assert.deepEqual(rows.map(r=>r.labels),[['VLESS'],['VMess'],['VLESS','TLS'],['VLESS','Reality'],['Shadowsocks','AES-256-GCM']]);
     assert(rows.every(r=>r.styles.length===1&&r.styles[0].startsWith('rb-chip violet|')&&r.aligned&&!r.engine));
     assert.equal(new Set(rows.map(r=>r.styles[0])).size,1);
-    assert.equal(await $('.pw-engine').count(),2);
+    assert.equal(await $('.pw-engine').count(),4);
   }
   await checkNodeLabels();
   assert.equal(await $('.pw-node .pw-ping').count(),5);
@@ -368,9 +375,10 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   await tab('روتینگ');
   assert(!await $('#native').isVisible());assert.equal(await $('#native input').inputValue(),'keep');
   await $('.pw-engine.pw-running').waitFor();
-  assert.equal(await $('.pw-engine').count(),2);
+  assert.equal(await $('.pw-engine').count(),4);
   assert.equal(await $('.pw-engine.pw-running bdi').textContent(),'Xray');
-  assert.equal(await $('.pw-engine:not(.pw-running) small').textContent(),'متوقف');
+  assert.equal(await $('.pw-engine[data-engine="sing-box"] small').textContent(),'متوقف');
+  assert.equal(await $('.pw-engine[data-engine="WireGuard"] small').textContent(),'غیرفعال');
   await tab('گزارش‌ها');
   await $('.pw-lines').getByText(/Ready/).waitFor();
   assert.equal(await $('.pw-lines img').count(),0);
@@ -540,6 +548,24 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   assert.equal(logic.testRoute(empty,'example.org','tcp','443').out,empty.fallback);
   assert.equal(logic.testRoute(empty,'ads.example','tcp','443').out,empty.fallback);
   console.log('Changing nodes with two, one and zero rules preserves selection and actions');
+  await tab('هسته');
+  for(const [title,kind,ext] of [['WireGuard','wireguard','conf'],['OpenVPN','openvpn','ovpn']]){
+    await fits();
+    await click('افزودن '+title);
+    await $('dialog input[type=file]').setInputFiles({name:'lab.'+ext,mimeType:'text/plain',buffer:Buffer.from('invalid')});
+    assert.equal(await $('dialog input').first().inputValue(),'lab');
+    await click('بررسی و افزودن');
+    await $('dialog .rb-error').getByText(/پشتیبانی/).waitFor();
+    await $('dialog input[type=file]').setInputFiles({name:'lab.'+ext,mimeType:'text/plain',buffer:Buffer.from('fictional-fixture')});
+    await click('بررسی و افزودن');
+    await page.waitForFunction(k=>window.vpnKind===k,kind);
+    await click('مدیریت '+title);await click('انتخاب نود');
+    assert.equal(await $('.pw-choices select').inputValue(),'lab'+kind);
+    await click('لغو تغییرات');await click('تأیید');
+    assert.equal(await $('.pw-choices select').inputValue(),empty.fallback);
+  }
+  console.log('VPN cards, file selection, invalid import, server selection and cancel passed');
+  await tab('روتینگ');
   await click('خاموش کردن');await $('dialog .rb-primary').click();
   assert.equal(await page.evaluate(()=>db.enabled),false);
   await page.evaluate(async()=>{
