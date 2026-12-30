@@ -488,7 +488,8 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   assert(await page.evaluate(()=>document.querySelector('dialog').scrollWidth<=document.querySelector('dialog').clientWidth+2));
   await click('انصراف');
   assert.equal(await $('.pw-choices select').count(),1);
-  assert.equal(await $('.pw-global-routing').count(),1);
+  assert.equal(await $('.pw-global-routing').count(),0);
+  assert.doesNotMatch(await $('.rb-top').textContent(),/سراسری|قوانین این صفحه به‌صورت خودکار/);
   assert.equal(await $('.pw-choices select').inputValue(),'_direct');
   // An inline change skips the edit dialog. Save and apply must still reject it.
   await click('عملیات بیشتر');await click('کپی قانون');await click('افزودن');

@@ -1422,7 +1422,7 @@ function app(cfg,integrated,initial) {
     var cmds=el('div','rb-actions pw-commands',[clearBtn,powerBtn,refreshBtn,saveBtn,applyBtn]);
     var titlebox=el('section','rb-panel rb-top',[
       el('div','rb-flex',[info,page==='log'&&!dirty?null:cmds]),
-      page==='log'&&!dirty?null:el('div','pw-choices',[el('div','pw-global-routing',[tag('سراسری','green'),el('span','','قوانین این صفحه به‌صورت خودکار روی همهٔ کانفیگ‌ها اعمال می‌شوند.')],{role:'status'}),field('مسیر سایر سایت‌ها',fallbackTop)])
+      page==='log'&&!dirty?null:el('div','pw-choices',[field('مسیر سایر سایت‌ها',fallbackTop)])
     ]);
     container.append(titlebox);
     engines.sync();
