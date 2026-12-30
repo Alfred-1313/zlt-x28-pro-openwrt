@@ -1,16 +1,17 @@
 #!/bin/sh
 # X28 Lightweight Telegram Bot, Remote SMS OTP Reader & Instant Alerts Engine
-# Single-pass cron tick (zero permanent RAM footprint). Strict chat_id allowlist.
+# Minute-bounded cron workers. Private chat commands are opt-in.
 # Usage: x28-tgbot [--tick | --status | --check | --test | --save ... | --notify <msg>]
 
 STATE_DIR="/tmp/x28-tgbot"
 LOCK_FILE="${STATE_DIR}/lock"
-OFFSET_FILE="${STATE_DIR}/offset"
+OFFSET_FILE="${STATE_DIR}/commands.cursor"
 mkdir -p "$STATE_DIR"
 chmod 700 "$STATE_DIR"
 
 load_cfg() {
 	ENABLED=$(uci -q get x28_tgbot.main.enabled || echo 0)
+	COMMANDS=$(uci -q get x28_tgbot.main.commands || echo 0)
 	BOT_TOKEN=$(uci -q get x28_tgbot.main.bot_token 2>/dev/null)
 	CHAT_ID=$(uci -q get x28_tgbot.main.chat_id 2>/dev/null)
 	API_BASE=$(uci -q get x28_tgbot.main.api_base || echo "https://api.telegram.org")
@@ -106,227 +107,345 @@ tg_send() {
 
 build_status_text() {
 	local up mem wdev wan_ip pw2_st temp_c
-	up=$(uptime | sed 's/.*up *//; s/, *load.*//')
-	mem=$(free | awk '/Mem:/{printf "%d/%d MB free", int($7/1024), int($2/1024)}')
+	up=$(awk '{n=int($1/60);printf "%d روز و %02d:%02d",int(n/1440),int(n/60)%24,n%60}' /proc/uptime)
+	mem=$(awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} /^MemFree:/{f=$2} END{if(t)printf "%d / %d MB",int((t-(a?a:f))/1024),int(t/1024)}' /proc/meminfo)
 	wdev=$(get_wan_dev)
-	wan_ip=$([ -n "$wdev" ] && ip -4 addr show dev "$wdev" 2>/dev/null | awk '/inet /{print $2; exit}')
-	pw2_st="Stopped"
-	if pgrep -f "/xray" >/dev/null 2>&1 || pgrep -x xray >/dev/null 2>&1 || pgrep -f "/sing-box" >/dev/null 2>&1 || pgrep -x sing-box >/dev/null 2>&1; then
-		local gn dn rem
-		gn=$(uci -q get passwall2.@global[0].node)
-		dn=$(uci -q get "passwall2.${gn}.default_node")
-		rem=$(uci -q get "passwall2.${dn:-$gn}.remarks" 2>/dev/null)
-		pw2_st="Running (${rem:-active})"
-	elif [ -s /tmp/x28-pw2-watchdog.state ]; then
-		pw2_st="$(head -n 1 /tmp/x28-pw2-watchdog.state)"
-	fi
-	temp_c=$(awk '{if($1>1000 && $1<120000) { printf "%.1f\302\260C", $1/1000; exit }}' /sys/class/thermal/thermal_zone*/temp 2>/dev/null)
-	printf "Router: %s\nUptime: %s\nRAM: %s\nTemp: %s\nWAN IP: %s\nPassWall 2: %s" \
-		"$HOST" "${up:-?}" "${mem:-?}" "${temp_c:-?}" "${wan_ip:-offline}" "$pw2_st"
+	wan_ip=$([ -n "$wdev" ] && ip -4 addr show dev "$wdev" 2>/dev/null | awk '/inet /{split($2,a,"/");print a[1]; exit}')
+	pw2_info
+	pw2_st="متوقف"
+	if [ "$PW2_RUN" = 1 ]; then pw2_st="فعال • $PW2_NODE"; fi
+	temp_c=$(awk '{if($1>1000 && $1<120000) {printf "%.1f°C",$1/1000; exit}}' /sys/class/thermal/thermal_zone*/temp 2>/dev/null)
+	printf 'وضعیت %s\nزمان فعالیت  %s\nرم مصرفی  %s\nدمای تراشه  %s\nIP اتصال  %s\nPassWall2  %s' \
+		"$HOST" "$up" "$mem" "${temp_c:-نامشخص}" "${wan_ip:-نامشخص}" "$pw2_st"
 }
 
 build_signal_text() {
-	local out
-	out=$(/sbin/x28-modem-status 2>/dev/null)
-	[ -n "$out" ] || { echo "Modem status unavailable"; return; }
-	echo "$out" | awk -F'\t' -v host="$HOST" '
-		$1=="rat"{rat=toupper($2)}
-		$1=="operator"{op=$2}
-		$1=="lock"{lk=$2}
-		$1=="serving"{split($2,a,":"); printf "Signal (%s)\nRAT: %s | Band: B%s\nEARFCN: %s | PCI: %s\nRSRP: %s dBm | RSRQ: %s dB\nLock: %s | PLMN: %s\n", host, rat, $3, a[1], a[2], $4, $5, lk, op}
-	'
+	/sbin/x28-modem-status 2>/dev/null | awk -F'\t' '
+	$1=="rat"{rat=$2}
+	$1=="operator"{op=$2}
+	$1=="registration"{reg=$2}
+	$1=="nrsig"{nr=$2;rq=$3}
+	$1=="serving"{split($2,a,":");band=$3;power=$4;quality=$5}
+	END{
+		if(!rat && !reg && !band){print "سیگنال در دسترس نیست.";exit}
+		tech=rat=="endc"?"5G NSA + LTE":rat=="nr"?"5G SA":rat=="lte_ca"?"LTE+":rat=="lte"?"LTE":toupper(rat)
+		print "وضعیت سیگنال  " (tech?tech:"نامشخص")
+		if(op)print "اپراتور  " op
+		if(reg=="none")print "سیم‌کارت در شبکه ثبت نشده است."
+		if(band)printf "باند  %s%s\n%s  %s  •  PCI  %s\nRSRP  %s dBm  •  RSRQ  %s dB\n",band~/^[0-9]+$/?"B":"",band,band~/^n/?"NR-ARFCN":"EARFCN",a[1],a[2],power,quality
+		if(nr)printf "5G  •  RSRP  %s dBm  •  RSRQ  %s dB\n",nr,rq
+	}'
 }
 
 build_quota_text() {
 	/usr/bin/x28-quota --status 2>/dev/null | lua -e '
-local jsonc = require("luci.jsonc")
-local d = jsonc.parse(io.read("*a") or "") or {}
-if not d.cap_gb then print("Quota tracker unavailable"); os.exit(0) end
-local cap = tonumber(d.cap_gb) or 0
-local head = (cap > 0)
-	and string.format("SIM Quota (%s): %.2f / %d GB (%.1f%%)", d.wan_dev or "wan", d.used_gb or 0, cap, d.used_pct or 0)
-	or string.format("SIM Quota (%s): %.2f GB (Unlimited)", d.wan_dev or "wan", d.used_gb or 0)
-local lines = {
-	head,
-	string.format("DL: %.2f GB | UL: %.2f GB", d.rx_gb or 0, d.tx_gb or 0),
-	string.format("Avg: %.2f GB/day | Resets: %s (%d d left)", d.daily_avg_gb or 0, d.next_reset or "-", d.days_left or 0)
-}
-if type(d.talkers) == "table" and #d.talkers > 0 then
-	lines[#lines + 1] = "Top devices:"
-	for i = 1, math.min(3, #d.talkers) do
-		local t = d.talkers[i]
-		lines[#lines + 1] = string.format(" %d. %s: %.2f GB", i, t.host or t.ip or "?", (t.total_bytes or 0) / 1073741824)
-	end
-end
-print(table.concat(lines, "\n"))
-' 2>/dev/null
+local d=require("luci.jsonc").parse(io.read("*a")) or {}
+if type(d.used_gb)~="number" then print("آمار مصرف در دسترس نیست.");return end
+local cap=tonumber(d.cap_gb) or 0
+print(string.format("مصرف این دوره  %.2f GB",d.used_gb)..(cap>0 and string.format(" / %.2f GB",cap) or ""))
+print(string.format("دانلود  %.2f GB  •  آپلود  %.2f GB",d.rx_gb or 0,d.tx_gb or 0))
+print(string.format("تا شروع دورهٔ بعد  %d روز",d.days_left or 0))
+local rows=type(d.talkers)=="table" and d.talkers or {}
+if #rows>0 then print("دستگاه‌های پرمصرف") else print("هنوز آمار دستگاه‌ها موجود نیست.") end
+for i=1,math.min(3,#rows) do
+ local t=rows[i]
+ print(string.format("%d. %s  •  %.2f GB",i,t.host or t.ip or "?",(tonumber(t.total_bytes) or 0)/1073741824))
+end' 2>/dev/null
 }
 
 build_sms_text() {
-	[ -x /usr/sbin/x28-sms ] || { echo "x28-sms not installed"; return; }
-	/usr/sbin/x28-sms poll >/dev/null 2>&1 || true
+	[ -x /usr/sbin/x28-sms ] || return 1
 	/usr/sbin/x28-sms list 2>/dev/null | lua -e '
-local jsonc = require("luci.jsonc")
-local list = jsonc.parse(io.read("*a") or "")
-if type(list) ~= "table" or #list == 0 then
-	print("No SIM SMS messages found.")
-	os.exit(0)
+local list=require("luci.jsonc").parse(io.read("*a"))
+if type(list)~="table" then os.exit(1) end
+local inbox={}
+for _,m in ipairs(list) do
+ if m.dir=="in" then inbox[#inbox+1]=m end
 end
-local out = { "Latest SIM SMS:" }
-local n = math.min(5, #list)
-for i = 1, n do
-	local m = list[i]
-	local from = m.number or m.from or m.sender or "?"
-	local ts = ""
-	if type(m.time) == "number" and m.time > 0 then
-		ts = os.date("%Y-%m-%d %H:%M", m.time)
-	else
-		ts = tostring(m.date or m.time or "")
-	end
-	local tag = (m.dir == "out") and "OUT" or "IN"
-	local body = tostring(m.text or m.body or m.message or ""):sub(1, 240)
-	out[#out + 1] = string.format("[%s %s] %s\n%s", tag, ts, from, body)
-end
-print(table.concat(out, "\n\n"))
-' 2>/dev/null
+table.sort(inbox,function(a,b) return (tonumber(a.time) or 0)>(tonumber(b.time) or 0) end)
+if #inbox==0 then print("صندوق پیامک دریافتی خالی است.");return end
+print("آخرین پیامک‌های دریافتی")
+for i=1,math.min(5,#inbox) do
+ local m=inbox[i]
+ local s=tostring(m.text or m.body or m.message or "")
+ local function clip(text,n)
+  if #text<=n then return text end
+  return text:sub(1,n):gsub("[\194-\244][\128-\191]*$","").."…"
+ end
+ print("\n"..clip(tostring(m.number or m.sender or m.from or "?"),60).."\n"..clip(s,650))
+end' 2>/dev/null
 }
 
 build_bench_text() {
 	/usr/bin/x28-pw2-bench --status 2>/dev/null | lua -e '
-local jsonc = require("luci.jsonc")
-local d = jsonc.parse(io.read("*a") or "") or {}
-if d.state == "running" then
-	print(string.format("Benchmark running (%ds/%ds, %d servers)...", d.elapsed or 0, d.duration or 60, d.node_count or 0))
-	os.exit(0)
+local d=require("luci.jsonc").parse(io.read("*a")) or {}
+if d.state=="running" then print(string.format("آزمون در حال اجراست. %d از %d ثانیه، %d سرور",d.elapsed or 0,d.duration or 30,d.node_count or 0));return end
+if d.state=="error" then print("آزمون ناموفق بود. سرورها و هستهٔ تست را بررسی کنید.");return end
+if type(d.results)~="table" or #d.results==0 then print("نتیجه‌ای موجود نیست. با /bench_run آزمون را شروع کنید.");return end
+print("رتبه‌بندی پایداری سرورها")
+for i=1,math.min(5,#d.results) do
+ local r=d.results[i]
+ print(string.format("%d. %s\nاتلاف %.1f%%  •  %d ms  •  %.2f Mbps",i,r.remarks or r.id or "?",r.loss_pct or 100,r.avg_ms or 0,r.avg_mbps or 0))
+end' 2>/dev/null
+}
+
+command_switch() {
+	local request result
+	request=$(/usr/bin/x28-pw2-bench --status 2>/dev/null | lua -e '
+local j=require("luci.jsonc")
+local d=j.parse(io.read("*a")) or {}
+if d.state~="done" or type(d.results)~="table" then os.exit(1) end
+local f=io.popen("/usr/bin/x28-routing list 2>/dev/null")
+local cfg=f and j.parse(f:read("*a")) or {}
+if f then f:close() end
+if not cfg.enabled or cfg.pending or not cfg.version then os.exit(1) end
+local present={}
+for _,n in ipairs(cfg.nodes or {}) do present[n.id]=true end
+local best
+for _,r in ipairs(d.results) do
+ if present[r.id] and (tonumber(r.ok) or 0)>0 and (tonumber(r.loss_pct) or 100)<100 and
+   (not best or tonumber(r.loss_pct)<tonumber(best.loss_pct)) then best=r end
 end
-if type(d.results) ~= "table" or #d.results == 0 then
-	print("No proxy benchmark results yet. Tap /bench_run to start a 30s test.")
-	os.exit(0)
-end
-local out = { string.format("Top Proxies (Active: %s):", d.active_remarks or "?") }
-for i = 1, math.min(5, #d.results) do
-	local r = d.results[i]
-	out[#out + 1] = string.format("%d. %s | Loss %.1f%% | %dms | %.2f Mbps", i, r.remarks or r.id, r.loss_pct or 100, r.avg_ms or 0, r.avg_mbps or 0)
-end
-print(table.concat(out, "\n"))
-' 2>/dev/null
+if not best then os.exit(1) end
+print(j.stringify({version=cfg.version,fallback=best.id}))' 2>/dev/null) || {
+		command_reply 'نتیجهٔ سالمی برای تغییر سرور در مسیر فعال پیدا نشد. ابتدا /bench_run را اجرا کنید.'
+		return
+	}
+	result=$(/usr/bin/x28-routing promote "$request" 2>/dev/null | TARGET="$request" lua -e '
+local j=require("luci.jsonc")
+local cfg=j.parse(io.read("*a")) or {}
+local target=j.parse(os.getenv("TARGET")).fallback
+for _,p in ipairs(cfg.profiles or {}) do
+ if p.id==cfg.selected and p.fallback==target then print("OK");return end
+end' 2>/dev/null)
+	if [ "$result" = OK ]; then
+		command_reply 'بهترین سرور سالم آزمون آخر به‌عنوان خروجی مسیر فعال انتخاب شد. قوانین مسیریابی حفظ شدند.'
+	else
+		command_reply 'تغییر سرور تأیید نشد. وضعیت مسیر فعال و تغییرات ذخیره‌نشدهٔ پنل را بررسی کنید.'
+	fi
 }
 
 handle_command() {
-	local cmd="$1"
+	local cmd="$1" update="$2" grp result text now prev last
 	case "$cmd" in
-		/start|/help)
-			tg_send "$(printf "%s Bot Commands:\n/status - System & PassWall 2\n/signal - 5G/LTE RF & Cell\n/quota - SIM Data & Top Devices\n/sms - Latest SIM SMS & OTPs\n/bench - Last Proxy Ranking\n/bench_run - Start 30s Proxy Test\n/switch - Pin #1 Best Proxy\n/id - Show Your Chat ID\n/reboot_confirm - Reboot Router" "$HOST")"
-			;;
-		/id*)     tg_send "$(printf "Your Chat ID: %s\nRouter: %s" "$CHAT_ID" "$HOST")" ;;
-		/status*) tg_send "$(build_status_text)" ;;
-		/signal*) tg_send "$(build_signal_text)" ;;
-		/quota*)  tg_send "$(build_quota_text)" ;;
-		/sms*)    tg_send "$(build_sms_text)" ;;
-		/bench_run*|"/bench start"*)
-			local grp
-			grp=$(uci -q get x28_pw2bench.main.auto_group 2>/dev/null || echo "__all__")
-			/usr/bin/x28-pw2-bench --start 30 media "$grp" >/dev/null 2>&1
-			tg_send "Started 30s Proxy Stability benchmark on ${HOST}. Send /bench in 35s to see ranked results."
-			;;
-		/bench*)  tg_send "$(build_bench_text)" ;;
-		/switch*)
-			if /usr/bin/x28-pw2-bench --apply-top 3 >/dev/null 2>&1; then
-				tg_send "Promoted #1 lowest-loss server as Sticky Primary on ${HOST}."
-			else
-				tg_send "Could not switch proxy (run /bench_run first)."
+		/start|/help) command_reply "$(CMD_HELP=1 command_menu)" ;;
+		/id) command_reply "شناسهٔ چت خصوصی شما
+$CHAT_ID" ;;
+		/status) command_reply "$(build_status_text)" ;;
+		/signal)
+			text=$(build_signal_text)
+			command_reply "${text:-اطلاعات سیگنال در دسترس نیست.}" ;;
+		/quota)
+			text=$(build_quota_text)
+			command_reply "${text:-اطلاعات مصرف در دسترس نیست.}" ;;
+		/sms)
+			text=$(build_sms_text)
+			command_reply "${text:-خواندن صندوق سیم‌کارت ممکن نیست.}" ;;
+		/bench)
+			text=$(build_bench_text)
+			command_reply "${text:-ابزار آزمون سرورها در دسترس نیست.}" ;;
+		/bench_run)
+			if [ "$(/usr/bin/x28-pw2-bench --status 2>/dev/null | jsonfilter -e '@.state')" = running ]; then
+				command_reply 'آزمون در حال اجراست. پیشرفت را با /bench ببینید.'
+				return
 			fi
-			;;
-		/reboot_confirm)
-			tg_send "Rebooting ${HOST} now..."
-			(sleep 2; reboot) &
-			;;
-		/reboot*)
-			tg_send "Safety check: send /reboot_confirm to reboot ${HOST}."
-			;;
+			grp=$(uci -q get x28_pw2bench.main.auto_group || echo "__all__")
+			result=$(/usr/bin/x28-pw2-bench --start 30 media "$grp" 2>/dev/null)
+			if [ "$(printf '%s' "$result" | jsonfilter -e '@.started')" = true ]; then
+				command_reply 'درخواست آزمون ۳۰ ثانیه‌ای ثبت شد. پیشرفت و نتیجه را با /bench ببینید.'
+			else
+				command_reply 'آزمون شروع نشد. ابزار تست و سرورهای مودم را بررسی کنید.'
+			fi ;;
+		/switch) command_switch ;;
+		/reboot|/reboot_confirm)
+			now=$(date +%s)
+			if [ -s "$STATE_DIR/reboot.pending" ] && read -r prev last < "$STATE_DIR/reboot.pending" &&
+			   [ "$cmd" = /reboot_confirm ] && [ "$now" -ge "$prev" ] &&
+			   [ $((now-prev)) -le 60 ] && [ "$update" -gt "$last" ]; then
+				rm -f "$STATE_DIR/reboot.pending"
+				command_reply 'مودم در حال راه‌اندازی مجدد است. ارتباط موقتاً قطع خواهد شد.' || return 1
+				(sleep 2; reboot) </dev/null >/dev/null 2>&1 9>&- &
+			else
+				command_reply 'برای راه‌اندازی مجدد مودم تا ۶۰ ثانیهٔ دیگر /reboot_confirm را دوباره بفرستید. برای لغو /cancel را بزنید.' &&
+					printf '%s %s\n' "$now" "$update" >"$STATE_DIR/reboot.pending"
+			fi ;;
+		/cancel) rm -f "$STATE_DIR/reboot.pending"; command_reply 'درخواست راه‌اندازی مجدد لغو شد.' ;;
+		*) command_reply 'این دستور پشتیبانی نمی‌شود. فهرست دستورها را با /help ببینید.' ;;
 	esac
 }
 
-poll_updates() {
-	local poll_sec="${1:-0}" offset=0 resp
-	[ -s "$OFFSET_FILE" ] && offset=$(cat "$OFFSET_FILE" 2>/dev/null)
-	if [ "$poll_sec" -gt 0 ] 2>/dev/null; then
-		resp=$(TG_CURL_MAX=$((poll_sec + 10)) tg_curl \
-			"${API_BASE}/bot${BOT_TOKEN}/getUpdates?offset=${offset}&timeout=${poll_sec}&limit=10" 2>/dev/null)
-	else
-		resp=$(tg_curl \
-			"${API_BASE}/bot${BOT_TOKEN}/getUpdates?offset=${offset}&timeout=0&limit=10" 2>/dev/null)
-	fi
-	[ -n "$resp" ] || return 0
-
-	printf '%s' "$resp" | TG_CHAT="$CHAT_ID" TG_OFF="$OFFSET_FILE" TG_CACHE="${STATE_DIR}/detected_chats.json" lua -e '
-local jsonc = require("luci.jsonc")
-local allow = tostring(os.getenv("TG_CHAT") or "")
-local off_file = os.getenv("TG_OFF") or "/tmp/x28-tgbot/offset"
-local cache_file = os.getenv("TG_CACHE") or "/tmp/x28-tgbot/detected_chats.json"
-local d = jsonc.parse(io.read("*a") or "")
-if type(d) ~= "table" or not d.ok or type(d.result) ~= "table" then os.exit(0) end
-local max_id = nil
-local seen = {}
-local cached = {}
-local cf = io.open(cache_file, "r")
-if cf then
-	local parsed = jsonc.parse(cf:read("*a") or "")
-	cf:close()
-	if type(parsed) == "table" then
-		for _, c in ipairs(parsed) do
-			if type(c) == "table" and c.id then
-				seen[tostring(c.id)] = c
-			end
-		end
-	end
-end
-for _, u in ipairs(d.result) do
-	if u.update_id and (not max_id or u.update_id > max_id) then max_id = u.update_id end
-	local m = u.message or u.edited_message or u.channel_post
-	if type(m) == "table" and type(m.chat) == "table" and m.chat.id then
-		local cid = tostring(m.chat.id)
-		local name = m.chat.title or ((m.chat.first_name or "") .. ((m.chat.last_name and (" " .. m.chat.last_name)) or ""))
-		name = name:gsub("^%s+", ""):gsub("%s+$", "")
-		seen[cid] = {
-			id = cid,
-			name = name,
-			username = tostring(m.chat.username or ""),
-			chat_type = tostring(m.chat.type or "private"),
-			ts = tonumber(m.date) or os.time()
-		}
-		if type(m.text) == "string" then
-			local t = m.text:gsub("[\r\n]+", " "):gsub("^%s+", ""):gsub("%s+$", "")
-			if allow ~= "" and cid == allow then
-				if t:sub(1, 1) == "/" then print("CMD\t" .. cid .. "\t" .. t) end
-			elseif allow == "" and (t == "/start" or t == "/id" or t:match("^/start@") or t:match("^/id@")) then
-				print("SHOWID\t" .. cid .. "\t" .. t)
-			end
-		end
-	end
-end
-for _, c in pairs(seen) do cached[#cached + 1] = c end
-table.sort(cached, function(a, b) return (a.ts or 0) > (b.ts or 0) end)
-if #cached > 0 then
-	local wf = io.open(cache_file, "w")
-	if wf then wf:write(jsonc.stringify(cached)); wf:close() end
-end
-if max_id then
-	local f = io.open(off_file, "w")
-	if f then f:write(tostring(max_id + 1)); f:close() end
-end
-' 2>/dev/null | while IFS="$(printf '\t')" read -r kind rcid line; do
-		if [ "$kind" = "CMD" ] && [ -n "$line" ]; then
-			handle_command "$line"
-		elif [ "$kind" = "SHOWID" ] && [ -n "$rcid" ]; then
-			tg_send_to "$rcid" "$(printf "Your Telegram Chat ID: %s\n\nPaste this ID into LuCI -> Services -> Telegram & Alerts -> Allowed Chat ID and click Save Settings.\n(Remote commands stay locked until your Chat ID is saved.)" "$rcid")" || true
-		fi
-	done
+commands_enabled() {
+	[ "$ENABLED" = 1 ] && [ "$COMMANDS" = 1 ] && [ "$API_BASE" = https://api.telegram.org ] &&
+		[ -n "$BOT_TOKEN" ] && printf '%s\n' "$CHAT_ID" | grep -Eq '^[1-9][0-9]*$'
 }
 
-# The full suite already runs --tick. Panel-only installs need an SMS-only
-# schedule; do not turn on remote Telegram commands or other alerts here.
+# Keep authentication and private replies off the command line. Reuse the
+# same verified Telegram endpoint and PassWall2 transport as SMS delivery.
+command_api() {
+	local sms_request
+	case "$BOT_TOKEN" in ''|*[!a-zA-Z0-9:_-]*) return 1;; esac
+	case "$1" in getMe|getUpdates|setMyCommands|sendMessage) ;; *) return 1;; esac
+	sms_request=$(printf 'url = "https://api.telegram.org/bot%s/%s"\ndata-binary = "%s"\n' \
+		"$BOT_TOKEN" "$1" "$(printf '%s' "$2" | sed 's/\\/\\\\/g; s/"/\\"/g')")
+	tg_curl -H 'Content-Type: application/json' 2>/dev/null
+}
+
+command_reply() {
+	local payload resp
+	[ -n "$1" ] || return 1
+	payload=$(printf '%s' "$1" | CID="$CHAT_ID" lua -e '
+local j=require("luci.jsonc")
+print(j.stringify({chat_id=os.getenv("CID"),text=io.read("*a"),disable_web_page_preview=true,protect_content=true}))') || return 1
+	resp=$(command_api sendMessage "$payload") || return 1
+	[ "$(printf '%s' "$resp" | jsonfilter -e '@.ok' 2>/dev/null)" = true ]
+}
+
+command_menu() {
+	CID="$CHAT_ID" lua -e '
+local items={
+ {"status","وضعیت مودم و PassWall2"},
+ {"signal","سیگنال و مشخصات دکل"},
+ {"quota","مصرف سیم‌کارت و دستگاه‌ها"},
+ {"sms","پنج پیامک دریافتی اخیر"},
+ {"bench","نتیجهٔ آزمون سرورها"},
+ {"bench_run","شروع آزمون ۳۰ ثانیه‌ای"},
+ {"switch","انتخاب بهترین سرور سالم آزمون آخر"},
+ {"id","شناسهٔ چت خصوصی"},
+ {"reboot_confirm","راه‌اندازی دوباره با تأیید دوم"}
+}
+local commands,lines={},{}
+for _,a in ipairs(items) do
+ commands[#commands+1]={command=a[1],description=a[2]}
+ lines[#lines+1]="/"..a[1].." — "..a[2]
+end
+if os.getenv("CMD_HELP")=="1" then print(table.concat(lines,"\n"))
+else print(require("luci.jsonc").stringify({scope={type="chat",chat_id=os.getenv("CID")},commands=commands})) end'
+}
+
+command_identity() {
+	printf '%s\n%s\n' "$BOT_TOKEN" "$CHAT_ID" | sha256sum | cut -d' ' -f1
+}
+
+command_start() {
+	local me name reply started hook
+	started=$(date +%s)
+	hook=$(command_api getWebhookInfo '{}') || return 1
+	[ "$(printf '%s' "$hook" | jsonfilter -e '@.ok')" = true ] || return 1
+	[ -z "$(printf '%s' "$hook" | jsonfilter -e '@.result.url')" ] || return 1
+	me=$(command_api getMe '{}') || return 1
+	name=$(printf '%s' "$me" | jsonfilter -e '@.result.username')
+	printf '%s\n' "$name" | grep -Eq '^[a-zA-Z0-9_]+$' || return 1
+	reply=$(command_api setMyCommands "$(command_menu)") || return 1
+	[ "$(printf '%s' "$reply" | jsonfilter -e '@.ok')" = true ] || return 1
+	rm -f "$STATE_DIR/reboot.pending"
+	printf '%s %s %s %s\n' "$1" "$name" "$started" 0 >"$OFFSET_FILE.next" &&
+		mv "$OFFSET_FILE.next" "$OFFSET_FILE"
+}
+
+# The API can return a backlog and edited or forwarded copies. Only act on
+# fresh, exact commands typed by the owner in the configured private chat.
+parse_commands() {
+	CID="$CHAT_ID" BOT_NAME="$1" FIRST="$2" OFFSET="$3" lua -e '
+local j=require("luci.jsonc")
+local d=j.parse(io.read("*a"))
+if type(d)~="table" or not d.ok or type(d.result)~="table" then os.exit(1) end
+local owner,name=os.getenv("CID"),os.getenv("BOT_NAME"):lower()
+local now,off=os.time(),tonumber(os.getenv("OFFSET"))
+local since=math.max(tonumber(os.getenv("FIRST")),now-90)
+local commands={}
+for _,u in ipairs(d.result) do
+ local id=tonumber(u.update_id)
+ if id and id>=off then
+  off=id+1
+  local m=u.message
+  if type(m)=="table" and type(m.chat)=="table" and type(m.from)=="table"
+   and m.chat.type=="private" and tostring(m.chat.id)==owner and tostring(m.from.id)==owner
+   and not m.from.is_bot and not m.forward_origin and not m.forward_date and not m.via_bot
+   and not m.sender_chat and not m.edit_date and type(m.date)=="number"
+   and m.date>=since and m.date<=now+15 and type(m.text)=="string" then
+   local t=m.text:lower():match("^%s*(.-)%s*$")
+   local cmd,target=t:match("^/([a-z_]+)@([a-z0-9_]+)$")
+   if not cmd then cmd=t:match("^/([a-z_]+)$") end
+   if t=="/bench start" then cmd="bench_run" end
+   if cmd and (not target or target==name) then
+    commands[#commands+1]=string.format("%d /%s",id,cmd)
+   end
+  end
+ end
+end
+print(string.format("%d",off))
+for _,cmd in ipairs(commands) do print(cmd) end'
+}
+
+poll_commands() {
+	local identity="$1" wait="$2" saved name first offset response batch next update cmd
+	read -r saved name first offset < "$OFFSET_FILE" || return 1
+	[ "$saved" = "$identity" ] || return 1
+	case "$offset" in ''|*[!0-9]*) return 1;; esac
+	response=$(TG_CURL_MAX=$((wait + 8)) command_api getUpdates \
+		"{\"offset\":$offset,\"timeout\":$wait,\"limit\":100,\"allowed_updates\":[\"message\"]}") || return 1
+	batch=$(printf '%s' "$response" | parse_commands "$name" "$first" "$offset") || return 1
+	load_cfg
+	commands_enabled && [ "$(command_identity)" = "$identity" ] || return 1
+	{
+		read -r next || return 1
+		case "$next" in ''|*[!0-9]*) return 1;; esac
+		# Persist the offset before dispatch so a restart cannot replay an action.
+		printf '%s %s %s %s\n' "$identity" "$name" "$first" "$next" >"$OFFSET_FILE.next" &&
+			mv "$OFFSET_FILE.next" "$OFFSET_FILE" || return 1
+		date +%s >"$STATE_DIR/commands_last_ok"
+		while read -r update cmd; do
+			[ -n "$cmd" ] || continue
+			load_cfg
+			commands_enabled && [ "$(command_identity)" = "$identity" ] || return 1
+			if handle_command "$cmd" "$update" </dev/null; then
+				printf '%s %s\n' "$(date +%s)" "$cmd" > "$STATE_DIR/command_last_reply"
+			else
+				date +%s >"$STATE_DIR/commands_last_error"
+			fi
+		done
+	} <<COMMAND_BATCH
+$batch
+COMMAND_BATCH
+}
+
+commands_watch() (
+	umask 077
+	flock -n 9 || exit 0
+	local identity finish left wait
+	load_cfg
+	commands_enabled || exit 0
+	identity=$(command_identity)
+	finish=$(( $(date +%s) + 56 ))
+	if [ ! -s "$OFFSET_FILE" ] || [ "$(cut -d' ' -f1 "$OFFSET_FILE")" != "$identity" ]; then
+		command_start "$identity" || { date +%s >"$STATE_DIR/commands_last_error"; exit 1; }
+	fi
+	wait=0
+	while :; do
+		if ! poll_commands "$identity" "$wait"; then
+			date +%s >"$STATE_DIR/commands_last_error"
+			sleep 3
+		fi
+		load_cfg
+		commands_enabled && [ "$(command_identity)" = "$identity" ] || exit 0
+		left=$((finish - $(date +%s)))
+		[ "$left" -gt 1 ] || exit 0
+		wait=$left
+		[ "$wait" -le 10 ] || wait=10
+	done
+) 9>"$LOCK_FILE"
+
+# Independently schedule private bot commands and SIM forwarding.
 SMS_JOB='* * * * * /usr/bin/x28-tgbot --sms-watch >/dev/null 2>&1 # x28-sms-forward'
+CMD_JOB='* * * * * /usr/bin/x28-tgbot --commands-watch >/dev/null 2>&1 # x28-telegram-commands'
+command_schedule() {
+	if ! commands_enabled; then echo off
+	elif ! pidof crond >/dev/null 2>&1; then echo missing
+	elif has_full_tick /etc/crontabs/root; then echo suite
+	elif grep -Fqx "$CMD_JOB" /etc/crontabs/root 2>/dev/null; then echo private
+	else echo missing
+	fi
+}
 sms_enabled() {
 	[ "$ENABLED" = 1 ] && [ "$ALERT_SMS" = 1 ] && [ -n "$BOT_TOKEN" ] && [ -n "$CHAT_ID" ]
 }
@@ -552,7 +671,7 @@ sms_setup() (
 	umask 077
 	flock 8 || exit 1
 	load_cfg
-	local cron=/etc/crontabs/root tmp="$STATE_DIR/cron.next" want=0
+	local cron=/etc/crontabs/root tmp="$STATE_DIR/cron.next" want=0 wantcmd=0
 	trap 'rm -f "$tmp" "$STATE_DIR/cron.base"' EXIT
 	if sms_enabled; then
 		pidof crond >/dev/null 2>&1 || exit 1
@@ -563,19 +682,26 @@ sms_setup() (
 	else
 		rm -f "$STATE_DIR/sms_seen_v2"
 	fi
+	if commands_enabled; then
+		pidof crond >/dev/null 2>&1 || exit 1
+		if [ ! -f "$cron" ] || ! has_full_tick "$cron"; then wantcmd=1; fi
+	else
+		rm -f "$OFFSET_FILE" "$STATE_DIR/reboot.pending"
+	fi
 	if [ -f "$cron" ]; then
 		[ ! -L "$cron" ] || exit 1
 		cp "$cron" "$STATE_DIR/cron.base" || exit 1
-		awk -v job="$SMS_JOB" '$0 != job' "$cron" > "$tmp" || exit 1
+		awk -v job="$SMS_JOB" -v cmd="$CMD_JOB" '$0 != job && $0 != cmd' "$cron" > "$tmp" || exit 1
 	else
 		: > "$tmp"
 	fi
 	if [ "$want" = 1 ]; then printf '%s\n' "$SMS_JOB" >> "$tmp"; fi
+	if [ "$wantcmd" = 1 ]; then printf '%s\n' "$CMD_JOB" >> "$tmp"; fi
 	if [ -f "$cron" ] && cmp -s "$tmp" "$cron"; then exit 0; fi
-	if [ ! -f "$cron" ] && [ "$want" = 0 ]; then exit 0; fi
+	if [ ! -f "$cron" ] && [ "$want" = 0 ] && [ "$wantcmd" = 0 ]; then exit 0; fi
 	if [ -f "$cron" ]; then cmp -s "$STATE_DIR/cron.base" "$cron" || exit 1; fi
 	crontab "$tmp" || exit 1
-	[ "$(sms_schedule)" != missing ]
+	[ "$(sms_schedule)" != missing ] && [ "$(command_schedule)" != missing ]
 ) 8>"$STATE_DIR/sms.lock"
 
 sms_watch() (
@@ -785,6 +911,7 @@ cmd_status() {
 	load_cfg
 	pw2_info
 	TG_SCHEDULE="$(sms_schedule)" \
+	TG_COMMANDS="$COMMANDS" TG_CMD_SCHEDULE="$(command_schedule)" \
 	TG_EN="$ENABLED" TG_HAS_TOK="$( [ -n "$BOT_TOKEN" ] && echo 1 || echo 0 )" TG_CHAT="$CHAT_ID" \
 	TG_API="$API_BASE" TG_SMS="$ALERT_SMS" TG_QUOTA="$ALERT_QUOTA" TG_WAN="$ALERT_WAN" \
 	TG_FAIL="$ALERT_FAILOVER" TG_TEMP="$ALERT_TEMP" TG_CLI="$ALERT_CLIENT" TG_TH="$TEMP_TH" \
@@ -793,6 +920,8 @@ local jsonc = require("luci.jsonc")
 print(jsonc.stringify({
 	enabled = os.getenv("TG_EN") == "1",
 	sms_schedule = os.getenv("TG_SCHEDULE"),
+	commands = os.getenv("TG_COMMANDS") == "1",
+	command_schedule = os.getenv("TG_CMD_SCHEDULE"),
 	has_token = os.getenv("TG_HAS_TOK") == "1",
 	chat_id = os.getenv("TG_CHAT") or "",
 	api_base = os.getenv("TG_API") or "https://api.telegram.org",
@@ -825,28 +954,14 @@ case "${1:-status}" in
 		# the next minute. Return now and let the bounded worker own lock 7.
 		sms_watch </dev/null >/dev/null 2>&1 &
 		;;
+	--commands-watch)
+		commands_watch </dev/null >/dev/null 2>&1 &
+		;;
 	--tick)
 		load_cfg
 		[ "$ENABLED" = "1" ] && [ -n "$BOT_TOKEN" ] || exit 0
-		(
-			flock -n 9 || exit 0
-			# Answer any queued commands (or /start & /id during initial setup) immediately
-			poll_updates 0
-			[ -n "$CHAT_ID" ] && check_alerts
-			# Long-poll for ~56s inside the 1-min cron window so commands get <1-2s replies
-			# with minimal handoff gap and zero permanent background daemon.
-			end_ts=$(( $(date +%s) + 56 ))
-			while :; do
-				now_ts=$(date +%s)
-				rem=$(( end_ts - now_ts ))
-				[ "$rem" -lt 2 ] && break
-				wait_s="$rem"
-				[ "$wait_s" -gt 15 ] && wait_s=15
-				poll_updates "$wait_s"
-				# Re-check if bot was disabled mid-window
-				[ "$(uci -q get x28_tgbot.main.enabled || echo 0)" = "1" ] || break
-			done
-		) 9>"$LOCK_FILE"
+		commands_watch </dev/null >/dev/null 2>&1 &
+		[ -n "$CHAT_ID" ] && check_alerts
 		;;
 	--test)
 		load_cfg
@@ -888,6 +1003,13 @@ case "${1:-status}" in
 		fi
 		load_cfg
 		reset_sms=
+		cmd_enabled="${13:-$COMMANDS}"
+		case "$cmd_enabled" in 0|1) ;; *) exit 1;; esac
+		if [ "$en" = 1 ] && [ "$cmd_enabled" = 1 ]; then
+			[ "$api" = https://api.telegram.org ] && printf '%s\n' "$cid" | grep -Eq '^[1-9][0-9]*$' || exit 1
+			[ "$tok" != __KEEP__ ] || [ -n "$BOT_TOKEN" ] || exit 1
+			[ -n "$tok" ] || exit 1
+		fi
 		if ! sms_enabled || [ "$cid" != "$CHAT_ID" ] || [ "$api" != "$API_BASE" ] ||
 		   { [ "$tok" != "__KEEP__" ] && [ "$tok" != "$BOT_TOKEN" ]; }; then
 			reset_sms=seed
@@ -895,6 +1017,7 @@ case "${1:-status}" in
 		echo "$th" | grep -Eq '^[0-9]+$' || th=82
 		uci -q set x28_tgbot.main=settings
 		uci -q set "x28_tgbot.main.enabled=$en"
+		uci -q set "x28_tgbot.main.commands=$cmd_enabled"
 		[ "$tok" != "__KEEP__" ] && uci -q set "x28_tgbot.main.bot_token=$tok"
 		uci -q set "x28_tgbot.main.chat_id=$cid"
 		uci -q set "x28_tgbot.main.api_base=$api"

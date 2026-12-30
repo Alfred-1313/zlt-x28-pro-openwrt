@@ -88,6 +88,12 @@ return view.extend({
 	_handleSave: function() {
 		if (this._busy) return;
 		var tok = this._tokIn.value.trim();
+		if (this._enChk.checked && this._commands.checked &&
+				((!tok && !this._hasToken) || !/^[1-9][0-9]*$/.test(this._chatIn.value.trim()) ||
+				 this._apiIn.value.trim().replace(/\/$/, '') !== 'https://api.telegram.org')) {
+			this._toast('برای فرمان‌ها، توکن، شناسهٔ مثبت چت خصوصی و API رسمی تلگرام لازم است.', 'warning', 5500);
+			return;
+		}
 		if (this._enChk.checked && this._aSms.checked &&
 				((!tok && !this._hasToken) || !/^-?[1-9][0-9]*$/.test(this._chatIn.value.trim()))) {
 			this._toast('برای فوروارد پیامک، توکن ربات و Chat ID عددی معتبر لازم است.', 'warning', 5500);
@@ -107,14 +113,15 @@ return view.extend({
 			this._aFail.checked ? '1' : '0',
 			this._aTemp.checked ? '1' : '0',
 			this._aCli.checked ? '1' : '0',
-			String(this._thIn.value || '82')
+			String(this._thIn.value || '82'),
+			this._commands.checked ? '1' : '0'
 		];
 		fs.exec('/usr/bin/x28-tgbot', args).then(L.bind(function(r) {
 			this._busy = false;
 			try {
 				var st = JSON.parse(r.stdout || '{}');
-				if (st.error === 'sms_schedule_failed' || st.sms_schedule === 'missing') {
-					this._toast('تنظیمات ذخیره شد، اما بررسی خودکار پیامک راه نیفتاد. وضعیت سرویس cron و پیامک مودم را بررسی کنید.', 'danger', 7000);
+				if (st.error === 'sms_schedule_failed' || st.sms_schedule === 'missing' || st.command_schedule === 'missing') {
+					this._toast('زمان‌بندی پیامک یا فرمان‌ها راه نیفتاد. تنظیمات ربات و سرویس cron را بررسی کنید.', 'danger', 7000);
 					return;
 				}
 				if (r.code !== 0 || typeof st.enabled !== 'boolean') throw new Error();
@@ -187,6 +194,7 @@ return view.extend({
 		});
 
 		this._aSms = E('input', { id: 'tg_sms', type: 'checkbox', checked: (st.alert_sms !== false) ? 'checked' : null });
+		this._commands = E('input', { id: 'tg_commands', type: 'checkbox', checked: st.commands ? 'checked' : null });
 		this._aQuota = E('input', { id: 'tg_q', type: 'checkbox', checked: (st.alert_quota !== false) ? 'checked' : null });
 		this._aWan = E('input', { id: 'tg_w', type: 'checkbox', checked: (st.alert_wan !== false) ? 'checked' : null });
 		this._aFail = E('input', { id: 'tg_f', type: 'checkbox', checked: (st.alert_failover !== false) ? 'checked' : null });
@@ -214,12 +222,12 @@ return view.extend({
 			['/status', _('Uptime, RAM, SoC temperature, WAN IP & PassWall 2 status')],
 			['/signal', _('Live 5G/LTE RAT, Band, EARFCN, PCI, RSRP & RSRQ')],
 			['/quota', _('SIM monthly data usage, days left & top 3 LAN talkers')],
-			['/sms', _('Read latest 5 incoming SIM SMS & OTP verification codes')],
+			['/sms', 'نمایش پنج پیامک دریافتی اخیر در چت خصوصی'],
 			['/bench', _('Show latest Proxy Stability server ranking')],
 			['/bench_run', _('Start a 30s parallel Instagram/YouTube proxy benchmark')],
-			['/switch', _('Promote #1 lowest-loss server as Sticky Primary')],
-			['/id', _('Show your numeric Telegram Chat ID for initial setup')],
-			['/reboot_confirm', _('Safely reboot the modem remotely')]
+			['/switch', 'انتخاب بهترین سرور سالم آزمون آخر با حفظ قوانین مسیریابی'],
+			['/id', 'نمایش شناسهٔ چت خصوصی مجاز'],
+			['/reboot_confirm', 'راه‌اندازی مجدد مودم با تأیید دوباره طی ۶۰ ثانیه']
 		];
 
 		return E('div', { class: 'cbi-map nilia-pw2b-page' }, [
@@ -248,6 +256,7 @@ return view.extend({
 				]),
 				E('div', { class: 'nilia-suite-checks-grid' }, [
 					E('label', { class: 'nilia-pw2b-autolabel' }, [this._aSms, E('span', {}, _('فوروارد پیامک سیم‌کارت به تلگرام'))]),
+					E('label', { class: 'nilia-pw2b-autolabel' }, [this._commands, E('span', {}, 'دریافت فرمان از چت خصوصی تلگرام')]),
 					E('label', { class: 'nilia-pw2b-autolabel' }, [this._aQuota, E('span', {}, _('SIM Quota 80% / 95%'))]),
 					E('label', { class: 'nilia-pw2b-autolabel' }, [this._aFail, E('span', {}, _('PassWall 2 Failover'))]),
 					E('label', { class: 'nilia-pw2b-autolabel' }, [this._aTemp, E('span', {}, _('High Temperature'))]),
@@ -263,6 +272,7 @@ return view.extend({
 				])
 			]),
 			E('h3', { class: 'nilia-suite-subhead' }, _('Supported Bot Commands')),
+			E('p', { class: 'nilia-pw2b-stat-sub' }, 'از ربات اختصاصی بدون وب‌هوک استفاده کنید. پس از فعال‌سازی، در چت خصوصی مجاز /start را بفرستید. فعال شدن فرمان‌ها تا یک دقیقه طول می‌کشد.'),
 			E('div', { class: 'cbi-section nilia-pw2b-table-wrap' }, [
 				E('table', { class: 'table nilia-pw2b-table' }, [
 					E('thead', {}, E('tr', { class: 'tr table-titles' }, [

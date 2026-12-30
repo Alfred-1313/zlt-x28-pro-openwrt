@@ -141,5 +141,14 @@
     window.addEventListener('load', function() { setTimeout(attach, 650); }, { once:true });
 })();
 </script>
+<style id="x28-search-collapsed">
+/* A browser can paint a saved username even when the input color is
+   transparent. Keep the collapsed field clickable and the SVG visible. */
+#menubar-inner #proton-search-container .proton-search-wrapper:not(:focus-within):not(.active) .proton-search-input {
+    opacity: 0 !important;
+    -webkit-text-fill-color: transparent !important;
+    caret-color: transparent !important;
+}
+</style>
 </body>
 </html>

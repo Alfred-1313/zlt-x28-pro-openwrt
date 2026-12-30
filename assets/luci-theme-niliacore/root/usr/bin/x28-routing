@@ -333,7 +333,15 @@ local function transact(cmd,q)
         check(restart(),"restart")
         return {restarted=true}
     end
-    check(cmd=="save" or cmd=="validate" or cmd=="switch" or cmd=="manage")
+    check(cmd=="save" or cmd=="validate" or cmd=="switch" or cmd=="manage" or cmd=="promote")
+    if cmd=="promote" then
+        local profile=check(byid(cfg.profiles,cfg.selected),"profile")
+        check(cfg.enabled and not profile.shared and not profile.chained,"inactive")
+        check(type(q.fallback)=="string" and byid(cfg.nodes,q.fallback),"fallback")
+        if profile.fallback==q.fallback then return cfg end
+        -- Only replace the fallback. Keep the current shunt and every rule.
+        q={id=profile.id,version=q.version,rules=profile.rules,fallback=q.fallback,core=profile.core}
+    end
     local before=read(live)
     check(fs.mkdir(tmp.."/delta","0700"),"io")
     write(tmp.."/passwall2",before)
@@ -354,9 +362,9 @@ local function transact(cmd,q)
         check(os.rename(staged,live),"io")
         local global=cmd=="manage" and q.op=="core"
         local calendar=cmd=="manage" and q.op=="schedule"
-        local reload=cmd=="switch" or (cmd=="manage" and (global or calendar or q.op=="logging" or q.op=="repair") and cfg.enabled)
+        local reload=cmd=="switch" or cmd=="promote" or (cmd=="manage" and (global or calendar or q.op=="logging" or q.op=="repair") and cfg.enabled)
         local function apply()
-            if not restart() or (global and not running(q.core)) then return false end
+            if not restart() or ((global or cmd=="promote") and not running(q.core)) then return false end
             if calendar then
                 for _=1,8 do
                     if manager.scheduleApplied(uci.cursor(),q) then return true end
@@ -416,7 +424,7 @@ local function main()
         raw=data.payload
         cmd="manage"
     else
-        check(cmd=="validate" or cmd=="save" or cmd=="restart" or cmd=="switch")
+        check(cmd=="validate" or cmd=="save" or cmd=="restart" or cmd=="switch" or cmd=="promote")
     end
     check(raw and #raw<54000,"size")
     local request=json.parse(raw)
