@@ -10,7 +10,14 @@
 </div>
 
 {%
-	import { readfile } from 'fs';
+	import { readfile, stat } from 'fs';
+	// Reproducible panel archives use a zero mtime. Use the installed files'
+	// change times and inode numbers so Chrome cannot reuse a previous release.
+	const __pwScript = stat('/www/luci-static/resources/x28/passwall.js') || {};
+	const __pwStyle = stat('/www/luci-static/niliacore/css/x28-routing.css') || {};
+	const __pwRevision = sprintf('x28-%d-%d-%d-%d-%d-%d',
+		__pwScript.ctime, __pwScript.inode, __pwScript.size,
+		__pwStyle.ctime, __pwStyle.inode, __pwStyle.size);
 	const __suiteVer = trim(readfile('/etc/x28-suite-version') || '1.0.0');
 -%}
 <footer class="proton-footer">
@@ -82,12 +89,31 @@
 <script>
 (function() {
     'use strict';
-    if (!/^admin-services-passwall2(?:-|$)/.test(document.body.dataset.page || '')) return;
+    var page = document.body.dataset.page || '';
+    if (!/^admin-services-passwall2(?:-|$)/.test(page) && page !== 'admin-services-x28-routing') return;
+    var revision = '{{ __pwRevision }}';
+    document.documentElement.dataset.x28PanelRevision = revision;
+    function loadPanel() {
+        // LuCI resolves the module URL synchronously. Restore its original
+        // version before any unrelated module or dependency can be loaded.
+        var old = L.env.resource_version;
+        try {
+            L.env.resource_version = revision;
+            return L.require('x28.passwall');
+        } finally {
+            if (old === undefined) delete L.env.resource_version;
+            else L.env.resource_version = old;
+        }
+    }
+    if (page === 'admin-services-x28-routing') {
+        if (window.L && L.env && L.require) loadPanel().catch(function() {});
+        return;
+    }
     var started = false;
     function attach() {
         if (started || !window.L || !L.require) return;
         started = true;
-        L.require('x28.passwall').then(function(panel) {
+        loadPanel().then(function(panel) {
             return panel.mount();
         }).catch(function() {
             // No original form is hidden until the replacement is ready.

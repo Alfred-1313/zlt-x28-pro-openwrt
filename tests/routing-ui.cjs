@@ -3,6 +3,9 @@ const { chromium } = require('playwright-core');
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
 const base=path.resolve(__dirname,'../assets/luci-theme-niliacore/root/www');
 const js=fs.readFileSync(base+'/luci-static/resources/x28/passwall.js','utf8');
+const footer=fs.readFileSync(base+'/../usr/share/ucode/luci/template/themes/niliacore/footer.ut','utf8');
+const stamp='x28-1001-55-4321-1001-56-1234';
+const attach=footer.split('<script>').pop().split('</script>')[0].replace('{{ __pwRevision }}',stamp);
 const css=fs.readFileSync(base+'/luci-static/niliacore/css/x28-routing.css','utf8');
 const font=fs.readFileSync(base+'/luci-static/niliacore/fonts/vazirmatn-fa.woff2');
 const rule={network:'tcp,udp',out:'_direct',port:'',inbound:'',protocol:'',source:'',domain_list:'',ip_list:''};
@@ -47,7 +50,7 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
     return r.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><html lang="fa" dir="rtl"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/luci-static/niliacore/css/cascade.css"><link rel="stylesheet" href="/luci-static/niliacore/css/niliacore.css"><body data-page="admin-services-passwall2-settings" style="background:#111;margin:0;box-sizing:border-box"><main id="maincontent" style="display:block;margin:0;padding:0;width:100%"><form id="native"><input value="keep"></form></main></body></html>'});
   });
   await page.goto('https://fixture.test/');
-  await page.evaluate(async({js,data})=>{
+  await page.evaluate(async({js,data,attach,stamp})=>{
     window.calls=[];window.pingCalls=[];window.db=data;window.rejectSave=false;
     window.ops=[];window.maxPings=0;window.pendingPings=0;
     ['لندن','فرانکفورت','استانبول','پاریس'].forEach((name,i)=>data.nodes.push({
@@ -113,8 +116,14 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
       return structuredClone(data);
     }});
     history.replaceState(null,'','/?panel=core');
-    window.panel=v;await v.mount();
-  },{js,data});
+    window.panel=v;
+    window.L={env:{resource_version:'old-luci-build'},require(name){
+      if(name!=='x28.passwall'||this.env.resource_version!==stamp)throw Error('Stale panel module');
+      return Promise.resolve(v);
+    }};
+    new Function(attach)();
+    document.dispatchEvent(new Event('luci-loaded'));
+  },{js,data,attach,stamp});
   const $=s=>page.locator(s), button=(name)=>page.getByRole('button',{name,exact:true}).first();
   const click=async name=>button(name).click();
   async function shot(name){
@@ -123,6 +132,8 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   }
   async function fits(){assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
   await page.waitForFunction(()=>document.querySelectorAll('.pw-upgrade:enabled').length===2);
+  assert.equal(await page.evaluate(()=>window.L.env.resource_version),'old-luci-build');
+  assert.equal(await page.locator('link[href*="x28-routing.css"]').getAttribute('href'),'/luci-static/niliacore/css/x28-routing.css?v='+stamp);
   assert.deepEqual(await $('.pw-version').allTextContents(),['v26.11.9','v1.14.12']);
   await page.getByRole('link',{name:'روتینگ',exact:true}).first().click();
   await $('.rb-row').first().waitFor();

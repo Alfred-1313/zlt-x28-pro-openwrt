@@ -180,7 +180,8 @@ function shortcuts(current){
   nav.append(details);return nav;
 }
 function styleLink(){
-  return el('link','',null,{rel:'stylesheet',href:'/luci-static/niliacore/css/x28-routing.css?v=stable-3'});
+  var revision=document.documentElement.dataset.x28PanelRevision||'stable-3';
+  return el('link','',null,{rel:'stylesheet',href:'/luci-static/niliacore/css/x28-routing.css?v='+encodeURIComponent(revision)});
 }
 // The selected profile and the running core can differ during a restart.
 function runtimeStrip(scope){
