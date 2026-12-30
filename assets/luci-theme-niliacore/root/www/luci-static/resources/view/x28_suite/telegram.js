@@ -88,6 +88,16 @@ return view.extend({
 	_handleSave: function() {
 		if (this._busy) return;
 		var tok = this._tokIn.value.trim();
+		if (tok && !this._tokenEdited) {
+			// Ignore passive browser fills. Never replace a bot token with
+			// the password used to sign in to the router.
+			tok = '';
+			this._tokIn.value = '';
+		}
+		if (tok && !/^[0-9]+:[A-Za-z0-9_-]+$/.test(tok)) {
+			this._toast('توکن ربات معتبر نیست. برای حفظ توکن فعلی، کادر را خالی بگذارید.', 'warning', 5500);
+			return;
+		}
 		if (this._enChk.checked && this._commands.checked &&
 				((!tok && !this._hasToken) || !/^[1-9][0-9]*$/.test(this._chatIn.value.trim()) ||
 				 this._apiIn.value.trim().replace(/\/$/, '') !== 'https://api.telegram.org')) {
@@ -129,12 +139,20 @@ return view.extend({
 					return;
 				}
 				if (r.code !== 0 || typeof st.enabled !== 'boolean') throw new Error();
+				// The worker reads UCI back after saving. Verify the submitted
+				// values against that response before displaying success.
+				var keys = ['alert_sms', 'alert_quota', 'alert_wan', 'alert_failover', 'alert_temp', 'alert_new_client'];
+				if (st.enabled !== (args[1] === '1') || st.commands !== (args[12] === '1') ||
+						st.chat_id !== args[3] || st.api_base !== args[4].replace(/\/$/, '') ||
+						st.temp_threshold !== Number(args[11]) || (tok && !st.has_token) ||
+						keys.some(function(key, i) { return st[key] !== (args[i + 5] === '1'); })) throw new Error();
 				this._hasToken = !!st.has_token;
 				this._schedule.textContent = this._scheduleText(st);
 				this._savedChat = st.chat_id;
 				this._savedApi = this._apiIn.value.trim();
 				if (this._hasToken) {
 					this._tokIn.value = '';
+					this._tokenEdited = false;
 					this._tokIn.placeholder = _('Saved (leave blank to keep current token)');
 				}
 			} catch (e) {
@@ -218,13 +236,24 @@ return view.extend({
 		this._hasToken = !!st.has_token;
 
 		this._enChk = E('input', { id: 'tg_en', type: 'checkbox', checked: st.enabled ? 'checked' : null });
+		this._tokenEdited = false;
 		this._tokIn = E('input', {
-			id: 'tg_tok', type: 'password', autocomplete: 'off',
+			id: 'tg_tok', type: 'password', name: 'telegram_bot_token', autocomplete: 'new-password',
+			form: 'x28-token-form', readonly: 'readonly',
 			class: 'cbi-input-text nilia-suite-wide',
 			placeholder: this._hasToken ? _('Saved (leave blank to keep current token)') : '123456789:ABCdef...'
 		});
+		this._tokIn.addEventListener('focus', L.bind(function() {
+			this._tokIn.readOnly = false;
+		}, this));
+		this._tokIn.addEventListener('input', L.bind(function() {
+			if (document.activeElement === this._tokIn) this._tokenEdited = true;
+		}, this));
+		this._tokIn.addEventListener('blur', L.bind(function() {
+			this._tokIn.readOnly = true;
+		}, this));
 		this._chatIn = E('input', {
-			id: 'tg_chat', type: 'text',
+			id: 'tg_chat', type: 'text', autocomplete: 'off',
 			class: 'cbi-input-text nilia-suite-wide',
 			value: st.chat_id || '',
 			placeholder: _('Numeric Chat ID (strict allowlist)')
@@ -282,6 +311,8 @@ return view.extend({
 		];
 
 		return E('div', { class: 'cbi-map nilia-pw2b-page' }, [
+			E('form', { id: 'x28-token-form', hidden: 'hidden', autocomplete: 'off',
+				submit: function(ev) { ev.preventDefault(); } }),
 			E('h2', {}, _('اس ام اس فوروارد تلگرام')),
 			E('div', { class: 'cbi-map-descr' },
 				_('پیامک‌های سیم‌کارت را به تلگرام فوروارد کن و هشدارهای مودم را در همان گفت‌وگو دریافت کن. فقط Chat ID مجاز پیام دریافت می‌کند.')),

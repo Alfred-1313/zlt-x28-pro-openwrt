@@ -15,6 +15,8 @@
 	// change times and inode numbers so Chrome cannot reuse a previous release.
 	const __pwScript = stat('/www/luci-static/resources/x28/passwall.js') || {};
 	const __pwStyle = stat('/www/luci-static/niliacore/css/x28-routing.css') || {};
+	const __telegram = stat('/www/luci-static/resources/view/x28_suite/telegram.js') || {};
+	const __telegramRev = sprintf('x28tg-%d-%d-%d', __telegram.ctime, __telegram.inode, __telegram.size);
 	const __suiteMenu = stat('/usr/share/luci/menu.d/luci-app-x28-suite.json') || {};
 	const __routingMenu = stat('/usr/share/luci/menu.d/luci-app-x28-routing.json') || {};
 	const __menuRevision = sprintf('x28m-%d-%d-%d-%d-%d-%d',
@@ -139,6 +141,78 @@
     }
     document.addEventListener('luci-loaded', attach, { once:true });
     window.addEventListener('load', function() { setTimeout(attach, 650); }, { once:true });
+})();
+</script>
+<script id="x28-telegram-view-version">
+(function(L) {
+    'use strict';
+    // Direct loads and the in-page router both resolve this LuCI class.
+    // Change only its script URL, including when entering from another page.
+    if (!L || !L.env || typeof L.require !== 'function') return;
+    var load = L.require;
+    L.require = function(name) {
+        if (name !== 'view.x28_suite.telegram') return load.apply(this, arguments);
+        var previous = L.env.resource_version;
+        try {
+            L.env.resource_version = '{{ __telegramRev }}';
+            return load.apply(this, arguments);
+        } finally {
+            if (previous === undefined) delete L.env.resource_version;
+            else L.env.resource_version = previous;
+        }
+    };
+})(window.L);
+</script>
+<script id="x28-search-autofill">
+(function() {
+    'use strict';
+    var container = document.getElementById('proton-search-container');
+    if (!container) return;
+    // Put search in its own form group, outside the credential fields of
+    // dynamically loaded views. Keep the original input and all shortcuts.
+    function bindSearch() {
+        var field = container.querySelector('.proton-search-input');
+        if (!field) return false;
+        field.setAttribute('autocomplete', 'new-password');
+        field.setAttribute('data-lpignore', 'true');
+        field.setAttribute('data-1p-ignore', 'true');
+        field.readOnly = true;
+        // Chrome may have placed a saved router username before LuCI
+        // created its search behavior. It is never a user query.
+        if (!document.activeElement || document.activeElement !== field)
+            field.value = '';
+        var form = document.createElement('form');
+        form.id = 'x28-panel-search-form';
+        form.autocomplete = 'off';
+        form.hidden = true;
+        form.addEventListener('submit', function(event) { event.preventDefault(); });
+        document.body.appendChild(form);
+        field.setAttribute('form', form.id);
+        field.type = 'search';
+        field.name = 'panel_search';
+        function clearAutofill(event) {
+            var filled = false;
+            try { filled = field.matches(':autofill'); } catch (e) {}
+            if (event.type === 'focus') {
+                field.readOnly = false;
+                if (filled) field.value = '';
+                return;
+            }
+            if (filled && document.activeElement !== field) {
+                field.value = '';
+                event.stopImmediatePropagation();
+            }
+        }
+        field.addEventListener('focus', clearAutofill, true);
+        field.addEventListener('input', clearAutofill, true);
+        return true;
+    }
+    if (!bindSearch()) {
+        var observer = new MutationObserver(function() {
+            if (bindSearch()) observer.disconnect();
+        });
+        observer.observe(container, { childList: true, subtree: true });
+    }
 })();
 </script>
 <style id="x28-search-collapsed">
