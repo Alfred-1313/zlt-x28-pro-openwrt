@@ -45,7 +45,7 @@
 		}
 	},
 	"admin/services/telegram": {
-		"title": "اس ام اس فورواردر",
+		"title": "اس ام اس فوروارد تلگرام",
 		"order": 25,
 		"action": {
 			"type": "view",
