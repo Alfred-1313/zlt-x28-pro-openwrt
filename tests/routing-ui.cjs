@@ -86,6 +86,14 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
       return {code:0,stdout:JSON.stringify(cmd==='restart'?{restarted:true}:data)};
     }},{extend:o=>o},{url:(...a)=>'/'+a.join('/')},{declare:()=>async payload=>{
       const q=JSON.parse(payload);
+      if(q.op==='usage'){
+        const at=Math.floor(Date.now()/1000);
+        window.usageReads=(window.usageReads||[]).concat(q.id);
+        if(q.id==='s1')return {used:(q.force?25:24)*2**30,total:80*2**30,at,expire:at+14*86400+7200,manual:true};
+        if(q.id==='new')return {used:2**30,total:0,at,expire:0,manual:true};
+        if(q.id==='over')return {used:10*2**30,total:9*2**30,at,expire:at-100,manual:true};
+        return {problem:'missing',manual:false};
+      }
       if(q.op==='journal'){
         window.journalReads=(window.journalReads||0)+1;
         return {data:btoa(q.source==='core'?'00:05 [Info] Ready\\n00:06 [Warning] Retry\\n00:07 [Debug] <img src=x onerror=alert()>'.replaceAll('\\n','\n'):'Service messages')};
@@ -194,6 +202,12 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
     await page.setViewportSize({width,height:900});
     await tab('اشتراک‌ها');await fits();
     assert.equal(await $('.pw-subrow').count(),1);
+    await $('.pw-quota progress').waitFor();
+    assert.equal(await $('.pw-quota progress').getAttribute('value'),'30');
+    assert.deepEqual((await $('.pw-quota-metric bdi').allTextContents()).slice(0,3),['24 GiB','80 GiB','56 GiB']);
+    assert.match(await $('.pw-quota-metric:last-child').textContent(),/14 روز/);
+    await click('تازه‌سازی مصرف');
+    assert.equal(await $('.pw-quota .used bdi').textContent(),'25 GiB');
     await shot('subs-'+width);await click('افزودن ساب');await click('فقط ذخیره');
     assert(await $('dialog .rb-error').isVisible());await click('انصراف');
     await click('به‌روزرسانی همه');await click('انصراف');
@@ -240,6 +254,13 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   await page.getByLabel('نام اشتراک',{exact:true}).fill('تست');
   await page.getByLabel('لینک اشتراک',{exact:true}).fill('https://example.org/sub');
   await click('فقط ذخیره');assert.equal(await $('.pw-subrow').count(),2);
+  await $('.pw-subrow').last().locator('.used').waitFor();
+  assert.equal(await $('.pw-subrow').last().locator('progress').count(),0);
+  assert.match(await $('.pw-subrow').last().textContent(),/بدون تاریخ پایان/);
+  assert.match(await $('.pw-subrow').last().textContent(),/1 GiB/);
+  await page.evaluate(()=>db.manager.subs.push({name:'اشتراک سوم',id:'over',count:3},{name:'بدون گزارش',id:'missing',count:1}));
+  await tab('روتینگ');await tab('اشتراک‌ها');
+  // The UI data is copied on reads. Load the extra fixtures via the normal refresh below.
   await click('به‌روزرسانی همه');await $('dialog .rb-primary').click();
   await tab('مدیریت نودها');await click('ورود با لینک');
   await $('dialog textarea').fill('vless://example.invalid');await click('وارد کردن');
@@ -248,6 +269,14 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
     await page.getByLabel(label,{exact:true}).fill(v);
   }
   await click('ثبت کانفیگ');
+  await tab('اشتراک‌ها');await $('.pw-quota .expired').first().waitFor();
+  assert.equal(await $('.pw-quota progress.expired').getAttribute('value'),'100');
+  assert.match(await $('.pw-plan').nth(2).textContent(),/منقضی شده/);
+  assert.equal(await $('.pw-plan').nth(2).locator('.pw-remaining bdi').textContent(),'0 B');
+  assert.equal(await $('.pw-plan').nth(3).locator('progress').count(),0);
+  assert.equal(await $('.pw-plan').nth(3).locator('.pw-quota-refresh').isVisible(),false);
+  assert.deepEqual(await page.evaluate(()=>[...new Set(usageReads)].sort()),['missing','new','over','s1']);
+  console.log('Per-subscription usage, total, expiry, new link, refresh, over-limit and missing metadata OK');
   await tab('هسته');await click('sing-box');await $('.pw-assist').click();
   await page.waitForFunction(()=>window.lastCompat===true);
   assert(await $('.pw-cores').getByText('مسیریابی sing-box با کمک Xray',{exact:true}).isVisible());

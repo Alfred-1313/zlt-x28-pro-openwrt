@@ -496,8 +496,99 @@ function app(cfg,integrated,initial) {
     confirmBox('به‌روزرسانی اشتراک','فهرست سرورهای «'+label+'» دوباره دریافت شود؟ ممکن است اتصال پراکسی برای لحظاتی قطع شود.',
       function(){action({op:'refresh',id:id})},'به‌روزرسانی');
   }
+  function quotaBytes(value){
+    var units=['B','KiB','MiB','GiB','TiB','PiB'],i=0;
+    while(value>=1024&&i<units.length-1){value/=1024;i++}
+    return Number(value.toFixed(2))+' '+units[i];
+  }
+  function quotaExpiry(info,s){
+    var now=Date.now(),until,stamp,whole=false;
+    if(info.expire===0)return ['بدون تاریخ پایان',''];
+    if(info.expire>0){
+      until=new Date(info.expire*1000);
+    }else if(!info.at&&s.expires){
+      var m=/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(s.expires);
+      if(!m||+m[1]<1970)return [/never expires/i.test(s.expires)?'اعلام نشده':s.expires,''];
+      whole=true;until=new Date(+m[1],+m[2]-1,+m[3]);
+      now=new Date().setHours(0,0,0,0);
+    }else return ['اعلام نشده',''];
+    if(!Number.isFinite(until.getTime()))return ['اعلام نشده',''];
+    stamp='پایان · '+until.toLocaleDateString('fa-IR',{year:'numeric',month:'long',day:'numeric'});
+    if(!whole)stamp+=' · '+until.toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit',hour12:false});
+    var delta=until.getTime()-now,days=Math.floor(delta/86400000),hours=Math.floor(delta/3600000)%24;
+    if(whole&&delta===0)return ['امروز',stamp,'near'];
+    if(whole)days=Math.round(delta/86400000);
+    if(delta<=0)return ['منقضی شده',stamp,'expired'];
+    var left=days?days+' روز':'';
+    if(!whole&&hours)left+=(days?' و ':'')+hours+' ساعت';
+    if(!left)left=Math.max(1,Math.ceil(delta/60000))+' دقیقه';
+    return [left+' مانده',stamp,days<3?'near':''];
+  }
+  function planUsage(s){
+    var body=el('div','pw-quota-body'),note=el('small','',null,{role:'status'});
+    var refresh=btn('تازه‌سازی مصرف',function(){load(true)},'restart','pw-quota-refresh');
+    var row=el('div','pw-quota',[body,el('div','pw-quota-foot',[note,refresh])]);
+    var loading=false,last={},clock;
+    function draw(v){
+      var known=Number.isFinite(v.used),capped=v.total>0,exp=quotaExpiry(v,s);
+      var remaining=known&&capped?quotaBytes(Math.max(v.total-v.used,0)):
+        !v.at&&s.traffic&&!/^0+(?:\.0+)?\s*[a-z]*$/i.test(s.traffic)?s.traffic:'';
+      function metric(title,text,kind,sub){
+        return el('div','pw-quota-metric '+(kind||''),[el('small','',title),
+          el('bdi','',text),sub?el('small','',sub):null]);
+      }
+      var metrics=el('div','pw-quota-metrics',[
+        metric('مصرف‌شده',known?quotaBytes(v.used):'اعلام نشده',known?'used':''),
+        metric('حجم کل',capped?quotaBytes(v.total):'اعلام نشده'),
+        remaining?metric('باقی‌مانده',remaining,'pw-remaining'):null,
+        metric('اعتبار اشتراک',exp[0],exp[2],exp[1])
+      ]);
+      body.replaceChildren(metrics);
+      if(known&&capped){
+        var pct=Math.min(100,100*v.used/v.total);
+        var meter=el('progress',pct>=95?'expired':pct>=80?'near':'',null,{
+          max:100,value:pct,'aria-label':'درصد مصرف '+s.name
+        });
+        var label=pct>0&&pct<0.1?'کمتر از ۰٫۱٪':pct<100&&pct>99.9?'بیش از ۹۹٫۹٪':Number(pct.toFixed(1))+'٪';
+        body.append(el('div','pw-quota-bar',[meter,el('bdi','',label)]));
+      }
+      var text=v.at?'گزارش سرویس‌دهنده · '+new Date(v.at*1000).toLocaleString('fa-IR',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+      if(v.problem==='offline')text=(text?text+' · ':'')+'دریافت اطلاعات تازه ممکن نشد.';
+      else if(!v.at)text=v.manual===false?'برای دریافت اطلاعات، اشتراک را به‌روزرسانی کن.':'سرویس‌دهنده اطلاعات مصرف را ارسال نکرد.';
+      else if(v.total===0)text+=' · سقف حجم اعلام نشده است.';
+      note.textContent=text;
+      refresh.hidden=v.manual===false;
+    }
+    async function load(force){
+      if(loading||!row.isConnected)return;
+      clearTimeout(clock);
+      loading=true;refresh.disabled=true;
+      note.textContent='در حال دریافت اطلاعات اشتراک…';
+      try{
+        var v=await manage({op:'usage',id:s.id,force:force});
+        for(var attempt=0;v.running&&attempt<22;attempt++){
+          if(attempt===0&&v.at){draw(v);note.textContent='در حال دریافت اطلاعات تازه…'}
+          await new Promise(function(done){setTimeout(done,1100)});
+          if(!row.isConnected)return;
+          v=await manage({op:'usage',id:s.id,poll:true});
+        }
+        if(!row.isConnected)return;
+        if(v.running)throw Error('timeout');
+        last=v;draw(v);
+      }catch(_){draw(Object.assign({},last,{problem:'offline'}))}
+      finally{
+        loading=false;refresh.disabled=false;
+        if(row.isConnected&&last.expire>0)clock=setTimeout(function tick(){
+          if(!row.isConnected||loading)return;
+          draw(last);clock=setTimeout(tick,60000);
+        },60000);
+      }
+    }
+    refresh.disabled=true;note.textContent='در صف دریافت اطلاعات…';
+    return {row:row,load:load};
+  }
   function subsPage(){
-    var subs=list(meta().subs);
+    var subs=list(meta().subs),queue=[];
     var all=btn('به‌روزرسانی همه',function(){refreshSub('all','تمام اشتراک‌ها')},'restart');
     all.disabled=!subs.length||busy||meta().job==='running';
     var block=el('section','rb-panel rb-top pw-subscriptions',[
@@ -508,13 +599,23 @@ function app(cfg,integrated,initial) {
       var updateOne=btn('به‌روزرسانی',function(){refreshSub(s.id,s.name)},'restart');
       updateOne.disabled=meta().job==='running';
       var interval=s.auto==='7'?'روزانه':s.auto==='8'?'دوره‌ای':s.auto?'هفتگی':'دستی';
-      var info=el('div','rb-pills',[tag(s.count+' سرور','blue'),tag(interval,'green'),s.traffic?tag(s.traffic):null,s.expires?tag(s.expires):null]);
+      var info=el('div','rb-pills',[tag(s.count+' سرور','blue'),tag(interval,'green')]);
       var editLink=btn('تغییر لینک',function(){subDialog(s)},'edit');
-      block.append(el('div','pw-subrow',[el('div','pw-subname',[el('bdi','',s.name),info]),
-        el('div','rb-actions',[updateOne,editLink,routeLink('تنظیم زمان‌بندی','node_subscribe_config/'+encodeURIComponent(s.id),'settings')])]));
+      var usage=planUsage(s);
+      queue.push(usage);
+      block.append(el('section','pw-subrow pw-plan',[
+        el('div','rb-flex',[el('div','pw-subname',[el('bdi','',s.name),info]),
+          el('div','rb-actions',[updateOne,editLink,routeLink('تنظیم زمان‌بندی','node_subscribe_config/'+encodeURIComponent(s.id),'settings')])]),
+        usage.row
+      ]));
     });
     if(!subs.length)block.append(el('p','rb-empty','هنوز اشتراکی اضافه نشده است.'));
     container.append(block);
+    async function next(){
+      while(block.isConnected&&queue.length)await queue.shift().load(false);
+    }
+    // A direct subscription URL mounts after the initial render. Limit work on the router.
+    if(queue.length)setTimeout(function(){next();next()},0);
   }
   function importLinks(){
     if(!ready())return;

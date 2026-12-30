@@ -4,6 +4,8 @@ All notable changes to **NiliaCore X28 Pro Suite** for **ZLT X28** & **ZLT X28 P
 
 ## Panel stable
 
+- Show provider-reported usage, total, remaining bytes and expiration per subscription. Refresh standard HTTPS account statistics independently and capture reports during regular scheduled updates.
+
 - Manage installed Xray and sing-box versions independently of global routing. Select recent official releases or enter a tag, verify ARM64 downloads and active configurations, then check service recovery after an update.
 
 - Offer explicit sing-box routing with Xray handling XHTTP and encrypted VLESS nodes. Keep strict single-engine checks for all other selections and retain this choice on subscription refresh.

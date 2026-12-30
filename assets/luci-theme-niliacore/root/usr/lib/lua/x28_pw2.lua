@@ -589,6 +589,8 @@ local function sub(c,q)
         need(not duplicate,"duplicate")
         need(c:set(app,q.id,"url",q.url),"write")
         c:delete(app,q.id,"md5")
+        c:delete(app,q.id,"expired_date")
+        c:delete(app,q.id,"rem_traffic")
         return q.id
     end
     c:foreach(app,"nodes",function(n) if (n.group or ""):lower()==q.name:lower() then duplicate=true end end)
@@ -681,5 +683,118 @@ function M.job(c,q)
     need(os.execute(cmd)==0,"io")
     return {started=true}
 end
+-- Account-wide byte counters come from the subscription provider. Keep these
+-- snapshots in RAM, separate from UCI and never send account URLs to the UI.
+local usageDir="/tmp/x28-sub-usage"
+local usageWorker="/usr/lib/lua/x28_pw2.lua"
+local function usagePath(s)
+    need(id(s[".name"]) and type(s.url)=="string","id")
+    if not fs.lstat(usageDir) then fs.mkdir(usageDir,"0700") end
+    local st=fs.lstat(usageDir)
+    need(st and st.type=="dir" and st.uid==0 and fs.chmod(usageDir,"0700"),"io")
+    -- Separate snapshots even when a subscription's URL is replaced in place.
+    return usageDir.."/"..s[".name"].."."..nixio.bin.crc32(s.url)
+end
+function M.usageCounters(headers)
+    local raw
+    for line in (headers or ""):gmatch("[^\r\n]+") do
+        line=line:lower()
+        if line:match("^http/%S+%s+%d+") then raw=nil end
+        raw=line:match("^subscription%-userinfo%s*:%s*(.+)$") or raw
+    end
+    if not raw then return nil end
+    local details={}
+    for field in raw:gmatch("[^;]+") do
+        local k,v=field:match("^%s*(%a+)%s*=%s*(.-)%s*$")
+        if k=="upload" or k=="download" or k=="total" or k=="expire" then
+            if not v:match("^%d+$") or #v>16 or tonumber(v)>9007199254740991 then return nil end
+            details[k]=tonumber(v)
+        end
+    end
+    if details.expire and details.expire>=1000000000000 then details.expire=math.floor(details.expire/1000) end
+    if details.expire and details.expire>253402300799 then details.expire=nil end
+    if not details.upload and not details.download and not details.total and not details.expire then return nil end
+    local used
+    if details.upload and details.download then
+        used=details.upload+details.download
+        if used>9007199254740991 then return nil end
+    end
+    return {used=used,total=details.total,expire=details.expire}
+end
+local function snapshot(path)
+    local raw=fs.readfile(path)
+    return raw and json.parse(raw) or {}
+end
+function M.recordUsage(s,headers)
+    local path=usagePath(s)
+    local v=headers and M.usageCounters(headers)
+    if not v then
+        v=headers and {} or snapshot(path)
+        v.error=headers and "missing" or "offline"
+    else v.at=os.time() end
+    v.checked=os.time()
+    local tmp=path..".new-"..nixio.getpid()
+    need(fs.writefile(tmp,json.stringify(v)) and fs.rename(tmp,path),"io")
+end
+local function canQuery(s)
+    local ua=s.user_agent or ""
+    return s.url:match("^https://[%w%.%-%[]") and #s.url<=4000 and not s.url:find('[%s%c"\\]')
+        and not s.url:match("^https://[^/]*@") and #ua<=512 and not ua:find('[%c"\\]')
+        and s.hwid~="1" and (not s.access_mode or s.access_mode=="auto" or s.access_mode=="")
+end
+local function queryUsage(s,path)
+    -- curl reads the URL and user-agent via stdin, not the process list.
+    -- Only the final response's status and quota header are collected.
+    local out=path..".reply-"..nixio.getpid()
+    local cmd="curl -q -gsfL --max-redirs 4 --connect-timeout 6 --max-time 18 --max-filesize 8388608 "..
+        "--proto '=https' --proto-redir '=https' -K - -o /dev/null "..
+        "-w '%{response_code}\\n%header{subscription-userinfo}' >"..out.." 2>/dev/null"
+    local p=need(io.popen(cmd,"w"),"io")
+    p:write('url = "',s.url,'"\n')
+    if s.user_agent and s.user_agent~="" and s.user_agent~="curl" then
+        p:write('user-agent = "',s.user_agent,'"\n')
+    end
+    p:close()
+    local reply=fs.readfile(out) or ""
+    fs.unlink(out)
+    local value=reply:match("^2%d%d\n([^\r\n]*)")
+    M.recordUsage(s,value and "Subscription-Userinfo: "..value or nil)
+end
+local function subById(k)
+    need(id(k),"id")
+    local s=require("uci").cursor():get_all(app,k)
+    need(s and s[".type"]=="subscribe_list" and s[".name"]==k,"id")
+    return s
+end
+function M.usage(q)
+    local s=subById(q.id)
+    local path=usagePath(s)
+    local lock=path..".busy"
+    local data=snapshot(path)
+    local age=os.time()-(data.checked or 0)
+    local pending=fs.lstat(lock,"mtime")
+    if pending and os.time()-pending>45 then fs.rmdir(lock);pending=nil end
+    local allowed=canQuery(s)
+    if allowed and not pending and not q.poll and
+        (age<0 or age>=(q.force==true and 3 or data.error and 60 or 300)) and fs.mkdir(lock,"0700") then
+        pending=true
+        local cmd="umask 077; /usr/bin/lua "..usageWorker.." quota "..q.id.." </dev/null >/dev/null 2>&1 &"
+        if os.execute(cmd)~=0 then fs.rmdir(lock);error("io",0) end
+    end
+    return {used=data.used,total=data.total,expire=data.expire,at=data.at,problem=data.error,running=not not pending,
+        manual=not not allowed}
+end
+if arg and arg[0]==usageWorker and arg[1]=="quota" then
+    local s=subById(arg[2])
+    local path=usagePath(s)
+    if fs.lstat(path..".busy","type")=="dir" then
+        if canQuery(s) then
+            local ok=pcall(queryUsage,s,path)
+            if not ok then pcall(M.recordUsage,s,nil) end
+        end
+        fs.rmdir(path..".busy")
+    end
+end
+
 function M.busy() return task()=="running" end
 return M

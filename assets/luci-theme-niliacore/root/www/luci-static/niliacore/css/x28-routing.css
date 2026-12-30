@@ -409,3 +409,36 @@
 .rb-app .pw-release-line select{width:100%;text-align:start}
 .rb-app .pw-version-form .rb-field small{font-weight:400;line-height:1.9}
 .rb-app .pw-version-form .rb-chip{direction:ltr;font-family:ui-monospace,monospace}
+/* Each provider has its own quota and expiration. */
+.rb-app .pw-subscriptions .pw-plan{display:block;padding:17px 18px 10px;margin-top:16px;border:1px solid #434343;border-radius:14px;background:#1d1d1d}
+.rb-app .pw-plan>.rb-flex{flex-wrap:wrap;gap:12px}
+.rb-app .pw-plan .pw-subname{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.rb-app .pw-plan .pw-subname>bdi{margin:0}
+.rb-app .pw-quota{margin-top:15px;border-top:1px solid #373737;padding-top:14px}
+.rb-app .pw-quota-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
+.rb-app .pw-quota-metric{display:flex;flex-direction:column;gap:6px;min-width:0}
+.rb-app .pw-quota-metric:not(:first-child){border-inline-start:1px solid #393939;padding-inline-start:20px}
+.rb-app .pw-quota-metric bdi{font-size:16px;font-weight:700;line-height:1.5;overflow-wrap:anywhere;color:#f3f5fc}
+.rb-app .pw-quota-metric.used bdi{color:#8acbff;font:700 19px/1.3 Arial,sans-serif}
+.rb-app .pw-quota-metric.pw-remaining bdi{color:#67e0ad}
+.rb-app .pw-quota-metric.near bdi{color:#ffc76e}
+.rb-app .pw-quota-metric.expired bdi{color:#ff7191}
+.rb-app .pw-quota-bar,.rb-app .pw-quota-foot{display:flex;align-items:center;gap:12px;justify-content:space-between;margin-top:12px}
+.rb-app .pw-quota-bar bdi{font-size:13px;font-weight:600;color:#e8ecf3;white-space:nowrap}
+.rb-app .pw-quota-bar progress{--fill:#64baff;flex:1;width:100%;min-width:0;height:8px;appearance:none;background:#383b43;color:var(--fill);border:0;border-radius:6px;overflow:hidden;margin:0}
+.rb-app .pw-quota-bar progress.near{--fill:#ffc76e}
+.rb-app .pw-quota-bar progress.expired{--fill:#fa4f78}
+.rb-app .pw-quota-bar progress::-webkit-progress-bar{background:#383b43}
+.rb-app .pw-quota-bar progress::-webkit-progress-value{background:var(--fill);border-radius:6px}
+.rb-app .pw-quota-bar progress::-moz-progress-bar{background:var(--fill);border-radius:6px}
+.rb-app .pw-quota-foot{flex-wrap:wrap;gap:8px}
+.rb-app .pw-quota-foot .rb-btn.pw-quota-refresh{min-height:33px;height:auto;padding:5px 10px;font-size:12px}
+.rb-app .pw-quota-foot .pw-quota-refresh[hidden]{display:none!important}
+@container rbview (max-width:800px){
+  .rb-app .pw-quota-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px}
+  .rb-app .pw-quota-metric:nth-child(n){padding:0;border:0}
+  .rb-app .pw-quota-metric:nth-child(3):last-child{grid-column:1/-1}
+  .rb-app .pw-subscriptions .pw-plan{padding:14px}
+  .rb-app .pw-plan .rb-actions{display:flex;flex-wrap:wrap;gap:6px}
+  .rb-app .pw-plan .rb-actions :is(.rb-btn,.rb-link){font-size:12px;padding:6px 9px}
+}

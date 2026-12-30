@@ -373,6 +373,7 @@ local function main()
     check(raw and #raw<54000,"size")
     local request=json.parse(raw)
     if cmd=="manage" and type(request)=="table" and request.op=="journal" then return manager.journal(request) end
+    if cmd=="manage" and type(request)=="table" and request.op=="usage" then return manager.usage(request) end
     if cmd=="manage" and type(request)=="table" and request.op=="versions" then return require("x28_versions").status() end
     check(fs.mkdir(tmp,"0700"),"locked")
     local ok,res=pcall(transact,cmd,request)

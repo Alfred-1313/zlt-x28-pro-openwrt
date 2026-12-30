@@ -4,7 +4,7 @@
 local fs=require "nixio.fs"
 local path="/usr/share/passwall2/subscribe.lua"
 local text=assert(fs.readfile(path))
-if text:find("X28_COMPAT_2",1,true) then print("guard present");return end
+if text:find("X28_USAGE_1",1,true) then print("guard present");return end
 local function inject(key,body)
     local a,b=text:find(key,1,true)
     assert(a and not text:find(key,b+1,true),"Unknown PassWall2 layout. No changes made.")
@@ -44,6 +44,7 @@ inject('update_lock:close()',[[if x28job then
 end
 update_lock:close()]])
 end
+if not text:find("X28_COMPAT_2",1,true) then
 -- Upgrade an existing v1 guard in place without patching the parser twice.
 inject('    local desired=uci_get("@global_subscribe[0]","x28_core")',[[
     -- X28_COMPAT_2
@@ -53,6 +54,14 @@ inject('    local desired=uci_get("@global_subscribe[0]","x28_core")',[[
 ]])
 inject('if (desired=="Xray" or desired=="sing-box") and n.type~=desired then',
     'if filter and not filter(n,desired,compat) then')
+end
+-- Also capture traffic for scheduled updates and custom subscription access modes.
+-- Failure to cache optional metadata must never break a normal subscription update.
+inject('local info = parse_clash_sub_info(headers)',[[
+local info = parse_clash_sub_info(headers)
+                        -- X28_USAGE_1
+                        pcall(function() require("x28_pw2").recordUsage(value,headers) end)
+]])
 local temp=path..".x28-new"
 assert(not fs.lstat(temp))
 assert(fs.writefile(temp,text))
