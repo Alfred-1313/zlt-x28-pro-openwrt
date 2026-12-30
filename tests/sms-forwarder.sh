@@ -33,6 +33,22 @@ sms_setup ''
 sms_setup ''
 [ "$(grep -cF -- '--sms-watch' "$dir/cron")" = 1 ]
 grep -q 'preserve this' "$dir/cron"
+# Use the actual cron entry point with a stub worker. It must return while
+# the worker is still busy so the next minute is not skipped by crond.
+cat >"$dir/launch" <<'STUB'
+dir=$2
+sms_watch() {
+	touch "$dir/started"
+	sleep 2
+	touch "$dir/finished"
+}
+STUB
+sed -n '/^case "/,$p' "$source_file" >> "$dir/launch"
+sh "$dir/launch" --sms-watch "$dir"
+sleep 1
+[ -e "$dir/started" ] && [ ! -e "$dir/finished" ] || exit 1
+sleep 2
+[ -e "$dir/finished" ]
 sms_once
 [ ! -f "$dir/out" ]
 echo '[{"dir":"in","time":1,"ids":[1],"text":"old"},{"dir":"out","time":2,"ids":[2],"text":"outgoing"},{"dir":"in","time":3,"ids":[3,4],"number":"sample","text":"سلام تست\nX28"}]' >"$dir/inbox"

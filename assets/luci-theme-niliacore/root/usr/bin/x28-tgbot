@@ -682,7 +682,9 @@ case "${1:-status}" in
 		sms_setup
 		;;
 	--sms-watch)
-		sms_watch
+		# BusyBox crond may still consider a 50s foreground job running at
+		# the next minute. Return now and let the bounded worker own lock 7.
+		sms_watch </dev/null >/dev/null 2>&1 &
 		;;
 	--tick)
 		load_cfg
