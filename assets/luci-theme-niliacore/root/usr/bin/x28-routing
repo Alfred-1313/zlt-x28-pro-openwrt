@@ -44,7 +44,7 @@ local function inspect(c)
                 table.insert(cfg.profiles,{id=id,core=v.type, name=v.remarks or id,group=v.shunt_group or "",fallback=v.default_node or "_direct", chained=not not v.default_proxy_tag})
             end
         elseif v[".type"] == "nodes" and v.protocol and v.protocol:sub(1,1) ~= "_" then
-            table.insert(cfg.nodes,{id=id,name=v.remarks or id,kind=v.type or "",protocol=v.protocol})
+            table.insert(cfg.nodes,manager.describe(v))
         elseif v[".type"] == "shunt_rules" then
             table.insert(rows,v)
         end
@@ -267,6 +267,19 @@ local function restart()
     return os.execute("/etc/init.d/passwall2 restart >/dev/null 2>&1")==0
 end
 
+-- A successful init script alone does not confirm the default ACL switched.
+local function running(core)
+    local seen=false
+    for _=1,24 do
+        local ok,state=pcall(manager.runtime)
+        local now=ok and state[core]
+        if now and seen then return true end
+        seen=now
+        require("nixio").nanosleep(0,250000000)
+    end
+    return false
+end
+
 local function transact(cmd,q)
     local cfg=guard(q)
     check(not manager.busy(),"running")
@@ -297,7 +310,14 @@ local function transact(cmd,q)
         replace(after)
         check(read(live)==before,"conflict")
         check(os.rename(staged,live),"io")
-        if (cmd=="switch" or (cmd=="manage" and (q.op=="core" or q.op=="logging" or q.op=="profile_core" or q.op=="repair") and cfg.enabled)) and not restart() then
+        local global=cmd=="manage" and q.op=="core"
+        local reload=cmd=="switch" or (cmd=="manage" and (global or q.op=="logging" or q.op=="repair") and cfg.enabled)
+        local function apply()
+            return restart() and (not global or running(q.core))
+        end
+        local ran,healthy=true,true
+        if reload then ran,healthy=pcall(apply) end
+        if not ran or not healthy then
             check(read(live)==after,"conflict")
             replace(before)
             check(os.rename(staged,live),"io")

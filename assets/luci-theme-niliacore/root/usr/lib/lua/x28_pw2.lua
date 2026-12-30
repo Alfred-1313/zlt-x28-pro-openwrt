@@ -21,16 +21,53 @@ local function hasguard()
     f:close()
     return tagged~=nil
 end
+-- UI metadata is deliberately lossy. A VLESS encryption string may carry key
+-- material, so never send it (or arbitrary configuration values) to the browser.
+local protocols={vless="VLESS",vmess="VMess",trojan="Trojan",shadowsocks="Shadowsocks",
+    shadowsocksr="ShadowsocksR",socks="SOCKS",http="HTTP",wireguard="WireGuard",
+    hysteria="Hysteria",hysteria2="Hysteria2",tuic="TUIC",naive="Naive",masque="MASQUE",
+    shadowtls="ShadowTLS",anytls="AnyTLS",ssh="SSH"}
+local shared={vless=true,vmess=true,trojan=true,shadowsocks=true,socks=true,http=true}
+local implicit_tls={hysteria=true,hysteria2=true,tuic=true,naive=true,masque=true,anytls=true}
+local function protected_vless(n)
+    return n.protocol=="vless" and n.encryption and n.encryption~="" and n.encryption~="none"
+end
+local function channel(n)
+    if n.tls=="1" or implicit_tls[n.protocol] then
+        return n.reality=="1" and "Reality" or "TLS"
+    end
+end
+local function security(n)
+    local layer=channel(n)
+    if layer then return layer end
+    if n.shadowtls=="1" or n.protocol=="shadowtls" then return "ShadowTLS" end
+    if protected_vless(n) then
+        if n.encryption:match("^mlkem768x25519plus[.]") then return "ML-KEM + X25519" end
+        return "VLESS Encryption"
+    end
+    local cipher
+    if n.protocol=="shadowsocks" or n.protocol=="shadowsocksr" then cipher=n.ss_method or n.method
+    elseif n.protocol=="vmess" then cipher=n.security end
+    if not cipher or cipher=="" or cipher=="none" or cipher=="auto" or cipher=="zero" or cipher=="plain" then return end
+    if #cipher<=48 and cipher:match("^[%w_%-]+$") then return cipher:upper() end
+end
+function M.describe(n)
+    return {id=n[".name"],name=n.remarks or n[".name"],protocol=protocols[n.protocol] or n.protocol,
+        security=security(n)}
+end
 local function repairable(n)
     return n and n[".type"]=="nodes" and n.type=="sing-box" and n.protocol=="vless"
         and (n.transport=="tcp" or n.transport=="raw") and n.tls~="1"
-        and n.encryption and n.encryption~="" and n.encryption~="none"
+        and protected_vless(n)
         and not n.to_node and not n.preproxy_node
 end
 local function unsupported(n,core)
     local proto=n.protocol or ""
     if proto=="_urltest" and core=="Xray" then return end
-    if proto=="_balancing" and core=="sing-box" then return "balancing" end
+    if proto=="_balancing" and core=="sing-box" then
+        if n.x28_urltest=="1" and n.balancingStrategy=="leastPing" then return end
+        return "balancing"
+    end
     if proto=="_shunt" then
         if core=="Xray" and n.invert=="1" then return "invert" end
         return
@@ -38,13 +75,20 @@ local function unsupported(n,core)
     if proto:sub(1,1)=="_" then return end
     local t=n.transport or "tcp"
     if core=="sing-box" and (t=="xhttp" or t=="splithttp" or t=="mkcp" or t=="kcp") then return t end
+    if core=="sing-box" and protected_vless(n) then return "encryption" end
     if n.type==core then return end
+    if n.tls=="1" then
+        if core=="sing-box" and (n.use_mldsa65Verify=="1" or (n.tls_CertByName or "")~="" or
+            (n.tls_pinSHA256 or "")~="" or n.cipherSuites or (n.reality_spiderX or "/")~="/") then return "tls_options" end
+        if core=="Xray" and (n.tls_certificate=="1" or n.tls_allowInsecure=="1" or n.tls_disable_sni=="1") then return "tls_options" end
+    end
+    if proto=="vmess" and core=="Xray" and (tonumber(n.alter_id or 0)~=0 or n.global_padding=="1" or n.authenticated_length=="1") then return "vmess_options" end
     if not names[n.type] then return n.type or "type" end
-    if not ({vless=true,vmess=true,trojan=true,shadowsocks=true})[proto] then return proto end
+    if not shared[proto] then return proto end
+    if proto=="socks" and (n.uot=="1" or n.tls=="1") then return "socks_options" end
     if t~="tcp" and t~="raw" and t~="ws" and t~="grpc" then return t end
     if (n.plugin and n.plugin~="" and n.plugin~="none") or n.shadowtls=="1" or n.mux=="1" or n.singbox_mux=="1" then return "plugin" end
     if core=="sing-box" and n.tcp_guise and n.tcp_guise~="none" and n.tcp_guise~="" then return "tcp_guise" end
-    if core=="sing-box" and n.protocol=="vless" and n.encryption and n.encryption~="" and n.encryption~="none" then return "encryption" end
 end
 local function issues(c,core)
     local blocked,virtual,used={},{},{}
@@ -58,7 +102,8 @@ local function issues(c,core)
         local reason=unsupported(n,core)
         if reason then blocked[#blocked+1]={name=n.remarks or n[".name"],reason=reason} end
         if (n.protocol or ""):sub(1,1)=="_" and n.protocol~="_shunt" and n.type~=core and
-           not (core=="Xray" and n.protocol=="_urltest") then
+           not (core=="Xray" and n.protocol=="_urltest") and
+           not (core=="sing-box" and n.protocol=="_balancing") then
             virtual[n[".name"]]=n
         end
     end)
@@ -146,6 +191,7 @@ function M.summary(c)
     end
     local groups={}
     c:foreach(app,"nodes",function(n)
+        if x.core~="" and n.type~=x.core and ((n.protocol or ""):sub(1,1)~="_" or n.protocol=="_shunt") then x.mixed=true end
         if repairable(n) then x.repairs[#x.repairs+1]={id=n[".name"],name=n.remarks or n[".name"]} end
         if n.group and n.add_mode=="2" then groups[n.group]=(groups[n.group] or 0)+1 end
     end)
@@ -276,6 +322,47 @@ function M.probe(n,q)
     return {id=q.id,ok=false,reason="busy"}
 end
 
+-- Check the native outbound itself. A SOCKS bridge or a generator silently
+-- dropping a security field cannot satisfy a global engine selection.
+local function check_output(n,core,out)
+    local function same(ok)
+        if not ok then error({error="compatibility",node=n[".name"]},0) end
+    end
+    local x=core=="Xray"
+    local proto=n.protocol
+    same(type(out)=="table" and (x and out.protocol or out.type)==
+        (x and proto=="hysteria2" and "hysteria" or proto))
+    if not shared[proto] then return end
+    local settings=x and out.settings or out
+    same(type(settings)=="table")
+    local stream=out.streamSettings or {}
+    local tls=out.tls or {}
+    local reality=tls.reality or {}
+    local level=x and (stream.security or "none") or
+        (tls.enabled and (reality.enabled and "reality" or "tls") or "none")
+    same(level==(channel(n) or "none"):lower())
+    if level~="none" then
+        local conf=x and (level=="reality" and stream.realitySettings or stream.tlsSettings) or tls
+        same(conf and (conf.serverName or conf.server_name or "")==(n.tls_serverName or ""))
+        if level=="reality" then
+            same((conf.publicKey or reality.public_key)==n.reality_publicKey)
+            same((conf.shortId or reality.short_id or "")==(n.reality_shortId or ""))
+        end
+    end
+    if proto=="socks" or proto=="http" then
+        same((settings.user or settings.username or "")==(n.username or ""))
+        same((settings.pass or settings.password or "")==(n.password or ""))
+    end
+    if proto=="trojan" or proto=="shadowsocks" then same(settings.password==n.password) end
+    if proto=="vless" or proto=="vmess" then same((settings.id or settings.uuid)==n.uuid) end
+    if protected_vless(n) then same(settings.encryption==n.encryption) end
+    if proto=="vless" and (n.tls=="1" or protected_vless(n)) then same((settings.flow or "")==(n.flow or "")) end
+    if proto=="vmess" then same((settings.security or "auto")==(n.security or "auto")) end
+    if proto=="shadowsocks" then
+        local method=n.ss_method or ""
+        same(settings.method==method or (x and settings.method==method:gsub("chacha20%-ietf%-","chacha20-")))
+    end
+end
 local function runcheck(c,core,dir,only)
     local saved=arg
     local rejected
@@ -288,8 +375,12 @@ local function runcheck(c,core,dir,only)
         c:foreach(app,"nodes",function(n)
             if (not only or n[".name"]==only) and (n.protocol or ""):sub(1,1)~="_" then
                 need(n.type==core,"mixed")
-                local out=util.gen_outbound("pw2check",n,"node"..tostring(#obs+1))
-                need(type(out)=="table","compatibility")
+                -- The native generators normalize their argument in place.
+                local copy={}
+                for k,v in pairs(n) do copy[k]=v end
+                local built,out=pcall(util.gen_outbound,"pw2check",copy,"node"..tostring(#obs+1))
+                if not built then error({error="compatibility",node=n[".name"]},0) end
+                check_output(n,core,out)
                 for k in pairs(out) do if k:sub(1,1)=="_" then out[k]=nil end end
                 obs[#obs+1]=out
                 ids[#obs]=n[".name"]
@@ -305,7 +396,11 @@ local function runcheck(c,core,dir,only)
         if rc~=0 then
             local diagnostic=fs.readfile(dir.."/verify.log") or ""
             local index=diagnostic:match("failed to build outbound config with tag[^%w]*node(%d+)")
-            if index then rejected=ids[tonumber(index)] end
+            local slot=diagnostic:match("outbounds%[(%d+)%]")
+            if index then rejected=ids[tonumber(index)] elseif slot then rejected=ids[tonumber(slot)+1] end
+            if rejected and diagnostic:find("vless without TLS",1,true) then
+                rejected={error="compatibility",node=rejected,reason="plain_vless"}
+            end
         end
         fs.unlink(path)
         return rc==0
@@ -314,64 +409,13 @@ local function runcheck(c,core,dir,only)
     NO_RUN=old_no_run
     fs.unlink(dir.."/verify.log")
     fs.unlink(dir.."/verify.json")
+    if not ok and type(code)=="table" and code.error=="compatibility" then error(code,0) end
+    if type(rejected)=="table" then error(rejected,0) end
     if rejected then error({error="compatibility",node=rejected},0) end
     need(ok and code,"compatibility")
 end
--- A profile can route with sing-box and let PassWall2 create a native
--- loopback SOCKS bridge for a selected Xray-only transport (and vice versa).
--- This is a separate operation from converting all saved servers.
-local function validate_profile(c,q,dir)
-    need(available(q.core) and id(q.id),"core")
-    local node=c:get_all(app,q.id)
-    local selected
-    c:foreach(app,"global",function(g) selected=selected or g.node end)
-    need(node and node.protocol=="_shunt" and selected==q.id,"inactive")
-    need(not coreNow(c) or coreNow(c)=="","mixed")
-    need(node.type~=q.core and not node.default_proxy_tag,"chain")
-    local used,wants={},{}
-    local function member(key)
-        if not key or key=="" or key:sub(1,1)=="_" or used[key] then return end
-        local n=c:get_all(app,key)
-        need(n and n.protocol and n.protocol:sub(1,1)~="_" and available(n.type),"incompatible")
-        runcheck(c,n.type,dir,key)
-        used[key]=true
-    end
-    member(node.default_node)
-    c:foreach(app,"shunt_rules",function(r)
-        local target=node[r[".name"]]
-        if r.group==node.shunt_group and target and target~="" then
-            member(target)
-            for _,k in ipairs({"domain_list","ip_list"}) do
-                for v in (r[k] or ""):gmatch("[^\r\n]+") do
-                    if v=="geosite:ir" or v=="geoip:ir" then wants[v:sub(1,-4)]=true end
-                end
-            end
-        end
-    end)
-    local config=generate(q.core,q.id,16478)
-    if q.core=="sing-box" then
-        local sets=(config.route or {}).rule_set or {}
-        for _,v in ipairs(sets) do
-            local key=(v.tag or ""):match("^(geo%a+)%-ir$")
-            if key=="geosite" or key=="geoip" then
-                local src=key=="geosite" and "geosite" or "geoip"
-                local path=dir.."/"..src.."-ir.srs"
-                need(os.execute("timeout 6 geoview -type "..src.." -action convert -input /usr/share/v2ray/"..src..".dat -list ir -lowmem=true -output "..path.." >/dev/null 2>&1")==0,"geo")
-                v.path=path
-                wants[src]=nil
-            end
-        end
-        need(not next(wants),"geo")
-    end
-    local path=dir.."/verify.json"
-    need(fs.writefile(path,json.stringify(config)),"io")
-    local check=q.core=="sing-box" and "/usr/bin/sing-box check -c " or "/usr/bin/xray run -test -c "
-    need(os.execute("XRAY_LOCATION_ASSET=/usr/share/v2ray timeout 9 "..check..path.." >/dev/null 2>&1")==0,"compatibility")
-    need(c:set(app,q.id,"type",q.core),"write")
-end
-
 local function repair_nodes(c,q,dir)
-    need(available("Xray") and coreNow(c)~="sing-box","core")
+    need(available("Xray") and (coreNow(c) or "")=="","core")
     need(type(q.ids)=="table" and #q.ids>=1 and #q.ids<=64,"invalid")
     for _,key in ipairs(q.ids) do
         need(id(key) and repairable(c:get_all(app,key)),"invalid")
@@ -385,7 +429,6 @@ local function migrate(c,q,dir)
     need(available(core),"core")
     need(hasguard(),"guard")
     need(#issues(c,core)==0,"incompatible")
-    if core=="sing-box" then c:foreach(app,"nodes",function(n)need(not repairable(n),"incompatible")end) end
     local found=false
     local rows={}
     c:foreach(app,nil,function(n) rows[#rows+1]=n end)
@@ -412,11 +455,20 @@ local function migrate(c,q,dir)
                     need(c:set(app,i,"useCustomProbeUrl","1"),"write")
                     need(c:set(app,i,"probeUrl",n.urltest_url),"write")
                 end
+                need(c:set(app,i,"x28_urltest","1"),"write")
                 need(c:set(app,i,"protocol","_balancing"),"write")
                 need(c:set(app,i,"type",core),"write")
-            elseif (n.protocol or ""):sub(1,1)~="_" and n.type~=core then
+            elseif core=="sing-box" and n.protocol=="_balancing" and n.x28_urltest=="1" then
+                if n.node_add_mode~="batch" then need(c:set(app,i,"urltest_node",n.balancing_node),"write") end
+                if n.probeInterval then need(c:set(app,i,"urltest_interval",n.probeInterval),"write") end
+                if n.useCustomProbeUrl=="1" and n.probeUrl then need(c:set(app,i,"urltest_url",n.probeUrl),"write") end
+                need(c:set(app,i,"protocol","_urltest"),"write")
+                need(c:set(app,i,"type",core),"write")
+            elseif (n.protocol or ""):sub(1,1)~="_" then
                 local t=n.transport or "tcp"
-                if t=="tcp" or t=="raw" then need(c:set(app,i,"transport",core=="Xray" and "raw" or "tcp"),"write") end
+                if shared[n.protocol] and (t=="tcp" or t=="raw") then
+                    need(c:set(app,i,"transport",core=="Xray" and "raw" or "tcp"),"write")
+                end
                 need(c:set(app,i,"type",core),"write")
             end
         end
@@ -500,7 +552,6 @@ function M.write(c,q,dir)
     need(task()~="running","running")
     local k
     if q.op=="core" or q.op=="precheck" then migrate(c,q,dir)
-    elseif q.op=="profile_core" then validate_profile(c,q,dir)
     elseif q.op=="repair" then repair_nodes(c,q,dir)
     elseif q.op=="logging" then logging(c,q)
     elseif q.op=="subscription" then k=sub(c,q)

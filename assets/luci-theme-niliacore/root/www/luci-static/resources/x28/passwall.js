@@ -170,7 +170,7 @@ function shortcuts(current){
   nav.append(details);return nav;
 }
 function styleLink(){
-  return el('link','',null,{rel:'stylesheet',href:'/luci-static/niliacore/css/x28-routing.css?v=stable-1'});
+  return el('link','',null,{rel:'stylesheet',href:'/luci-static/niliacore/css/x28-routing.css?v=stable-2'});
 }
 // The selected profile and the running core can differ during a restart.
 function runtimeStrip(scope){
@@ -191,16 +191,16 @@ function runtimeStrip(scope){
       });
     });
   }
-  var last,started=false;
+  var last,started=false,timer;
   async function check(){
     if(!strip.isConnected)return;
     if(!document.hidden){
       try{last=await call('runtime')}catch(e){last=null}
       paint(last);
     }
-    if(strip.isConnected)setTimeout(check,6000);
+    if(strip.isConnected)timer=setTimeout(check,6000);
   }
-  return {element:strip,sync:function(){
+  return {element:strip,refresh:function(){clearTimeout(timer);check()},sync:function(){
     if(!started){started=true;setTimeout(check,0)}
     if(last)paint(last);
   }};
@@ -351,6 +351,7 @@ function app(cfg,integrated,initial) {
     var res=await sendPrivate(JSON.stringify(Object.assign({version:cfg.version},q)));
     if(res&&res.error==='compatibility'&&res.node){
       var failed=cfg.nodes.find(function(n){return n.id===res.node});
+      if(failed&&res.reason==='plain_vless')throw Error('Xray برای «'+failed.name+'» با آدرس عمومی به TLS یا رمزنگاری VLESS نیاز دارد. تنظیمات قبلی حفظ شد.');
       if(failed)throw Error('هسته کانفیگ «'+failed.name+'» را نپذیرفت. آن را در مدیریت نودها بررسی کن. تنظیمات قبلی حفظ شد.');
     }
     if(!res||res.error)throw Error(errors[res&&res.error]||'ارتباط با ابزار مدیریت برقرار نشد.');
@@ -452,6 +453,7 @@ function app(cfg,integrated,initial) {
     }finally{
       busy=false;container.inert=false;if(modal)modal.querySelectorAll('button').forEach(function(b){b.disabled=false});
       if(!modal)render();
+      if(q.op==='core'||q.op==='repair')engines.refresh();
     }
   }
   function subDialog(old){
@@ -539,75 +541,61 @@ function app(cfg,integrated,initial) {
         secret:pass.value,method:method.value,tls:tls.checked,sni:sni.value.trim(),host:host.value.trim(),path:path.value,transport:transport.value,core:engine},
         'کانفیگ ذخیره شد. برای استفاده، سرور را انتخاب کن.');
     }
-    dialog('کانفیگ خالی',el('div','rb-form',[el('div','rb-pills',[tag(engine,'blue'),'هستهٔ فعلی برای فرم دستی']),
+    dialog('کانفیگ خالی',el('div','rb-form',[
       el('div','rb-grid',[field('نام کانفیگ',name),field('پروتکل',proto),field('آدرس سرور',addr),field('پورت',port)]),extra,
       el('small','','برای Reality، XHTTP و گزینه‌های پیشرفته از لینک کانفیگ یا ویرایشگر کامل نودها استفاده کن.'),err]),
       [btn('انصراف',dismiss),btn('ثبت کانفیگ',add,'save','rb-primary')]);name.focus();
   }
   function corePage(){
-    var m=meta(),cores=list(m.cores),chosen=m.core||draft.core||'Xray';
+    var m=meta(),cores=list(m.cores),active=m.mixed?'':m.core;
     var panel=el('section','rb-panel rb-top pw-cores',[
-       el('div','rb-flex',[el('h3','','هستهٔ روتینگ و سرورها'),tag(m.core?'همهٔ خروجی‌ها · '+m.core:'روتینگ · '+(draft.core||'نامشخص'),'green')]),
-       el('p','','هسته را انتخاب کن. حالت سازگار فقط روتینگ را تغییر می‌دهد. تبدیل کامل، سرورها و تنظیمات ورود از ساب را هم هماهنگ می‌کند.')]);
+      el('div','rb-flex',[el('h3','','هستهٔ همهٔ نودها'),tag(active?'انتخاب سراسری · '+active:m.mixed?'تنظیمات ناهماهنگ':'انتخاب سراسری انجام نشده',active?'green':'amber')]),
+      el('p','','هسته را انتخاب و تأیید کن تا همهٔ نودها، روتینگ و ورودی‌های جدید با همان هسته اجرا شوند. اگر یک نود ناسازگار باشد، تنظیمات قبلی حفظ می‌شود.')]);
     var cards=el('div','pw-corecards'),review=el('div','pw-review');
-    function draw(){
-      cards.replaceChildren();review.replaceChildren();
-      cores.forEach(function(c){
-        var n=list(c.blocked).length;
-        var b=btn(c.name,function(){chosen=c.name;draw()},null,'pw-corecard');
-        b.dataset.engine=c.name;
-        b.setAttribute('aria-pressed',String(c.name===chosen));
-        b.replaceChildren(el('span','pw-emblem',c.name==='Xray'?'X':'S'),el('span','',[el('bdi','',c.name),el('small','',n?n+' محدودیت تبدیل':'آمادهٔ بررسی')]),c.name===chosen?icon('check'):'');
-        cards.append(b);
-      });
-      engines.sync();
-      var item=cores.find(function(c){return c.name===chosen});
-      if(!item){review.append(el('p','','هستهٔ قابل انتخاب پیدا نشد.'));return}
-      var failed=list(item.blocked);
-      var apply=btn('اعمال هسته برای همه',function(){
-        if(!ready())return;
-        confirmBox('تغییر هسته به '+chosen,'کانفیگ‌ها قبل از ثبت بررسی می‌شوند. اگر تغییر موفق باشد و سرویس روشن باشد، PassWall2 دوباره راه‌اندازی می‌شود. ادامه می‌دهی؟',function(){action({op:'core',core:chosen},'هستهٔ کلی به '+chosen+' تغییر کرد.')},'تأیید و اجرا');
-      },'check','rb-primary');
-      apply.disabled=!!failed.length||!m.guard||busy||m.job==='running';
-      if(!m.guard)review.append(el('p','rb-error',errors.guard));
-      var bridges=failed.filter(function(v){return v.reason==='xhttp'||v.reason==='splithttp'});
-      var repairs=list(m.repairs);
-      var canRoute=!m.core&&selected()&&!draft.chained&&!blocked&&chosen!==draft.core;
-      if(chosen==='sing-box'&&bridges.length){
-        review.append(el('p','rb-copy','این نسخهٔ sing-box از XHTTP پشتیبانی نمی‌کند. در حالت سازگار، sing-box قوانین روتینگ را اجرا می‌کند و PassWall2 برای اتصال‌های XHTTP از Xray کمک می‌گیرد. مشخصات سرورها و اشتراک‌ها حفظ می‌شود.'));
-      }
-      if(canRoute){
-        var routeOnly=btn('مسیریابی با '+chosen,function(){
-          if(!ready())return;
-          confirmBox('تغییر هستهٔ روتینگ','فقط هستهٔ پروفایل فعال تغییر می‌کند. هر سرور با هستهٔ خودش متصل می‌شود. اگر سرویس روشن باشد، اتصال لحظه‌ای قطع می‌شود.',function(){
-            action({op:'profile_core',core:chosen,id:draft.id},'هستهٔ روتینگ به '+chosen+' تغییر کرد. سرورها حفظ شدند.');
-          },'تأیید مسیریابی');
-        },'route','pw-profile-core rb-primary');
-        review.append(el('div','rb-flex pw-repair',[el('div','',[el('strong','','حالت سازگار'),el('p','','هستهٔ هر کانفیگ حفظ می‌شود.')]),routeOnly]));
-      }
-      if(repairs.length){
-        var fix=btn('بررسی و اصلاح VLESS',function(){
-          if(!ready())return;
-          var body=el('div','rb-form',[el('p','','فقط موارد زیر با حفظ رمزنگاری به Xray منتقل می‌شوند. اگر حتی یک مورد تأیید نشود، تغییری ثبت نمی‌شود. در صورت روشن بودن سرویس، اتصال لحظه‌ای قطع می‌شود.')]);
-          repairs.forEach(function(v){body.append(el('bdi','pw-repair-name',v.name))});
-          dialog('اصلاح '+repairs.length+' کانفیگ VLESS',body,[btn('انصراف',dismiss),btn('تأیید اصلاح',function(){
-            action({op:'repair',ids:repairs.map(function(n){return n.id})},'کانفیگ‌ها برای Xray اصلاح شدند. پینگ واقعی را دوباره اجرا کن.');
-          },'check','rb-primary')]);
-        },'edit','pw-repair-btn');
-        fix.disabled=m.core==='sing-box'||!cores.some(function(c){return c.name==='Xray'});
-        review.append(el('div','rb-flex pw-repair',[el('div','',[el('strong','',repairs.length+' کانفیگ VLESS روی sing-box'),
-          el('p','','این کانفیگ‌ها تنظیمات رمزنگاری دارند که خروجی فعلی sing-box استفاده نمی‌کند. تغییر فقط پس از تأیید انجام می‌شود.')]),fix]));
-      }
+    var reasons={xhttp:'XHTTP',splithttp:'SplitHTTP',encryption:'رمزنگاری VLESS',tls_options:'تنظیمات TLS',vmess_options:'گزینه‌های VMess',
+      balancing:'گروه توازن بار',plugin:'افزونه یا چندگانه‌سازی',tcp_guise:'پوشش TCP'};
+    function chooseCore(c){
+      if(!ready())return;
+      var failed=list(c.blocked);
       if(failed.length){
-        var detail=el('details','pw-blocked');
-        detail.append(el('summary','',failed.length+' مورد برای تبدیل کامل به '+chosen+' محدودیت دارند'));
-        failed.forEach(function(v){detail.append(el('div','pw-subrow',[el('bdi','',v.name),tag(v.reason,'amber')]))});
-        review.append(detail);
-      }else review.append(el('p','rb-copy','برای تبدیل همهٔ خروجی‌ها، تنظیمات ابتدا با خود '+chosen+' بررسی می‌شوند. اگر هسته کانفیگی را نپذیرد، تغییر ذخیره نمی‌شود.'));
-      if(chosen==='sing-box'&&repairs.length)apply.disabled=true;
-      if(!apply.disabled||!canRoute)review.append(el('div','rb-actions pw-corefoot',[apply]));
+        var items=el('div','rb-form',[el('p','','این موارد با '+c.name+' سازگار نیستند. هیچ تغییری ثبت نشد.')]);
+        failed.forEach(function(v){items.append(el('div','pw-subrow',[el('bdi','',v.name),tag(reasons[v.reason]||v.reason,'amber')]))});
+        dialog('موارد ناسازگار با '+c.name,items,[btn('بستن',dismiss,null,'rb-primary')]);
+        return;
+      }
+      if(!m.guard){message(errors.guard,true);return}
+      confirmBox('انتخاب سراسری '+c.name,'خروجی هر '+cfg.nodes.length+' نود ابتدا بررسی می‌شود. پروتکل و تنظیمات امنیتی حفظ می‌شوند.'+
+        (cfg.enabled?' هنگام راه‌اندازی مجدد ممکن است اتصال چند ثانیه قطع شود.':' سرویس خاموش می‌ماند.'),function(){
+        action({op:'core',core:c.name},'هستهٔ همهٔ نودها به '+c.name+' تغییر کرد.');
+      },'تأیید و اجرا');
     }
-    panel.append(cards,review);container.append(panel);draw();
+    cores.forEach(function(c){
+      var n=list(c.blocked).length;
+      var b=btn(c.name,function(){chooseCore(c)},null,'pw-corecard');
+      b.dataset.engine=c.name;
+      b.setAttribute('aria-pressed',String(c.name===active));
+      b.replaceChildren(el('span','pw-emblem',c.name==='Xray'?'X':'S'),el('span','',[el('bdi','',c.name),
+        el('small','',n?'بررسی '+n+' مورد ناسازگار':c.name===active?'انتخاب سراسری':'انتخاب برای همه')]),c.name===active?icon('check'):'');
+      cards.append(b);
+    });
+    if(!cores.length)review.append(el('p','','هستهٔ قابل انتخاب پیدا نشد.'));
+    if(!m.guard)review.append(el('p','rb-error',errors.guard));
+    if(m.mixed)review.append(el('p','rb-copy','تنظیمات بعضی نودها تغییر کرده است. هستهٔ سراسری را دوباره انتخاب کن.'));
+    var repairs=list(m.repairs);
+    if(!m.core&&repairs.length){
+      var fix=btn('بررسی و اصلاح VLESS',function(){
+        if(!ready())return;
+        var body=el('div','rb-form',[el('p','','فقط موارد زیر با حفظ رمزنگاری به Xray منتقل می‌شوند. اگر حتی یک مورد تأیید نشود، تغییری ثبت نمی‌شود. در صورت روشن بودن سرویس، اتصال لحظه‌ای قطع می‌شود.')]);
+        repairs.forEach(function(v){body.append(el('bdi','pw-repair-name',v.name))});
+        dialog('اصلاح '+repairs.length+' کانفیگ VLESS',body,[btn('انصراف',dismiss),btn('تأیید اصلاح',function(){
+          action({op:'repair',ids:repairs.map(function(n){return n.id})},'کانفیگ‌ها برای Xray اصلاح شدند. پینگ واقعی را دوباره اجرا کن.');
+        },'check','rb-primary')]);
+      },'edit','pw-repair-btn');
+      fix.disabled=!cores.some(function(c){return c.name==='Xray'});
+      review.append(el('div','rb-flex pw-repair',[el('div','',[el('strong','',repairs.length+' کانفیگ VLESS روی sing-box'),
+        el('p','','این کانفیگ‌ها تنظیمات رمزنگاری دارند که خروجی فعلی sing-box استفاده نمی‌کند. تغییر فقط پس از تأیید انجام می‌شود.')]),fix]));
+    }
+    panel.append(cards,review);container.append(panel);engines.sync();
   }
   function selected(){return cfg.selected===draft.id}
   async function power(on){
@@ -745,7 +733,7 @@ function app(cfg,integrated,initial) {
     body.append(el('div','rb-flex pw-node-add',[el('h3','','مدیریت نودها'),el('div','rb-actions',[
       btn('کانفیگ خالی',manualNode,'add'),mode,pingAll,btn('ورود با لینک',importLinks,'servers')
     ])]));
-    var searchNode=input(nodeQuery,'جست‌وجوی سرور','نام، پروتکل یا هسته');searchNode.dir='auto';
+    var searchNode=input(nodeQuery,'جست‌وجوی سرور','نام، پروتکل یا رمزنگاری');searchNode.dir='auto';
     var grid=el('div','pw-node-grid'),visible=new Map();
     function choose(id){draft.fallback=id;render();markChanged()}
     body.append(el('div','rb-flex pw-node-tools',[el('div','pw-node-search',[icon('search'),searchNode]),
@@ -772,7 +760,7 @@ function app(cfg,integrated,initial) {
     };
     function drawServers(){
       grid.replaceChildren();visible.clear();
-      cfg.nodes.filter(function(n){return (n.name+' '+n.protocol+' '+n.kind).toLowerCase().includes(nodeQuery.trim().toLowerCase())}).forEach(function(n){
+      cfg.nodes.filter(function(n){return (n.name+' '+n.protocol+' '+(n.security||'')).toLowerCase().includes(nodeQuery.trim().toLowerCase())}).forEach(function(n){
         var chosen=n.id===draft.fallback;
         var b=btn(chosen?'انتخاب شده':'انتخاب',function(){choose(n.id)},chosen?'check':'servers',chosen?'pw-chosen':'');
         b.disabled=blocked||draft.chained||chosen;
@@ -785,7 +773,8 @@ function app(cfg,integrated,initial) {
         editNode.classList.add('pw-edit-node');
         grid.append(el('article','pw-node'+(chosen?' pw-selected':''),[
           el('div','pw-node-heading',[el('bdi','',n.name),editNode]),
-          el('div','rb-pills',[tag(n.kind,'blue'),tag(n.protocol,'violet'),result]),
+          el('div','rb-pills',[el('span','pw-node-type',[tag(n.protocol,'violet'),n.security?tag(n.security,'violet'):null],
+            {dir:'ltr','aria-label':'نوع'}),result]),
           el('div','pw-node-actions',[b,ping])
         ]));
       });

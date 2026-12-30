@@ -6,7 +6,8 @@ All notable changes to **NiliaCore X28 Pro Suite** for **ZLT X28** & **ZLT X28 P
 
 - Test saved nodes through a temporary loopback proxy using a verified HTTPS 204 request. Retain ICMP as a separate check.
 - Look up Iran list membership locally and add a Direct preset for the IR domain suffixes, GeoSite and GeoIP.
-- Allow optional routing-only core changes with the native PassWall2 bridge. Offer a confirmed repair for eligible VLESS configurations while preserving encryption.
+- Apply one engine to all saved nodes, routing profiles and imports. Validate native outbounds and preserve security settings. Reject incompatible changes together.
+- Show matching protocol and optional security badges on node cards. Keep live engine status in the header.
 - Combine the dashboard, optional login template and HTTPS helper in one rolling panel package.
 
 ## [v1.2.4] - 2026-12-30

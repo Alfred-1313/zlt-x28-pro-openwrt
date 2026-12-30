@@ -192,6 +192,8 @@
 .rb-app .pw-first input[type=checkbox]{accent-color:#e4003b;appearance:auto;width:16px;height:16px}
 .rb-app .pw-node-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(245px,100%),1fr));gap:10px}
 .rb-app .pw-node{display:grid;gap:12px;min-width:0;background:#1c1c1c;border:1px solid var(--rb-line);border-radius:11px;padding:14px;align-content:space-between}
+.rb-app .pw-node-type{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-width:0}
+.rb-app .pw-node-type .rb-chip:first-child{flex:none}
 .rb-app .pw-node-heading>bdi{min-width:0;font-size:14px;font-weight:600;overflow-wrap:anywhere}
 .rb-app .pw-node.pw-selected{border-color:#338660}
 .rb-app .pw-node .pw-chosen:disabled{color:#6ee299;background:#20372c;opacity:1}
@@ -277,7 +279,7 @@
 .rb-app .pw-id,.rb-app .pw-commands{min-width:0;max-width:100%}
 .rb-app .pw-name,.rb-app .pw-live{white-space:normal}
 
-.rb-app .pw-subrow,.rb-app .pw-node-add,.rb-app .pw-corefoot{padding:16px 2px;border-top:1px solid #414141;margin-top:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+.rb-app .pw-subrow,.rb-app .pw-node-add{padding:16px 2px;border-top:1px solid #414141;margin-top:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
 .rb-app .pw-node-add{border-top:0;border-bottom:1px solid #414141;margin:0 0 15px;padding-top:0}
 .rb-app .pw-subname,.rb-app .pw-review{min-width:0;overflow-wrap:anywhere}
 .rb-app .pw-subname>bdi{display:block;font-size:16px;font-weight:700;margin:0 0 6px}
