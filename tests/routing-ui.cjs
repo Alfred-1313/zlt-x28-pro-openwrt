@@ -9,7 +9,7 @@ const attach=footer.split('<script>').pop().split('</script>')[0].replace('{{ __
 const css=fs.readFileSync(base+'/luci-static/niliacore/css/x28-routing.css','utf8');
 const font=fs.readFileSync(base+'/luci-static/niliacore/fonts/vazirmatn-fa.woff2');
 const rule={network:'tcp,udp',out:'_direct',port:'',inbound:'',protocol:'',source:'',domain_list:'',ip_list:''};
-const data={manager:{repairs:[{id:'n1',name:'نمونه'}],logging:{level:'debug',enabled:true},core:'',job:'idle',guard:true,cores:[{name:'Xray',blocked:[]},{name:'sing-box',assist:true,blocked:[{name:'نمونه',reason:'xhttp'}]}],subs:[{id:'s1',name:'اشتراک اصلی',count:14,auto:'7'}]},enabled:true,selected:'profile',version:'version',nodes:[{id:'n1',name:'برلین',kind:'Xray',protocol:'VLESS'}],profiles:[
+const data={manager:{repairs:[{id:'n1',name:'نمونه'}],logging:{level:'debug',enabled:true},core:'',job:'idle',guard:true,cores:[{name:'Xray',blocked:[]},{name:'sing-box',assist:true,blocked:[{name:'نمونه',reason:'xhttp'}]}],routerZone:'UTC',routerOffset:'+0000',subs:[{id:'s1',name:'اشتراک اصلی',count:14,auto:'7',time:'0:00',boot:false,hours:2}]},enabled:true,selected:'profile',version:'version',nodes:[{id:'n1',name:'برلین',kind:'Xray',protocol:'VLESS'}],profiles:[
  {id:'profile',core:'Xray',name:'قوانین ایران',group:'IR',fallback:'n1',rules:[
    {...rule,id:'Example',remarks:'سایت‌های داخلی',domain_list:'domain:example.org\nfull:bank.example',ip_list:'192.0.2.0/24'},
    {...rule,id:'Block',remarks:'تبلیغات',out:'_blackhole',domain_list:'domain:ads.example',network:'tcp',port:'443'},
@@ -111,6 +111,11 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
         return {running:true,core:q.core,target:q.target,step:'queued'};
       }
       window.ops.push(q.op);
+      if(q.op==='schedule'){
+        window.savedCalendar=q;
+        for(const s of data.manager.subs)if(s.id===q.id||q.id==='all')Object.assign(s,{auto:q.mode,boot:q.boot,hours:q.hours,time:q.time});
+        data.version='schedule-v2';
+      }
       if(q.op==='logging'){data.manager.logging={level:q.level,enabled:q.enabled};data.version='logging-v2'}
       if(q.op==='subscription')data.manager.subs.push({name:q.name,count:0,id:'new'});
       if(q.op==='core'){
@@ -208,7 +213,25 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
     assert.match(await $('.pw-quota-metric:last-child').textContent(),/14 روز/);
     await click('تازه‌سازی مصرف');
     assert.equal(await $('.pw-quota .used bdi').textContent(),'25 GiB');
-    await shot('subs-'+width);await click('افزودن ساب');await click('فقط ذخیره');
+    await shot('subs-'+width);
+    assert.equal(await $('.pw-schedule-open').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(25, 101, 213)');
+    await click('به‌روزرسانی خودکار');
+    assert.equal(await page.getByLabel('ساعت مودم',{exact:true}).inputValue(),'00:00');
+    assert.match(await $('.pw-schedule-preview').textContent(),/03:30/);
+    assert(await $('.pw-apply-schedule').isDisabled());
+    await page.getByLabel('تکرار',{exact:true}).selectOption('weekly');
+    await page.getByLabel('روز هفته',{exact:true}).selectOption('6');
+    await page.getByLabel('ساعت مودم',{exact:true}).fill('23:40');
+    assert.match(await $('.pw-schedule-preview').textContent(),/یکشنبه.*03:10/);
+    await fits();await shot('schedule-'+width);
+    await page.getByLabel('تکرار',{exact:true}).selectOption('loop');
+    assert.equal(await $('.pw-schedule input[type=time]').count(),0);
+    assert.equal(await $('.pw-schedule-fields option').count(),24);
+    await page.getByLabel('تکرار',{exact:true}).selectOption('off');
+    assert.equal(await $('.pw-schedule-fields select').count(),0);
+    await $('.pw-onboot input').check();await click('انصراف');
+    assert(!await page.evaluate(()=>window.savedCalendar));
+    await click('افزودن ساب');await click('فقط ذخیره');
     assert(await $('dialog .rb-error').isVisible());await click('انصراف');
     await click('به‌روزرسانی همه');await click('انصراف');
     await tab('هسته');await fits();await shot('engines-'+width);
@@ -261,6 +284,24 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   await page.evaluate(()=>db.manager.subs.push({name:'اشتراک سوم',id:'over',count:3},{name:'بدون گزارش',id:'missing',count:1}));
   await tab('روتینگ');await tab('اشتراک‌ها');
   // The UI data is copied on reads. Load the extra fixtures via the normal refresh below.
+  await click('به‌روزرسانی خودکار');
+  await page.getByLabel('اشتراک',{exact:true}).selectOption('all');
+  await page.getByLabel('تکرار',{exact:true}).selectOption('loop');
+  await page.getByLabel('فاصلهٔ به‌روزرسانی',{exact:true}).selectOption('6');
+  await $('.pw-onboot input').check();
+  await $('.pw-apply-schedule').click();
+  await page.waitForFunction(()=>window.savedCalendar?.mode==='8');
+  assert.deepEqual(await page.evaluate(()=>[savedCalendar.id,savedCalendar.hours,savedCalendar.boot]),['all',6,true]);
+  await click('به‌روزرسانی خودکار');
+  await page.getByLabel('اشتراک',{exact:true}).selectOption('new');
+  assert.equal(await page.getByLabel('تکرار',{exact:true}).inputValue(),'loop');
+  await page.getByLabel('تکرار',{exact:true}).selectOption('weekly');
+  await page.getByLabel('روز هفته',{exact:true}).selectOption('0');
+  await page.getByLabel('ساعت مودم',{exact:true}).fill('11:05');
+  await $('.pw-apply-schedule').click();
+  await page.waitForFunction(()=>window.savedCalendar?.mode==='0');
+  assert.deepEqual(await page.evaluate(()=>[savedCalendar.id,savedCalendar.time,db.manager.subs[0].auto]),['new','11:05','8']);
+  console.log('Auto-update controls, Tehran day rollover, cancel, one and all saves passed');
   await click('به‌روزرسانی همه');await $('dialog .rb-primary').click();
   await tab('مدیریت نودها');await click('ورود با لینک');
   await $('dialog textarea').fill('vless://example.invalid');await click('وارد کردن');
@@ -292,7 +333,7 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   await $('.pw-node-search input').fill('Reality');assert.equal(await $('.pw-node').count(),1);
   await $('.pw-node-search input').fill('sing-box');assert.equal(await $('.pw-node').count(),0);
   await $('.pw-node-search input').fill('');
-  assert.deepEqual(await page.evaluate(()=>ops),['subscription','refresh','links','manual','core','refresh','core','core','core']);
+  assert.deepEqual(await page.evaluate(()=>ops),['subscription','schedule','schedule','refresh','links','manual','core','refresh','core','core','core']);
   console.log('Repeated global selection, runtime strip, independent protocol and security chips OK');
   await tab('روتینگ');
   assert(!await $('#native').isVisible());assert.equal(await $('#native input').inputValue(),'keep');

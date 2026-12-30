@@ -20,6 +20,7 @@ var svg = {
   edit:'m4 16 11-11 4 4L8 20l-5 1zM14 6l4 4M16 4l1-1a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3l-1 1',
   remove:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7',
   copy:'M8 8h12v13H8zM4 16H3V3h12v1', up:'m6 14 6-6 6 6',down:'m6 10 6 6 6-6',
+  clock:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M12 6v6l4 2',
   restart:'M20 11a8 8 0 1 0-2 7M20 4v7h-7',save:'M4 3h13l4 4v14H3V3zM8 3v6h8V3M7 21v-8h10v8',
   search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6', route:'M3 7h17l-4-4M21 17H4l4 4',
   servers:'M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6', test:'M14 2 4 14h7l-1 8 10-12h-7z', ping:'M3 12h4l2-6 4 12 2-6h6',
@@ -120,6 +121,7 @@ function testRoute(p,raw,network,port,geo){
   return {out:p.fallback,uncertain:uncertain};
 }
 var errors={
+  schedule:'ساعت یا فاصلهٔ به‌روزرسانی معتبر نیست.',
   version:'شمارهٔ نسخه باید مانند v1.14.11 یا v26.11.9 باشد.',same_version:'همین نسخه از قبل نصب است.',missing:'نسخهٔ فعلی هسته قابل تشخیص نیست.',
   no_release:'این نسخه در مخزن رسمی پیدا نشد.',no_asset:'فایل ARM64 سازگار با مودم برای این نسخه پیدا نشد.',
   no_digest:'این انتشار هش رسمی SHA-256 ندارد. نصب انجام نشد.',checksum:'فایل با هش رسمی مطابقت نداشت. نصب متوقف شد.',
@@ -587,25 +589,118 @@ function app(cfg,integrated,initial) {
     refresh.disabled=true;note.textContent='در صف دریافت اطلاعات…';
     return {row:row,load:load};
   }
+  var scheduleDays=['یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه','شنبه'];
+  function scheduleClock(s){
+    var t=String(s.time||'0:00');
+    return /^\d:\d\d$/.test(t)?'0'+t:t;
+  }
+  function scheduleLabel(s){
+    if(s.auto==='8')return 'هر '+s.hours+' ساعت';
+    if(!s.auto)return s.boot?'فقط هنگام روشن شدن':'دستی';
+    return (s.auto==='7'?'روزانه':scheduleDays[+s.auto]+'‌ها')+' · '+scheduleClock(s);
+  }
+  function tehranClock(time,day){
+    var offset=/^([+-])(\d\d)(\d\d)$/.exec(meta().routerOffset||'');
+    if(!offset||!/^\d\d:\d\d$/.test(time))return '';
+    var east=(offset[1]==='-'?-1:1)*(+offset[2]*60+ +offset[3]);
+    var date=new Date();
+    var instant=Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate(),+time.slice(0,2),+time.slice(3));
+    if(day!=='')instant+=(+day-date.getUTCDay())*86400000;
+    try{
+      var parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(instant-east*60000));
+      function value(k){return parts.find(function(p){return p.type===k}).value}
+      var weekday=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(value('weekday'));
+      return (day!==''?scheduleDays[weekday]+'، ':'')+value('hour')+':'+value('minute')+' به وقت تهران';
+    }catch(_){return ''}
+  }
+  function scheduleDialog(subs){
+    if(!ready()||!subs.length)return;
+    var opts=subs.map(function(s){return [s.id,s.name]});
+    if(subs.length>1)opts.push(['all','همهٔ اشتراک‌ها']);
+    var who=select(opts,subs[0].id,'اشتراک');
+    var mode=select([['off','خاموش'],['daily','روزانه'],['weekly','هفتگی'],['loop','هر چند ساعت']],'off','تکرار');
+    var day=select([6,0,1,2,3,4,5].map(function(i){return [String(i),scheduleDays[i]]}),'6','روز هفته');
+    var hours=select(Array.from({length:24},function(_,i){return [String(i+1),'هر '+(i+1)+' ساعت']}),'2','فاصلهٔ به‌روزرسانی');
+    var time=el('input','',null,{type:'time',dir:'ltr',step:60,'aria-label':'ساعت مودم'});
+    var boot=el('input','',null,{type:'checkbox'});
+    var fields=el('div','pw-schedule-fields'),preview=el('div','pw-schedule-preview',null,{'aria-live':'polite'});
+    var err=el('p','rb-error',null,{role:'alert'});
+    var submit=btn('ذخیره و اعمال',function(){
+      var q=payload();
+      if(['daily','weekly'].includes(mode.value)&&(!q.time||!time.checkValidity())){
+        err.textContent=errors.schedule;time.focus();return;
+      }
+      action(q,cfg.enabled?'زمان‌بندی اشتراک ذخیره و اعمال شد.':'زمان‌بندی ذخیره شد و با روشن شدن PassWall2 اجرا می‌شود.');
+    },'check','pw-blue pw-apply-schedule');
+    function payload(){
+      var kind=mode.value;
+      var q={op:'schedule',id:who.value,mode:kind==='weekly'?day.value:kind==='loop'?'8':kind==='daily'?'7':'',boot:boot.checked};
+      if(kind==='loop')q.hours=+hours.value;
+      if(kind==='weekly'||kind==='daily')q.time=time.value;
+      return q;
+    }
+    function previewSchedule(){
+      var q=payload(),clock=mode.value==='weekly'||mode.value==='daily';
+      var selected=subs.filter(function(s){return q.id==='all'||s.id===q.id});
+      err.textContent='';
+      preview.replaceChildren();
+      if(clock){
+        var local=tehranClock(time.value,mode.value==='weekly'?day.value:'');
+        preview.append(el('strong','',local||'زمان بر اساس ساعت مودم است.'));
+      }else if(mode.value==='loop'){
+        preview.append(el('strong','','فاصله از زمان شروع سرویس محاسبه می‌شود.'));
+      }else{
+        preview.append(el('strong','',boot.checked?'فقط یک بار پس از روشن شدن مودم':'به‌روزرسانی فقط به‌صورت دستی انجام می‌شود.'));
+      }
+      if(q.id==='all')preview.append(el('span','','برنامهٔ انتخابی جایگزین زمان‌بندی هر '+selected.length+' اشتراک می‌شود.'));
+      var same=selected.every(function(s){
+        return (s.auto||'')===q.mode&&!!s.boot===q.boot&&(!clock||scheduleClock(s)===q.time)&&(mode.value!=='loop'||s.hours===q.hours);
+      });
+      submit.disabled=same||busy||clock&&!time.value;
+    }
+    function editFields(){
+      fields.replaceChildren();
+      if(mode.value==='weekly')fields.append(field('روز هفته',day));
+      if(mode.value==='loop')fields.append(field('فاصلهٔ به‌روزرسانی',hours));
+      if(mode.value==='daily'||mode.value==='weekly')fields.append(field('ساعت مودم'+(meta().routerZone?' ('+meta().routerZone+')':''),time));
+      previewSchedule();
+    }
+    function loadTarget(){
+      var s=subs.find(function(item){return item.id===who.value})||subs[0];
+      mode.value=s.auto==='8'?'loop':s.auto==='7'?'daily':s.auto?'weekly':'off';
+      day.value=mode.value==='weekly'?s.auto:'6';
+      hours.value=String(s.hours||2);time.value=scheduleClock(s);boot.checked=!!s.boot;
+      editFields();
+    }
+    who.onchange=loadTarget;mode.onchange=editFields;
+    time.oninput=time.onchange=day.onchange=hours.onchange=boot.onchange=previewSchedule;
+    var body=el('div','rb-form pw-schedule',[
+      field('اشتراک',who),field('تکرار',mode),fields,
+      el('label','pw-onboot',[boot,'هنگام روشن شدن مودم یک بار به‌روز شود']),
+      preview,el('small','',cfg.enabled?'با ذخیره، PassWall2 دوباره راه‌اندازی می‌شود و ممکن است اتصال چند ثانیه قطع شود.':'PassWall2 خاموش است. زمان‌بندی پس از روشن شدن سرویس اجرا می‌شود.'),err
+    ]);
+    loadTarget();
+    dialog('به‌روزرسانی خودکار اشتراک‌ها',body,[btn('انصراف',dismiss),submit]);
+  }
   function subsPage(){
     var subs=list(meta().subs),queue=[];
     var all=btn('به‌روزرسانی همه',function(){refreshSub('all','تمام اشتراک‌ها')},'restart');
-    all.disabled=!subs.length||busy||meta().job==='running';
+    var automatic=btn('به‌روزرسانی خودکار',function(){scheduleDialog(subs)},'clock','pw-blue pw-schedule-open');
+    automatic.disabled=all.disabled=!subs.length||busy||meta().job==='running';
     var block=el('section','rb-panel rb-top pw-subscriptions',[
       el('div','rb-flex',[el('div','',[el('h3','','اشتراک‌ها'),el('small','','برای اضافه کردن سرورهای یک ارائه‌دهنده، لینک ساب را وارد کن.')]),
-      el('div','rb-actions',[all,btn('افزودن ساب',function(){subDialog()},'add','rb-primary')])])
+      el('div','rb-actions',[automatic,all,btn('افزودن ساب',function(){subDialog()},'add','rb-primary')])])
     ]);
     subs.forEach(function(s){
       var updateOne=btn('به‌روزرسانی',function(){refreshSub(s.id,s.name)},'restart');
       updateOne.disabled=meta().job==='running';
-      var interval=s.auto==='7'?'روزانه':s.auto==='8'?'دوره‌ای':s.auto?'هفتگی':'دستی';
-      var info=el('div','rb-pills',[tag(s.count+' سرور','blue'),tag(interval,'green')]);
+      var info=el('div','rb-pills',[tag(s.count+' سرور','blue'),tag(scheduleLabel(s),s.auto||s.boot?'green':''),s.auto&&s.boot?tag('هنگام روشن شدن'):null]);
       var editLink=btn('تغییر لینک',function(){subDialog(s)},'edit');
       var usage=planUsage(s);
       queue.push(usage);
       block.append(el('section','pw-subrow pw-plan',[
         el('div','rb-flex',[el('div','pw-subname',[el('bdi','',s.name),info]),
-          el('div','rb-actions',[updateOne,editLink,routeLink('تنظیم زمان‌بندی','node_subscribe_config/'+encodeURIComponent(s.id),'settings')])]),
+          el('div','rb-actions',[updateOne,editLink,routeLink('تنظیمات پیشرفته','node_subscribe_config/'+encodeURIComponent(s.id),'settings')])]),
         usage.row
       ]));
     });

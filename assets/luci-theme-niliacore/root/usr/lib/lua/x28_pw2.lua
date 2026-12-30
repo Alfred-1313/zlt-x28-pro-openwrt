@@ -229,6 +229,8 @@ function M.summary(c)
             x.cores[#x.cores+1]={name=k,blocked=blocked,assist=can_assist(k,blocked)}
         end
     end
+    x.routerOffset=os.date("%z")
+    x.routerZone=os.date("%Z")
     local groups={}
     c:foreach(app,"nodes",function(n)
         if x.core~="" and n.type~=target(n,x.core,x.compat) and ((n.protocol or ""):sub(1,1)~="_" or n.protocol=="_shunt") then x.mixed=true end
@@ -239,7 +241,8 @@ function M.summary(c)
         if id(s[".name"]) then
             local name=s.remark or s[".name"]
             x.subs[#x.subs+1]={id=s[".name"],name=name,count=groups[name] or 0,
-              auto=s.update_week_mode or "", expires=s.expired_date or "", traffic=s.rem_traffic or ""}
+              auto=s.update_week_mode or "", time=s.update_time_mode or "0:00",
+              hours=tonumber(s.update_interval_mode) or 2, boot=s.boot_update=="1", expires=s.expired_date or "", traffic=s.rem_traffic or ""}
         end
     end)
     return x
@@ -634,12 +637,83 @@ local function manual(c,q,dir)
     runcheck(c,k,dir,key)
     return key
 end
+-- Use PassWall2's own scheduler. 0..6 are cron weekdays (Sunday first),
+-- 7 is daily, 8 is the task loop, and an absent option disables recurrence.
+local function schedule(c,q)
+    local mode=q.mode
+    need(type(mode)=="string" and (mode=="" or mode:match("^[0-8]$")),"schedule")
+    need(type(q.boot)=="boolean" and id(q.id),"schedule")
+    local clock,hours
+    if mode=="8" then
+        need(type(q.hours)=="number" and q.hours%1==0 and q.hours>=1 and q.hours<=24,"schedule")
+        hours=tostring(q.hours)
+    elseif mode~="" then
+        need(type(q.time)=="string" and q.time:match("^%d%d:[0-5]%d$") and tonumber(q.time:sub(1,2))<24,"schedule")
+        clock=tonumber(q.time:sub(1,2))..q.time:sub(3)
+    end
+    local keys={}
+    c:foreach(app,"subscribe_list",function(s)
+        if q.id=="all" or s[".name"]==q.id then
+            need(id(s[".name"]),"id")
+            keys[#keys+1]=s[".name"]
+        end
+    end)
+    need(#keys>0,"id")
+    for _,key in ipairs(keys) do
+        local function set(option,value)
+            if value and value~="" then need(c:set(app,key,option,value),"write")
+            elseif c:get(app,key,option)~=nil then need(c:delete(app,key,option),"write") end
+        end
+        set("update_week_mode",mode)
+        set("update_time_mode",clock)
+        set("update_interval_mode",hours)
+        set("boot_update",q.boot and "1" or "0")
+    end
+end
+
+function M.scheduleApplied(c,q)
+    local cron=fs.readfile("/etc/crontabs/root")
+    if not cron then return false end
+    local matches={}
+    for line in cron:gmatch("[^\n]+") do
+        local minute,hour,day,ids=line:match("^%s*(%d+)%s+(%d+)%s+%*%s+%*%s+([%d%*]+)%s+.-lua%s+/usr/share/passwall2/subscribe%.lua%s+start%s+([%w_,]+)%s+cron")
+        if ids then
+            for key in ids:gmatch("[%w_]+") do
+                local when=string.format("%02d:%02d",tonumber(hour),tonumber(minute))
+                matches[key]=matches[key] and "duplicate" or day.."/"..when
+            end
+        end
+    end
+    local count,ok=0,true
+    c:foreach(app,"subscribe_list",function(s)
+        local key=s[".name"]
+        if q.id=="all" or q.id==key then
+            count=count+1
+            local expected
+            if q.mode~="" and q.mode~="8" then expected=(q.mode=="7" and "*" or q.mode).."/"..q.time end
+            if matches[key]~=expected then ok=false end
+        end
+    end)
+    if count==0 or not ok then return false end
+    if q.mode=="8" then
+        for pid in fs.dir("/proc") do
+            if pid:match("^%d+$") then
+                local args=fs.readfile("/proc/"..pid.."/cmdline") or ""
+                if args:find("/usr/share/passwall2/tasks.sh\0",1,true) then return true end
+            end
+        end
+        return false
+    end
+    return q.mode=="" or os.execute("/bin/busybox pidof crond >/dev/null 2>&1")==0
+end
+
 function M.write(c,q,dir)
     need(task()~="running","running")
     local k,warnings
     if q.op=="core" or q.op=="precheck" then warnings=migrate(c,q,dir)
     elseif q.op=="repair" then repair_nodes(c,q,dir)
     elseif q.op=="logging" then logging(c,q)
+    elseif q.op=="schedule" then schedule(c,q)
     elseif q.op=="subscription" then k=sub(c,q)
     elseif q.op=="manual" then k=manual(c,q,dir)
     else error("invalid",0) end

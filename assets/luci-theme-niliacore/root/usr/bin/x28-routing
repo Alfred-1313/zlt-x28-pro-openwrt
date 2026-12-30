@@ -314,9 +314,18 @@ local function transact(cmd,q)
         check(read(live)==before,"conflict")
         check(os.rename(staged,live),"io")
         local global=cmd=="manage" and q.op=="core"
-        local reload=cmd=="switch" or (cmd=="manage" and (global or q.op=="logging" or q.op=="repair") and cfg.enabled)
+        local calendar=cmd=="manage" and q.op=="schedule"
+        local reload=cmd=="switch" or (cmd=="manage" and (global or calendar or q.op=="logging" or q.op=="repair") and cfg.enabled)
         local function apply()
-            return restart() and (not global or running(q.core))
+            if not restart() or (global and not running(q.core)) then return false end
+            if calendar then
+                for _=1,8 do
+                    if manager.scheduleApplied(uci.cursor(),q) then return true end
+                    require("nixio").nanosleep(0,250000000)
+                end
+                return false
+            end
+            return true
         end
         local ran,healthy=true,true
         if reload then ran,healthy=pcall(apply) end

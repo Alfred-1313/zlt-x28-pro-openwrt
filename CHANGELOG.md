@@ -4,6 +4,8 @@ All notable changes to **NiliaCore X28 Pro Suite** for **ZLT X28** & **ZLT X28 P
 
 ## Panel stable
 
+- Set daily, weekly, hourly and boot-time subscription updates from the subscriptions tab. Use native PassWall2 scheduling and show Tehran time alongside the router clock.
+
 - Show provider-reported usage, total, remaining bytes and expiration per subscription. Refresh standard HTTPS account statistics independently and capture reports during regular scheduled updates.
 
 - Manage installed Xray and sing-box versions independently of global routing. Select recent official releases or enter a tag, verify ARM64 downloads and active configurations, then check service recovery after an update.
