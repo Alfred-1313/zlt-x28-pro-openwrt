@@ -8,13 +8,15 @@ sh -n "$source_file"
 mkdir "$dir/state"
 sed -e '/^case "/,$d' -e "s|/tmp/x28-tgbot|$dir/state|g" \
     -e "s|/usr/sbin/x28-sms|$dir/reader|g" \
-    -e "s|/etc/crontabs/root|$dir/cron|g" "$source_file" > "$dir/lib"
+    -e "s|/etc/crontabs/root|$dir/cron|g" \
+    -e "s|uci -q get network.lan.ipaddr|echo 192.168.33.1|g" "$source_file" > "$dir/lib"
 . "$dir/lib"
 cat >"$dir/reader" <<'READER'
 #!/bin/sh
 case "$1" in
  poll) exit 0 ;;
  list) cat "$(dirname "$0")/inbox" ;;
+ contacts) echo '[{"number":"09120000000","name":"نام <نمونه> & تست"}]' ;;
  *) exit 1 ;;
 esac
 READER
@@ -22,7 +24,7 @@ chmod +x "$dir/reader"
 load_cfg() { ENABLED=$enabled; ALERT_SMS=1; BOT_TOKEN=dummy; CHAT_ID=111; HOST=demo; }
 pidof() { return 0; }
 crontab() { cp "$1" "$dir/cron"; }
-tg_send() {
+sms_send() {
 	[ ! -e "$dir/fail" ] || return 1
 	printf '%s\n' "$1" >> "$dir/out"
 }
@@ -51,14 +53,22 @@ sleep 2
 [ -e "$dir/finished" ]
 sms_once
 [ ! -f "$dir/out" ]
-echo '[{"dir":"in","time":1,"ids":[1],"text":"old"},{"dir":"out","time":2,"ids":[2],"text":"outgoing"},{"dir":"in","time":3,"ids":[3,4],"number":"sample","text":"سلام تست\nX28"}]' >"$dir/inbox"
+echo '[{"dir":"in","time":1,"ids":[1],"text":"old"},{"dir":"out","time":2,"ids":[2],"text":"outgoing"},{"dir":"in","time":3,"ids":[3,4],"number":"+989120000000","text":"سلام تست\nX28 & <b>"}]' >"$dir/inbox"
 touch "$dir/fail"
 if sms_once; then exit 1; fi
 [ ! -e "$dir/out" ]
 rm "$dir/fail"
 sms_once
 sms_once
-[ "$(grep -c 'سلام تست X28' "$dir/out")" = 1 ]
+[ "$(wc -l < "$dir/out")" -eq 1 ]
+lua -e '
+local p=require("luci.jsonc").parse(io.read("*l"))
+assert(p.chat_id=="111" and p.parse_mode=="HTML")
+assert(p.text=="<blockquote><b>+989120000000</b></blockquote>\n\n<blockquote><b>نام &lt;نمونه&gt; &amp; تست</b></blockquote>\n\nسلام تست\nX28 &amp; &lt;b&gt;")
+local r=p.reply_markup.inline_keyboard[1]
+assert(#r==2 and r[1].text=="کپی پیام" and r[1].copy_text.text=="سلام تست\nX28 & <b>")
+assert(r[2].text=="ارسال پیام" and r[2].url=="https://192.168.33.1/cgi-bin/luci/admin/services/telephony/messages?to=%2B989120000000")
+' <"$dir/out"
 ! grep -Eq 'old|outgoing' "$dir/out"
 echo 'bad input' >"$dir/inbox"
 if sms_once; then exit 1; fi
@@ -66,6 +76,31 @@ echo '[{"dir":"in","time":3,"ids":[3,4],"text":"duplicate"},{"dir":"in","time":4
 sms_once
 [ "$(grep -c new-message "$dir/out")" = 1 ]
 ! grep -q duplicate "$dir/out"
+lua -e '
+local j=require("luci.jsonc")
+local messages={}
+for i,n in ipairs({"Bank","3000","09121111111","00989120000000","+9890003919"}) do
+	messages[i]={dir="in",time=10+i,id=i,number=n,text=i==1 and string.rep("ی",255).."✨\nپایان" or "پیام"}
+end
+print(j.stringify(messages))
+' >"$dir/inbox"
+sms_once
+sms_once
+tail -n +3 "$dir/out" | lua -e '
+local count=0
+for line in io.lines() do
+	local p=require("luci.jsonc").parse(line)
+	count=count+1
+	assert(p.text:find(count==4 and "نام &lt;نمونه&gt;" or "بدون نام",1,true))
+	local r=p.reply_markup.inline_keyboard[1]
+	if count==1 then
+		assert(#r==2 and r[1].copy_text.text==string.rep("ی",255).."✨" and r[2].copy_text.text=="\nپایان")
+	elseif count==3 or count==4 then
+		assert(#r==2 and r[2].url:find("?to=%2B98912",1,true))
+	else assert(#r==1 and r[1].copy_text.text=="پیام") end
+end
+assert(count==5)
+'
 enabled=0
 sms_setup ''
 ! grep -q 'sms-watch' "$dir/cron"

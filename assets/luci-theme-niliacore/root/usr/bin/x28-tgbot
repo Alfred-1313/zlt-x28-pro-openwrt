@@ -52,6 +52,16 @@ pw2_info() {
 	fi
 }
 
+tg_transfer() {
+	# Supply the same SMS payload on each attempt (including SOCKS fallback).
+	# Keep the bot URL and message contents out of command-line arguments.
+	if [ -n "$sms_request" ]; then
+		printf '%s\n' "$sms_request" | curl "$@" --config -
+	else
+		curl "$@"
+	fi
+}
+
 tg_curl() {
 	# Routes through PassWall 2 automatically:
 	# 1. If PassWall 2 localhost_proxy=1 is running, normal curl transparently uses PassWall 2 TPROXY.
@@ -60,21 +70,21 @@ tg_curl() {
 	pw2_info
 	if [ "$PW2_RUN" = "1" ] && [ "$PW2_LPROXY" = "1" ]; then
 		printf 'passwall2-tproxy' > "${STATE_DIR}/last_route" 2>/dev/null
-		if curl -4 -fsS --connect-timeout 6 --max-time "$max_t" "$@"; then
+		if tg_transfer -4 -fsS --connect-timeout 6 --max-time "$max_t" "$@"; then
 			return 0
 		fi
 		if [ "$PW2_SOCKS_READY" = "1" ]; then
 			printf 'passwall2-socks5' > "${STATE_DIR}/last_route" 2>/dev/null
-			curl -4 -fsS --connect-timeout 6 --max-time "$max_t" --socks5-hostname "127.0.0.1:${PW2_SOCKS_PORT}" "$@" && return 0
+			tg_transfer -4 -fsS --connect-timeout 6 --max-time "$max_t" --socks5-hostname "127.0.0.1:${PW2_SOCKS_PORT}" "$@" && return 0
 		fi
 		return 1
 	elif [ "$PW2_RUN" = "1" ] && [ "$PW2_SOCKS_READY" = "1" ]; then
 		printf 'passwall2-socks5' > "${STATE_DIR}/last_route" 2>/dev/null
-		curl -4 -fsS --connect-timeout 6 --max-time "$max_t" --socks5-hostname "127.0.0.1:${PW2_SOCKS_PORT}" "$@" && return 0
+		tg_transfer -4 -fsS --connect-timeout 6 --max-time "$max_t" --socks5-hostname "127.0.0.1:${PW2_SOCKS_PORT}" "$@" && return 0
 		return 1
 	else
 		printf 'direct' > "${STATE_DIR}/last_route" 2>/dev/null
-		curl -4 -fsS --connect-timeout 6 --max-time "$max_t" "$@"
+		tg_transfer -4 -fsS --connect-timeout 6 --max-time "$max_t" "$@"
 	fi
 }
 
@@ -334,13 +344,22 @@ sms_schedule() {
 	fi
 }
 
+sms_send() {
+	local sms_request resp
+	case "$API_BASE$BOT_TOKEN" in *[!a-zA-Z0-9:./_-]*) return 1;; esac
+	sms_request=$(printf 'url = "%s/bot%s/sendMessage"\ndata-binary = "%s"\n' \
+		"$API_BASE" "$BOT_TOKEN" "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')")
+	resp=$(tg_curl -H 'Content-Type: application/json' 2>/dev/null) || return 1
+	[ "$(printf '%s' "$resp" | jsonfilter -e '@.ok' 2>/dev/null)" = true ]
+}
+
 # Keep just the identities of incoming messages. The initial snapshot is a
 # baseline; subsequent IDs are acknowledged only after Telegram accepts them.
 sms_scan() {
-	local seen="$STATE_DIR/sms_seen_v2" records status id sender text
+	local seen="$STATE_DIR/sms_seen_v2" records status id payload
 	[ -x /usr/sbin/x28-sms ] || return 1
 	/usr/sbin/x28-sms poll >/dev/null 2>&1 || return 1
-	records=$(/usr/sbin/x28-sms list 2>/dev/null | SEEN_FILE="$seen" SEED="$1" lua -e '
+	records=$(/usr/sbin/x28-sms list 2>/dev/null | SEEN_FILE="$seen" SEED="$1" SMS_CHAT="$CHAT_ID" lua -e '
 local jsonc = require("luci.jsonc")
 local raw = io.read("*a") or ""
 local list = jsonc.parse(raw)
@@ -356,6 +375,89 @@ end
 local function clean(s)
 	return tostring(s or ""):gsub("[%c]+", " ")
 end
+local function html(s)
+	return (s:gsub("&","&amp;"):gsub("<","&lt;"):gsub(">","&gt;"))
+end
+local function dial(raw)
+	local n = tostring(raw or ""):gsub("[%s()%-]", "")
+	if n:match("^00989%d+$") then n = "+"..n:sub(3) end
+	if n:match("^989%d+$") and #n == 12 then n = "+"..n end
+	if n:match("^09%d+$") and #n == 11 then n = "+98"..n:sub(2) end
+	return n
+end
+local function read(cmd)
+	local p = io.popen(cmd)
+	if not p then return "" end
+	local s = p:read("*a")
+	p:close()
+	return s or ""
+end
+local contacts, origin
+local function load_context()
+	if contacts then return end
+	contacts = {}
+	local ok, data = pcall(jsonc.parse,read("/usr/sbin/x28-sms contacts 2>/dev/null"))
+	if ok and type(data) == "table" then
+		for _,c in ipairs(data) do
+			if type(c) == "table" then
+				local key = dial(c.number)
+				local name = clean(c.name):match("^%s*(.-)%s*$")
+				if key ~= "" and name ~= "" then contacts[key] = name end
+			end
+		end
+	end
+	local ip = read("uci -q get network.lan.ipaddr 2>/dev/null"):match("^(%d+%.%d+%.%d+%.%d+)")
+	if ip then
+		local a,b,c,d = ip:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+		a,b,c,d = tonumber(a),tonumber(b),tonumber(c),tonumber(d)
+		if b<256 and c<256 and d<256 and (a==10 or (a==172 and b>=16 and b<=31) or (a==192 and b==168)) then
+			origin = "https://"..ip.."/cgi-bin/luci/admin/services/telephony/messages?to="
+		end
+	end
+end
+local function can_reply(n)
+	if n:match("^%+98") then return #n == 13 and n:match("^%+989%d+$") end
+	return #n>=9 and #n<=16 and n:match("^%+[1-9]%d+$")
+end
+-- Telegram limits a copy_text button to 256 characters. Never truncate
+-- a long SMS or break a UTF-8 character at a button boundary.
+local function buttons(text,number)
+	local parts,rows = {},{}
+	local start,count = 1,0
+	for pos in text:gmatch("()[%z\1-\127\194-\244]") do
+		if count == 256 then
+			parts[#parts+1] = text:sub(start,pos-1)
+			start,count = pos,0
+		end
+		count = count+1
+	end
+	parts[#parts+1] = text:sub(start)
+	for i,part in ipairs(parts) do
+		if i%2 == 1 then rows[#rows+1] = {} end
+		local row = rows[#rows]
+		local title = #parts==1 and "کپی پیام" or ("کپی پیام "..i.."/"..#parts)
+		row[#row+1] = {text=title,copy_text={text=part}}
+	end
+	if origin and can_reply(number) then
+		if #parts>1 then rows[#rows+1] = {} end
+		local row = rows[#rows]
+		row[#row+1] = {text="ارسال پیام",url=origin..number:gsub("^%+","%%2B")}
+	end
+	return {inline_keyboard=rows}
+end
+local function message(m,text)
+	load_context()
+	local sender = clean(m.number or m.from or m.sender):match("^%s*(.-)%s*$")
+	local number = dial(sender)
+	local function quote(s)
+		return "<blockquote><b>"..html(s).."</b></blockquote>\n\n"
+	end
+	local header = quote(sender~="" and sender or "شماره نامشخص")..quote(contacts[number] or "بدون نام")
+	return jsonc.stringify({
+		chat_id=os.getenv("SMS_CHAT"), parse_mode="HTML", disable_web_page_preview=true,
+		text=header..html(text), reply_markup=buttons(text,number)
+	})
+end
 for _,m in ipairs(list) do
 	if m.dir == "in" then
 		local ids = type(m.ids) == "table" and table.concat(m.ids, ",") or ""
@@ -366,10 +468,9 @@ for _,m in ipairs(list) do
 			if seed or seen[id] then
 				keep[#keep+1] = id
 			else
-				local sender = clean(m.number or m.from or m.sender)
-				local text = clean(m.text or m.body)
+				local text = tostring(m.text or m.body or ""):gsub("\r\n?","\n"):gsub("%z","")
 				if text ~= "" then
-					print(id.."\t"..(sender ~= "" and sender or "?").."\t"..text)
+					print(id.."\t"..message(m,text))
 				end
 			end
 		end
@@ -382,9 +483,9 @@ assert(os.rename(path..".tmp",path))
 ' 2>/dev/null) || return 1
 	[ -n "$records" ] || return 0
 	status=0
-	while IFS="$(printf '\t')" read -r id sender text; do
-		[ -n "$id" ] && [ -n "$text" ] || continue
-		if tg_send "$(printf "[SMS on %s]\nFrom: %s\n%s" "$HOST" "$sender" "$text")"; then
+	while IFS="$(printf '\t')" read -r id payload; do
+		[ -n "$id" ] && [ -n "$payload" ] || continue
+		if sms_send "$payload"; then
 			printf '%s\n' "$id" >> "$seen" || return 1
 			date +%s > "$STATE_DIR/sms_last_sent"
 		else
