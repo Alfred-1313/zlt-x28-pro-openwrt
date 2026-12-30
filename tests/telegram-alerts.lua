@@ -5,6 +5,11 @@ local e={quota=true,client=true,failover=true,wan=true,temp=true}
 local now=1780000000
 local changed=tg.advance({up=true,ip="192.0.2.1"},e,{up=true,ip="192.0.2.2"},now)
 assert(#changed.pending==1 and changed.pending[1].text:find("192.0.2.2",1,true))
+local hot=tg.advance({},e,{temp=61,limit=60},now)
+hot=tg.advance(hot,e,{temp=61,limit=60},now+119)
+assert(#hot.pending==1)
+hot=tg.advance(hot,e,{temp=61,limit=60},now+120)
+assert(#hot.pending==2)
 local function update(s,x,offset)
 	return tg.advance(j.parse(j.stringify(s)),e,x,now+(offset or 0))
 end

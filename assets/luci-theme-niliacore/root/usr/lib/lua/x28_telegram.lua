@@ -2,6 +2,7 @@
 -- are always text, even when they contain markup or control characters.
 local j = require("luci.jsonc")
 local M = {}
+local TEMP_ALERT_COOLDOWN = 120
 
 local function html(s)
 	return (s:gsub("&","&amp;"):gsub("<","&lt;"):gsub(">","&gt;"))
@@ -234,7 +235,7 @@ function M.advance(s,enabled,x,now)
 		s.node=x.node
 	end
 	if not enabled.temp then s.hot=nil
-	elseif x.temp and x.temp>=x.limit and (not s.hot or now-s.hot>=1800 or now<s.hot) then
+	elseif x.temp and x.temp>=x.limit and (not s.hot or now-s.hot>=TEMP_ALERT_COOLDOWN or now<s.hot) then
 		emit("temp",{temp=x.temp,limit=x.limit})
 		s.hot=now
 	end
