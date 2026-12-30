@@ -12,6 +12,7 @@ EXTRAS = {
     "extras/panel_https.py": BASE / "scripts/panel_https.py",
     "extras/panel-login-fa.md": BASE / "docs/panel-login-fa.md",
     "extras/routing-fa.md": BASE / "docs/routing-fa.md",
+    "extras/x28_tgbot.default": ROOT / "etc/config/x28_tgbot",
 }
 FILES = (
     "usr/bin/x28-routing",
@@ -27,7 +28,6 @@ FILES = (
     "www/luci-static/niliacore/css/niliacore.css",
     "usr/lib/lua/x28_versions.lua",
     "usr/lib/lua/x28_vpn.lua",
-    "etc/config/x28_tgbot",
     "usr/bin/x28-tgbot",
     "usr/share/luci/menu.d/luci-app-x28-suite.json",
     "usr/share/rpcd/acl.d/luci-app-x28-suite.json",

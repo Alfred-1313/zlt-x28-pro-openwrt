@@ -314,41 +314,145 @@ end
 	done
 }
 
-check_alerts() {
-	# 1. New incoming SIM SMS OTP forwarding
-	if [ "$ALERT_SMS" = "1" ] && [ -x /usr/sbin/x28-sms ]; then
-		/usr/sbin/x28-sms poll >/dev/null 2>&1 || true
-		local sms_seen="${STATE_DIR}/sms_seen"
-		/usr/sbin/x28-sms list 2>/dev/null | SEEN_FILE="$sms_seen" lua -e '
+# The full suite already runs --tick. Panel-only installs need an SMS-only
+# schedule; do not turn on remote Telegram commands or other alerts here.
+SMS_JOB='* * * * * /usr/bin/x28-tgbot --sms-watch >/dev/null 2>&1 # x28-sms-forward'
+sms_enabled() {
+	[ "$ENABLED" = 1 ] && [ "$ALERT_SMS" = 1 ] && [ -n "$BOT_TOKEN" ] && [ -n "$CHAT_ID" ]
+}
+
+has_full_tick() {
+	grep -Eq '^[[:space:]]*[^#[:space:]][^#]*/usr/bin/x28-tgbot[[:space:]]+--tick([[:space:]]|$)' "$1"
+}
+
+sms_schedule() {
+	if ! sms_enabled; then echo off
+	elif ! pidof crond >/dev/null 2>&1; then echo missing
+	elif has_full_tick /etc/crontabs/root; then echo suite
+	elif grep -Fqx "$SMS_JOB" /etc/crontabs/root 2>/dev/null; then echo sms
+	else echo missing
+	fi
+}
+
+# Keep just the identities of incoming messages. The initial snapshot is a
+# baseline; subsequent IDs are acknowledged only after Telegram accepts them.
+sms_scan() {
+	local seen="$STATE_DIR/sms_seen_v2" records status id sender text
+	[ -x /usr/sbin/x28-sms ] || return 1
+	/usr/sbin/x28-sms poll >/dev/null 2>&1 || return 1
+	records=$(/usr/sbin/x28-sms list 2>/dev/null | SEEN_FILE="$seen" SEED="$1" lua -e '
 local jsonc = require("luci.jsonc")
-local sf = os.getenv("SEEN_FILE")
-local list = jsonc.parse(io.read("*a") or "")
-if type(list) ~= "table" then os.exit(0) end
-local seen = {}
-local f = io.open(sf, "r")
-local first_run = (f == nil)
+local raw = io.read("*a") or ""
+local list = jsonc.parse(raw)
+if not raw:match("^%s*%[") or type(list) ~= "table" then os.exit(1) end
+local path = os.getenv("SEEN_FILE")
+local f = io.open(path, "r")
+local seed = not f or os.getenv("SEED") == "seed"
+local seen, scanned, keep = {}, {}, {}
 if f then
-	for l in f:lines() do seen[l] = true end
+	for line in f:lines() do seen[line] = true end
 	f:close()
 end
-local w = io.open(sf .. ".tmp", "w")
-for _, m in ipairs(list) do
-	if m.dir ~= "out" then
-		local id = (type(m.ids) == "table" and #m.ids > 0) and table.concat(m.ids, ",")
-			or tostring(m.id or ((m.time or m.date or "") .. ":" .. (m.number or m.from or "")))
-		if w then w:write(id, "\n") end
-		if not first_run and not seen[id] then
-			local from = tostring(m.number or m.from or m.sender or "?")
-			local body = tostring(m.text or m.body or ""):gsub("[\r\n]+", " "):sub(1, 300)
-			print(from .. "\t" .. body)
+local function clean(s)
+	return tostring(s or ""):gsub("[%c]+", " ")
+end
+for _,m in ipairs(list) do
+	if m.dir == "in" then
+		local ids = type(m.ids) == "table" and table.concat(m.ids, ",") or ""
+		if ids == "" then ids = tostring(m.id or "") end
+		local id = tostring(m.time or 0)..":"..clean(ids)
+		if not scanned[id] then
+			scanned[id] = true
+			if seed or seen[id] then
+				keep[#keep+1] = id
+			else
+				local sender = clean(m.number or m.from or m.sender)
+				local text = clean(m.text or m.body)
+				if text ~= "" then
+					print(id.."\t"..(sender ~= "" and sender or "?").."\t"..text)
+				end
+			end
 		end
 	end
 end
-if w then w:close(); os.rename(sf .. ".tmp", sf) end
-' 2>/dev/null | while IFS="$(printf '\t')" read -r s_from s_body; do
-			[ -n "$s_body" ] && tg_send "$(printf "[SMS on %s]\nFrom: %s\n%s" "$HOST" "$s_from" "$s_body")"
-		done
+local w = assert(io.open(path..".tmp", "w"))
+for _,id in ipairs(keep) do assert(w:write(id,"\n")) end
+assert(w:close())
+assert(os.rename(path..".tmp",path))
+' 2>/dev/null) || return 1
+	[ -n "$records" ] || return 0
+	status=0
+	while IFS="$(printf '\t')" read -r id sender text; do
+		[ -n "$id" ] && [ -n "$text" ] || continue
+		if tg_send "$(printf "[SMS on %s]\nFrom: %s\n%s" "$HOST" "$sender" "$text")"; then
+			printf '%s\n' "$id" >> "$seen" || return 1
+			date +%s > "$STATE_DIR/sms_last_sent"
+		else
+			status=1
+		fi
+	done <<SMS_RECORDS
+$records
+SMS_RECORDS
+	return "$status"
+}
+
+sms_once() (
+	umask 077
+	flock -n 8 || exit 0
+	load_cfg
+	sms_enabled || exit 0
+	if sms_scan; then
+		date +%s > "$STATE_DIR/sms_last_ok"
+	else
+		date +%s > "$STATE_DIR/sms_last_error"
+		exit 1
 	fi
+) 8>"$STATE_DIR/sms.lock"
+
+sms_setup() (
+	umask 077
+	flock 8 || exit 1
+	load_cfg
+	local cron=/etc/crontabs/root tmp="$STATE_DIR/cron.next" want=0
+	trap 'rm -f "$tmp" "$STATE_DIR/cron.base"' EXIT
+	if sms_enabled; then
+		pidof crond >/dev/null 2>&1 || exit 1
+		if [ "$1" = seed ] || [ ! -f "$STATE_DIR/sms_seen_v2" ]; then
+			sms_scan seed || exit 1
+		fi
+		if [ ! -f "$cron" ] || ! has_full_tick "$cron"; then want=1; fi
+	else
+		rm -f "$STATE_DIR/sms_seen_v2"
+	fi
+	if [ -f "$cron" ]; then
+		[ ! -L "$cron" ] || exit 1
+		cp "$cron" "$STATE_DIR/cron.base" || exit 1
+		awk -v job="$SMS_JOB" '$0 != job' "$cron" > "$tmp" || exit 1
+	else
+		: > "$tmp"
+	fi
+	if [ "$want" = 1 ]; then printf '%s\n' "$SMS_JOB" >> "$tmp"; fi
+	if [ -f "$cron" ] && cmp -s "$tmp" "$cron"; then exit 0; fi
+	if [ ! -f "$cron" ] && [ "$want" = 0 ]; then exit 0; fi
+	if [ -f "$cron" ]; then cmp -s "$STATE_DIR/cron.base" "$cron" || exit 1; fi
+	crontab "$tmp" || exit 1
+	[ "$(sms_schedule)" != missing ]
+) 8>"$STATE_DIR/sms.lock"
+
+sms_watch() (
+	flock -n 7 || exit 0
+	local end=$(( $(date +%s) + 58 ))
+	while :; do
+		load_cfg
+		sms_enabled || break
+		sms_once
+		[ $(( $(date +%s) + 10 )) -lt "$end" ] || break
+		sleep 10
+	done
+) 7>"$STATE_DIR/sms-watch.lock"
+
+check_alerts() {
+	if sms_enabled; then sms_once; fi
 
 	# 2. SIM Quota warning / critical alerts (once per billing cycle per threshold)
 	if [ "$ALERT_QUOTA" = "1" ]; then
@@ -541,6 +645,7 @@ print(jsonc.stringify({
 cmd_status() {
 	load_cfg
 	pw2_info
+	TG_SCHEDULE="$(sms_schedule)" \
 	TG_EN="$ENABLED" TG_HAS_TOK="$( [ -n "$BOT_TOKEN" ] && echo 1 || echo 0 )" TG_CHAT="$CHAT_ID" \
 	TG_API="$API_BASE" TG_SMS="$ALERT_SMS" TG_QUOTA="$ALERT_QUOTA" TG_WAN="$ALERT_WAN" \
 	TG_FAIL="$ALERT_FAILOVER" TG_TEMP="$ALERT_TEMP" TG_CLI="$ALERT_CLIENT" TG_TH="$TEMP_TH" \
@@ -548,6 +653,7 @@ cmd_status() {
 local jsonc = require("luci.jsonc")
 print(jsonc.stringify({
 	enabled = os.getenv("TG_EN") == "1",
+	sms_schedule = os.getenv("TG_SCHEDULE"),
 	has_token = os.getenv("TG_HAS_TOK") == "1",
 	chat_id = os.getenv("TG_CHAT") or "",
 	api_base = os.getenv("TG_API") or "https://api.telegram.org",
@@ -571,6 +677,12 @@ case "${1:-status}" in
 		;;
 	--check)
 		cmd_check
+		;;
+	--sms-setup)
+		sms_setup
+		;;
+	--sms-watch)
+		sms_watch
 		;;
 	--tick)
 		load_cfg
@@ -633,6 +745,12 @@ case "${1:-status}" in
 				exit 1
 			fi
 		fi
+		load_cfg
+		reset_sms=
+		if ! sms_enabled || [ "$cid" != "$CHAT_ID" ] || [ "$api" != "$API_BASE" ] ||
+		   { [ "$tok" != "__KEEP__" ] && [ "$tok" != "$BOT_TOKEN" ]; }; then
+			reset_sms=seed
+		fi
 		echo "$th" | grep -Eq '^[0-9]+$' || th=82
 		uci -q set x28_tgbot.main=settings
 		uci -q set "x28_tgbot.main.enabled=$en"
@@ -646,8 +764,9 @@ case "${1:-status}" in
 		uci -q set "x28_tgbot.main.alert_temp=$a_t"
 		uci -q set "x28_tgbot.main.alert_new_client=$a_c"
 		uci -q set "x28_tgbot.main.temp_threshold=$th"
-		uci -q commit x28_tgbot
+		uci -q commit x28_tgbot || exit 1
 		chmod 600 /etc/config/x28_tgbot 2>/dev/null || true
+		sms_setup "$reset_sms" || { echo '{"error":"sms_schedule_failed"}'; exit 1; }
 		cmd_status
 		;;
 	*)

@@ -87,8 +87,13 @@ return view.extend({
 
 	_handleSave: function() {
 		if (this._busy) return;
-		this._busy = true;
 		var tok = this._tokIn.value.trim();
+		if (this._enChk.checked && this._aSms.checked &&
+				((!tok && !this._hasToken) || !/^-?[1-9][0-9]*$/.test(this._chatIn.value.trim()))) {
+			this._toast('برای فوروارد پیامک، توکن ربات و Chat ID عددی معتبر لازم است.', 'warning', 5500);
+			return;
+		}
+		this._busy = true;
 		if (!tok && this._hasToken) tok = '__KEEP__';
 		var args = [
 			'--save',
@@ -108,12 +113,20 @@ return view.extend({
 			this._busy = false;
 			try {
 				var st = JSON.parse(r.stdout || '{}');
+				if (st.error === 'sms_schedule_failed' || st.sms_schedule === 'missing') {
+					this._toast('تنظیمات ذخیره شد، اما بررسی خودکار پیامک راه نیفتاد. وضعیت سرویس cron و پیامک مودم را بررسی کنید.', 'danger', 7000);
+					return;
+				}
+				if (r.code !== 0 || typeof st.enabled !== 'boolean') throw new Error();
 				this._hasToken = !!st.has_token;
 				if (this._hasToken) {
 					this._tokIn.value = '';
 					this._tokIn.placeholder = _('Saved (leave blank to keep current token)');
 				}
-			} catch (e) {}
+			} catch (e) {
+				this._toast('ذخیرهٔ تنظیمات ربات تأیید نشد. Chat ID و نشانی API را بررسی کنید.', 'danger', 6500);
+				return;
+			}
 			this._toast(_('Telegram Bot & Alert settings saved (config protected 0600).'), 'info', 4500);
 		}, this)).catch(L.bind(function(err) {
 			this._busy = false;

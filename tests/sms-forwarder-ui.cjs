@@ -8,6 +8,9 @@ const build = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'build_routi
 if (!menu['admin/services/telegram'] || menu['admin/services/telegram'].title !== 'اس ام اس فوروارد تلگرام') throw new Error('Telegram SMS forwarder menu title missing');
 if (menu['admin/services/telegram'].order !== 25 || menu['admin/services/telegram'].action.path !== 'x28_suite/telegram') throw new Error('SMS Forwarder menu placement missing');
 const label = menu['admin/services/telegram'].title;
+if (!build.includes('"extras/x28_tgbot.default"') || /^\s*"etc\/config\/x28_tgbot",/m.test(build))
+  throw new Error('Panel updates must preserve Telegram settings');
+if (!page.includes('sms_schedule_failed') || !page.includes('r.code !== 0')) throw new Error('Missing Telegram save error handling');
 if (!page.includes(`E('h2', {}, _('${label}'))`) || page.includes('اس ام اس فورواردر')) throw new Error('Stale SMS view title');
 for (const text of ['فوروارد پیامک سیم‌کارت به تلگرام', '/usr/bin/x28-tgbot', '--save', 'Chat ID را به‌صورت دستی وارد کنید.']) if (!page.includes(text)) throw new Error(`SMS Forwarder UI missing: ${text}`);
 if (page.includes('--detect-chat') || page.includes('_handleDetectChat') || page.includes('_detectBtn') || page.includes('_detectBox')) throw new Error('Automatic Chat ID detection must be removed');
