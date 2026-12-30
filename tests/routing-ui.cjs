@@ -6,7 +6,7 @@ const js=fs.readFileSync(base+'/luci-static/resources/x28/passwall.js','utf8');
 const css=fs.readFileSync(base+'/luci-static/niliacore/css/x28-routing.css','utf8');
 const font=fs.readFileSync(base+'/luci-static/niliacore/fonts/vazirmatn-fa.woff2');
 const rule={network:'tcp,udp',out:'_direct',port:'',inbound:'',protocol:'',source:'',domain_list:'',ip_list:''};
-const data={manager:{repairs:[{id:'n1',name:'نمونه'}],logging:{level:'debug',enabled:true},core:'',job:'idle',guard:true,cores:[{name:'Xray',blocked:[]},{name:'sing-box',blocked:[{name:'نمونه',reason:'xhttp'}]}],subs:[{id:'s1',name:'اشتراک اصلی',count:14,auto:'7'}]},enabled:true,selected:'profile',version:'version',nodes:[{id:'n1',name:'برلین',kind:'Xray',protocol:'VLESS'}],profiles:[
+const data={manager:{repairs:[{id:'n1',name:'نمونه'}],logging:{level:'debug',enabled:true},core:'',job:'idle',guard:true,cores:[{name:'Xray',blocked:[]},{name:'sing-box',assist:true,blocked:[{name:'نمونه',reason:'xhttp'}]}],subs:[{id:'s1',name:'اشتراک اصلی',count:14,auto:'7'}]},enabled:true,selected:'profile',version:'version',nodes:[{id:'n1',name:'برلین',kind:'Xray',protocol:'VLESS'}],profiles:[
  {id:'profile',core:'Xray',name:'قوانین ایران',group:'IR',fallback:'n1',rules:[
    {...rule,id:'Example',remarks:'سایت‌های داخلی',domain_list:'domain:example.org\nfull:bank.example',ip_list:'192.0.2.0/24'},
    {...rule,id:'Block',remarks:'تبلیغات',out:'_blackhole',domain_list:'domain:ads.example',network:'tcp',port:'443'},
@@ -92,6 +92,8 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
       if(q.op==='subscription')data.manager.subs.push({name:q.name,count:0,id:'new'});
       if(q.op==='core'){
         data.manager.core=q.core;
+        data.manager.compat=q.compat===true;
+        window.lastCompat=data.manager.compat;
         data.profiles.forEach(p=>p.core=q.core);
         window.engineState={Xray:q.core==='Xray','sing-box':q.core==='sing-box'};
         data.version='core-'+q.core;
@@ -171,6 +173,9 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
     await tab('هسته');await click('sing-box');await fits();await shot('core-'+width);
     assert.equal(await $('.pw-profile-core').count(),0);
     assert.equal(await $('dialog .rb-chip').textContent(),'XHTTP');
+    assert(await $('dialog .pw-assist').isVisible());
+    await $('dialog details summary').click();await fits();
+    assert(await $('dialog .rb-chip').isVisible());
     await page.keyboard.press('Escape');
     await $('.pw-repair-btn').click();await click('انصراف');
     await click('Xray');await click('انصراف');
@@ -195,18 +200,22 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
     await page.getByLabel(label,{exact:true}).fill(v);
   }
   await click('ثبت کانفیگ');
-  await page.evaluate(()=>{db.manager.cores[1].blocked=[];db.manager.repairs=[]});
+  await tab('هسته');await click('sing-box');await $('.pw-assist').click();
+  await page.waitForFunction(()=>window.lastCompat===true);
+  assert(await $('.pw-cores').getByText('مسیریابی sing-box با کمک Xray',{exact:true}).isVisible());
+  await page.evaluate(()=>{db.manager.cores[1].blocked=[];db.manager.cores[1].assist=false;db.manager.repairs=[]});
   await tab('اشتراک‌ها');await click('به‌روزرسانی همه');await $('dialog .rb-primary').click();
   for(const core of ['Xray','sing-box','Xray']){
     await tab('هسته');await click(core);await click('تأیید و اجرا');
     await $('.pw-corecard[aria-pressed=true][data-engine="'+core+'"]').waitFor();
+    assert.equal(await page.evaluate(()=>window.lastCompat),false);
     await tab('مدیریت نودها');await checkNodeLabels();
     await $('.pw-engine.pw-running[data-engine="'+core+'"]').waitFor({timeout:2500});
   }
   await $('.pw-node-search input').fill('Reality');assert.equal(await $('.pw-node').count(),1);
   await $('.pw-node-search input').fill('sing-box');assert.equal(await $('.pw-node').count(),0);
   await $('.pw-node-search input').fill('');
-  assert.deepEqual(await page.evaluate(()=>ops),['subscription','refresh','links','manual','refresh','core','core','core']);
+  assert.deepEqual(await page.evaluate(()=>ops),['subscription','refresh','links','manual','core','refresh','core','core','core']);
   console.log('Repeated global selection, runtime strip, independent protocol and security chips OK');
   await tab('روتینگ');
   assert(!await $('#native').isVisible());assert.equal(await $('#native input').inputValue(),'keep');

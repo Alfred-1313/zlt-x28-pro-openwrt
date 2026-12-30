@@ -4,12 +4,13 @@
 local fs=require "nixio.fs"
 local path="/usr/share/passwall2/subscribe.lua"
 local text=assert(fs.readfile(path))
-if text:find("X28_SINGLE_CORE_1",1,true) then print("guard present");return end
+if text:find("X28_COMPAT_2",1,true) then print("guard present");return end
 local function inject(key,body)
     local a,b=text:find(key,1,true)
     assert(a and not text:find(key,b+1,true),"Unknown PassWall2 layout. No changes made.")
     text=text:sub(1,a-1)..body..text:sub(b+1)
 end
+if not text:find("X28_SINGLE_CORE_1",1,true) then
 inject("local function update_node(manual)",[[
 -- X28_SINGLE_CORE_1
 local x28job=os.getenv("X28_DASH_JOB")=="1"
@@ -42,6 +43,16 @@ inject('update_lock:close()',[[if x28job then
     f:write(x28result);f:close()
 end
 update_lock:close()]])
+end
+-- Upgrade an existing v1 guard in place without patching the parser twice.
+inject('    local desired=uci_get("@global_subscribe[0]","x28_core")',[[
+    -- X28_COMPAT_2
+    local desired=uci_get("@global_subscribe[0]","x28_core")
+    local compat=desired=="sing-box" and uci_get("@global_subscribe[0]","x28_compat")=="1"
+    local filter=(desired=="Xray" or desired=="sing-box") and require("x28_pw2").import_core
+]])
+inject('if (desired=="Xray" or desired=="sing-box") and n.type~=desired then',
+    'if filter and not filter(n,desired,compat) then')
 local temp=path..".x28-new"
 assert(not fs.lstat(temp))
 assert(fs.writefile(temp,text))

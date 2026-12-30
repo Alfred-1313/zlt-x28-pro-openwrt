@@ -14,10 +14,10 @@ local function id(v) return type(v)=="string" and v:match("^[A-Za-z0-9_]+$") and
 local function available(core)
     return names[core] and fs.access("/usr/bin/"..names[core],"x") and true or false
 end
-local function hasguard()
+local function hasguard(marker)
     local f=io.open(script,"r")
     if not f then return false end
-    local tagged=f:read("*a"):find("X28_SINGLE_CORE_1",1,true)
+    local tagged=f:read("*a"):find(marker or "X28_SINGLE_CORE_1",1,true)
     f:close()
     return tagged~=nil
 end
@@ -90,6 +90,31 @@ local function unsupported(n,core)
     if (n.plugin and n.plugin~="" and n.plugin~="none") or n.shadowtls=="1" or n.mux=="1" or n.singbox_mux=="1" then return "plugin" end
     if core=="sing-box" and n.tcp_guise and n.tcp_guise~="none" and n.tcp_guise~="" then return "tcp_guise" end
 end
+-- Only the native PassWall2 helper for Xray transports is allowed here.
+-- Never turn an arbitrary validation failure into an automatic fallback.
+local function needs_xray(n)
+    return n.transport=="xhttp" or n.transport=="splithttp" or protected_vless(n)
+end
+local function target(n,core,compat)
+    if compat and core=="sing-box" and needs_xray(n) and (n.protocol or ""):sub(1,1)~="_" then return "Xray" end
+    return core
+end
+local function transport(n,core)
+    local t=n.transport or "tcp"
+    if core=="Xray" and t=="splithttp" then return "xhttp" end
+    if shared[n.protocol] and (t=="tcp" or t=="raw") then return core=="Xray" and "raw" or "tcp" end
+end
+-- Also called by the versioned subscription guard before any UCI update.
+function M.import_core(n,desired,compat)
+    if not names[desired] then return true end
+    local engine=target(n,desired,compat)
+    if engine~=desired then
+        if not available(engine) or unsupported(n,engine) then return false end
+        n.transport=transport(n,engine) or n.transport
+        n.type=engine
+    end
+    return n.type==engine and (engine~="sing-box" or not needs_xray(n))
+end
 local function issues(c,core)
     local blocked,virtual,used={},{},{}
     local function has_active(s,needle)
@@ -100,7 +125,11 @@ local function issues(c,core)
     end
     c:foreach(app,"nodes",function(n)
         local reason=unsupported(n,core)
-        if reason then blocked[#blocked+1]={name=n.remarks or n[".name"],reason=reason} end
+        if reason then
+            local helper=core=="sing-box" and needs_xray(n) and target(n,core,true)=="Xray"
+                and not unsupported(n,"Xray") and not n.to_node and not n.preproxy_node
+            blocked[#blocked+1]={name=n.remarks or n[".name"],reason=reason,helper=helper or nil}
+        end
         if (n.protocol or ""):sub(1,1)=="_" and n.protocol~="_shunt" and n.type~=core and
            not (core=="Xray" and n.protocol=="_urltest") and
            not (core=="sing-box" and n.protocol=="_balancing") then
@@ -123,6 +152,11 @@ local function issues(c,core)
         if used[k] then blocked[#blocked+1]={name=n.remarks or k,reason=n.protocol} end
     end
     return blocked
+end
+local function can_assist(core,blocked)
+    if core~="sing-box" or #blocked==0 or not available("Xray") or not hasguard("X28_COMPAT_2") then return false end
+    for _,item in ipairs(blocked) do if not item.helper then return false end end
+    return true
 end
 local function task()
     local v=fs.readfile(jobs.."/state")
@@ -185,13 +219,19 @@ function M.summary(c)
     c:foreach(app,"global",function(g)
         x.logging=x.logging or {level=levels[g.loglevel] and g.loglevel or "warn",enabled=g.log_node=="1"}
     end)
-    c:foreach(app,"global_subscribe",function(g) x.core=g.x28_core or "" end)
+    c:foreach(app,"global_subscribe",function(g)
+        x.core=g.x28_core or ""
+        x.compat=x.core=="sing-box" and g.x28_compat=="1"
+    end)
     for _,k in ipairs({"Xray","sing-box"}) do
-        if available(k) then x.cores[#x.cores+1]={name=k,blocked=issues(c,k)} end
+        if available(k) then
+            local blocked=issues(c,k)
+            x.cores[#x.cores+1]={name=k,blocked=blocked,assist=can_assist(k,blocked)}
+        end
     end
     local groups={}
     c:foreach(app,"nodes",function(n)
-        if x.core~="" and n.type~=x.core and ((n.protocol or ""):sub(1,1)~="_" or n.protocol=="_shunt") then x.mixed=true end
+        if x.core~="" and n.type~=target(n,x.core,x.compat) and ((n.protocol or ""):sub(1,1)~="_" or n.protocol=="_shunt") then x.mixed=true end
         if repairable(n) then x.repairs[#x.repairs+1]={id=n[".name"],name=n.remarks or n[".name"]} end
         if n.group and n.add_mode=="2" then groups[n.group]=(groups[n.group] or 0)+1 end
     end)
@@ -363,7 +403,7 @@ local function check_output(n,core,out)
         same(settings.method==method or (x and settings.method==method:gsub("chacha20%-ietf%-","chacha20-")))
     end
 end
-local function runcheck(c,core,dir,only)
+local function runcheck(c,core,dir,only,group,skip)
     local saved=arg
     local rejected
     local old_no_run=NO_RUN
@@ -373,7 +413,8 @@ local function runcheck(c,core,dir,only)
         local util=require("luci.passwall2.util_"..names[core])
         local obs,ids={},{}
         c:foreach(app,"nodes",function(n)
-            if (not only or n[".name"]==only) and (n.protocol or ""):sub(1,1)~="_" then
+            if (not only or n[".name"]==only) and (not group or n.type==core)
+                and not (skip and skip[n[".name"]]) and (n.protocol or ""):sub(1,1)~="_" then
                 need(n.type==core,"mixed")
                 -- The native generators normalize their argument in place.
                 local copy={}
@@ -389,14 +430,18 @@ local function runcheck(c,core,dir,only)
         if #obs==0 then return true end
         local path=dir.."/verify.json"
         local f=assert(io.open(path,"wb"))
-        f:write(json.stringify({outbounds=obs}));f:close()
+        -- PassWall2 emits domain_resolver.server="local" for hostnames. Its
+        -- generated service config declares this tag, so the dry run must too.
+        local check={outbounds=obs}
+        if core=="sing-box" then check.dns={servers={{type="local",tag="local"}}} end
+        f:write(json.stringify(check));f:close()
         local cmd=core=="Xray" and "/usr/bin/xray run -test -config " or "/usr/bin/sing-box check -c "
         -- Keep native diagnostics private. Return only the saved node ID, if identified.
         local rc=os.execute("timeout 9 "..cmd..path.." >"..dir.."/verify.log 2>&1")
         if rc~=0 then
             local diagnostic=fs.readfile(dir.."/verify.log") or ""
             local index=diagnostic:match("failed to build outbound config with tag[^%w]*node(%d+)")
-            local slot=diagnostic:match("outbounds%[(%d+)%]")
+            local slot=diagnostic:match("outbounds?%[(%d+)%]")
             if index then rejected=ids[tonumber(index)] elseif slot then rejected=ids[tonumber(slot)+1] end
             if rejected and diagnostic:find("vless without TLS",1,true) then
                 rejected={error="compatibility",node=rejected,reason="plain_vless"}
@@ -424,11 +469,48 @@ local function repair_nodes(c,q,dir)
     end
 end
 
+-- A dormant XHTTP profile already rejected by Xray must not prevent the
+-- other servers from switching. Never exempt a changed or referenced node.
+local function check_xray(c,dir,rows,group)
+    local skip,warnings={},{}
+    while true do
+        local ok,e=pcall(runcheck,c,"Xray",dir,nil,group,skip)
+        if ok then return warnings end
+        if type(e)~="table" or e.reason~="plain_vless" or skip[e.node] or #warnings>=8 then error(e,0) end
+        local old
+        local used={}
+        for _,n in ipairs(rows) do
+            if n[".name"]==e.node then old=n end
+            for k,v in pairs(n) do
+                if k:sub(1,1)~="." then
+                    if type(v)=="string" then used[v]=true
+                    elseif type(v)=="table" then for _,id in ipairs(v) do used[id]=true end end
+                end
+            end
+        end
+        if not old or old.type~="Xray" or old.protocol~="vless" or old.transport~="xhttp" or
+            old.tls=="1" or protected_vless(old) or used[e.node] then error(e,0) end
+        for _,n in ipairs(rows) do
+            if n.node_add_mode=="batch" and used[n[".name"]] then error(e,0) end
+        end
+        skip[e.node]=true
+        warnings[#warnings+1]=e.node
+    end
+end
 local function migrate(c,q,dir)
     local core=q.core
     need(available(core),"core")
     need(hasguard(),"guard")
-    need(#issues(c,core)==0,"incompatible")
+    local blocked=issues(c,core)
+    local compat=q.compat==true
+    if compat then
+        need(can_assist(core,blocked),"incompatible")
+        local selected
+        c:foreach(app,"global",function(g) selected=selected or g.node end)
+        need(selected and c:get(app,selected,"protocol")=="_shunt","profile")
+    else
+        need(#blocked==0,"incompatible")
+    end
     local found=false
     local rows={}
     c:foreach(app,nil,function(n) rows[#rows+1]=n end)
@@ -437,6 +519,8 @@ local function migrate(c,q,dir)
         if n[".type"]=="global_subscribe" then
             found=true
             need(c:set(app,i,"x28_core",core),"write")
+            if compat then need(c:set(app,i,"x28_compat","1"),"write")
+            elseif n.x28_compat then need(c:delete(app,i,"x28_compat"),"write") end
             for _,k in ipairs(types) do need(c:set(app,i,k,names[core]),"write") end
         elseif n[".type"]=="subscribe_list" then
             for _,k in ipairs(types) do need(c:set(app,i,k,"global"),"write") end
@@ -465,17 +549,17 @@ local function migrate(c,q,dir)
                 need(c:set(app,i,"protocol","_urltest"),"write")
                 need(c:set(app,i,"type",core),"write")
             elseif (n.protocol or ""):sub(1,1)~="_" then
-                local t=n.transport or "tcp"
-                if shared[n.protocol] and (t=="tcp" or t=="raw") then
-                    need(c:set(app,i,"transport",core=="Xray" and "raw" or "tcp"),"write")
-                end
-                need(c:set(app,i,"type",core),"write")
+                local engine=target(n,core,compat)
+                local t=transport(n,engine)
+                if t then need(c:set(app,i,"transport",t),"write") end
+                need(c:set(app,i,"type",engine),"write")
             end
         end
     end
     need(found,"config")
     -- Validate the actual transport and encryption with the installed core.
-    runcheck(c,core,dir)
+    if core=="sing-box" then runcheck(c,core,dir,nil,compat) end
+    if core=="Xray" or compat then return check_xray(c,dir,rows,compat) end
 end
 local function uid(c)
     local f=assert(io.open("/dev/urandom","rb"))
@@ -550,15 +634,15 @@ local function manual(c,q,dir)
 end
 function M.write(c,q,dir)
     need(task()~="running","running")
-    local k
-    if q.op=="core" or q.op=="precheck" then migrate(c,q,dir)
+    local k,warnings
+    if q.op=="core" or q.op=="precheck" then warnings=migrate(c,q,dir)
     elseif q.op=="repair" then repair_nodes(c,q,dir)
     elseif q.op=="logging" then logging(c,q)
     elseif q.op=="subscription" then k=sub(c,q)
     elseif q.op=="manual" then k=manual(c,q,dir)
     else error("invalid",0) end
     need(c:commit(app),"commit")
-    return k
+    return k,warnings
 end
 function M.job(c,q)
     need(hasguard(),"guard")

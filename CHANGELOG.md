@@ -4,6 +4,9 @@ All notable changes to **NiliaCore X28 Pro Suite** for **ZLT X28** & **ZLT X28 P
 
 ## Panel stable
 
+- Offer explicit sing-box routing with Xray handling XHTTP and encrypted VLESS nodes. Keep strict single-engine checks for all other selections and retain this choice on subscription refresh.
+- Supply the local DNS resolver when checking sing-box hostname outbounds. Report unchanged, inactive plaintext XHTTP nodes rejected by Xray without blocking unrelated changes.
+
 - Test saved nodes through a temporary loopback proxy using a verified HTTPS 204 request. Retain ICMP as a separate check.
 - Look up Iran list membership locally and add a Direct preset for the IR domain suffixes, GeoSite and GeoIP.
 - Apply one engine to all saved nodes, routing profiles and imports. Validate native outbounds and preserve security settings. Reject incompatible changes together.

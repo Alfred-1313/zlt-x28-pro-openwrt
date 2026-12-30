@@ -296,10 +296,10 @@ local function transact(cmd,q)
     check(fs.mkdir(tmp.."/delta","0700"),"io")
     write(tmp.."/passwall2",before)
     local c=uci.cursor(tmp,tmp.."/delta")
-    local created
+    local created,warnings
     if cmd=="manage" then
-        created=manager.write(c,q,tmp)
-        if q.op=="precheck" then return {valid=true} end
+        created,warnings=manager.write(c,q,tmp)
+        if q.op=="precheck" then return {valid=true,warnings=warnings} end
     elseif cmd=="switch" then switch(c,q) else mutation(c,q) end
     if cmd=="validate" then return {valid=true} end
     local after=read(tmp.."/passwall2")
@@ -331,6 +331,7 @@ local function transact(cmd,q)
     end
     local state=current()
     state.created=created
+    state.warnings=warnings
     return state
 end
 local function main()

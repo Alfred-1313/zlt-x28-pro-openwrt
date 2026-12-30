@@ -447,7 +447,13 @@ function app(cfg,integrated,initial) {
       if(res.started){
         meta().job='running';message('درخواست در حال اجراست. نتیجه همین‌جا نمایش داده می‌شود.');
         clearTimeout(jobTimer);jobTimer=setTimeout(pollJob,1800);
-      }else message(okText||'ذخیره شد.');
+      }else{
+        var names=list(res.warnings).map(function(id){
+          var n=cfg.nodes.find(function(item){return item.id===id});
+          return n?n.name:id;
+        });
+        message((okText||'ذخیره شد.')+(names.length?' این نودهای غیرفعال بدون تغییر ماندند و به TLS یا رمزنگاری VLESS نیاز دارند. '+names.join('، '):''));
+      }
     }catch(e){
       if(err&&err.isConnected)err.textContent=e.message;else message(e.message,true)
     }finally{
@@ -549,8 +555,8 @@ function app(cfg,integrated,initial) {
   function corePage(){
     var m=meta(),cores=list(m.cores),active=m.mixed?'':m.core;
     var panel=el('section','rb-panel rb-top pw-cores',[
-      el('div','rb-flex',[el('h3','','هستهٔ همهٔ نودها'),tag(active?'انتخاب سراسری · '+active:m.mixed?'تنظیمات ناهماهنگ':'انتخاب سراسری انجام نشده',active?'green':'amber')]),
-      el('p','','هسته را انتخاب و تأیید کن تا همهٔ نودها، روتینگ و ورودی‌های جدید با همان هسته اجرا شوند. اگر یک نود ناسازگار باشد، تنظیمات قبلی حفظ می‌شود.')]);
+      el('div','rb-flex',[el('h3','','انتخاب هسته'),tag(active&&m.compat?'مسیریابی sing-box با کمک Xray':active?'انتخاب سراسری · '+active:m.mixed?'تنظیمات ناهماهنگ':'انتخاب سراسری انجام نشده',active?'green':'amber')]),
+      el('p','','هسته را انتخاب کن تا خروجی همهٔ نودها بررسی شود. اگر نودی به Xray نیاز داشته باشد، پیش از ثبت از تو تأیید می‌گیریم.')]);
     var cards=el('div','pw-corecards'),review=el('div','pw-review');
     var reasons={xhttp:'XHTTP',splithttp:'SplitHTTP',encryption:'رمزنگاری VLESS',tls_options:'تنظیمات TLS',vmess_options:'گزینه‌های VMess',
       balancing:'گروه توازن بار',plugin:'افزونه یا چندگانه‌سازی',tcp_guise:'پوشش TCP'};
@@ -558,9 +564,24 @@ function app(cfg,integrated,initial) {
       if(!ready())return;
       var failed=list(c.blocked);
       if(failed.length){
-        var items=el('div','rb-form',[el('p','','این موارد با '+c.name+' سازگار نیستند. هیچ تغییری ثبت نشد.')]);
-        failed.forEach(function(v){items.append(el('div','pw-subrow',[el('bdi','',v.name),tag(reasons[v.reason]||v.reason,'amber')]))});
-        dialog('موارد ناسازگار با '+c.name,items,[btn('بستن',dismiss,null,'rb-primary')]);
+        var assist=c.assist===true&&m.guard;
+        var items=el('div','rb-form',[el('p','',assist?
+          'مسیریابی با sing-box انجام می‌شود. برای اتصال به '+failed.length+' نود زیر از Xray استفاده می‌شود. سایر نودها با sing-box اجرا می‌شوند. این انتخاب برای اشتراک‌های بعدی هم اعمال می‌شود.':
+          'این موارد با '+c.name+' سازگار نیستند. هیچ تغییری ثبت نشد.')]);
+        var details=el('details','pw-blocked',[el('summary','',failed.length+' نود · نمایش جزئیات')]);
+        details.open=!assist;
+        failed.forEach(function(v){details.append(el('div','pw-subrow',[el('bdi','',v.name),tag(reasons[v.reason]||v.reason,'amber')]))});
+        items.append(details);
+        var actions=[btn('انصراف',dismiss)];
+        if(assist){
+          items.append(el('small','','نودهای غیرفعال XHTTP بدون TLS و رمزنگاری که Xray نمی‌پذیرد، بدون تغییر می‌مانند و گزارش می‌شوند.'));
+          if(cfg.enabled)items.append(el('small','','راه‌اندازی مجدد ممکن است اتصال را چند ثانیه قطع کند.'));
+          items.append(el('p','rb-error',''));
+          actions.push(btn('تأیید sing-box با کمک Xray',function(){
+            action({op:'core',core:'sing-box',compat:true},'مسیریابی با sing-box فعال شد. نودهای مشخص‌شده با Xray اجرا می‌شوند.');
+          },'check','rb-primary pw-assist'));
+        }
+        dialog(assist?'انتخاب sing-box با کمک Xray':'موارد ناسازگار با '+c.name,items,actions);
         return;
       }
       if(!m.guard){message(errors.guard,true);return}
@@ -575,7 +596,7 @@ function app(cfg,integrated,initial) {
       b.dataset.engine=c.name;
       b.setAttribute('aria-pressed',String(c.name===active));
       b.replaceChildren(el('span','pw-emblem',c.name==='Xray'?'X':'S'),el('span','',[el('bdi','',c.name),
-        el('small','',n?'بررسی '+n+' مورد ناسازگار':c.name===active?'انتخاب سراسری':'انتخاب برای همه')]),c.name===active?icon('check'):'');
+        el('small','',c.assist?n+' نود با کمک Xray':n?'بررسی '+n+' مورد ناسازگار':c.name===active?'انتخاب سراسری':'انتخاب برای همه')]),c.name===active?icon('check'):'');
       cards.append(b);
     });
     if(!cores.length)review.append(el('p','','هستهٔ قابل انتخاب پیدا نشد.'));

@@ -78,6 +78,27 @@ local function checks()
     local prev=fs.readfile(dir.."/"..app)
     assert(not pcall(manager.write,cursor(),{op="core",core="sing-box"},dir))
     assert(fs.readfile(dir.."/"..app)==prev)
+    local encrypted={type="sing-box",protocol="vless",transport="tcp",encryption="example"}
+    assert(not manager.import_core(encrypted,"sing-box",false))
+    assert(manager.import_core(encrypted,"sing-box",true))
+    assert(encrypted.type=="Xray" and encrypted.transport=="raw" and encrypted.encryption=="example")
+    assert(not manager.import_core({type="Xray",protocol="trojan"},"sing-box",true))
+    -- An XHTTP worker needs explicit consent and must never replace the main core.
+    local fixture=cursor()
+    assert(fixture:set(app,"a1","tls","1"))
+    assert(fixture:set(app,"a1","tls_serverName","node.example.org"))
+    assert(fixture:set(app,"a1","xhttp_mode","auto"))
+    assert(fixture:set(app,"a2","address","sample.example.org"))
+    assert(fixture:commit(app))
+    manager.write(cursor(),{op="core",core="sing-box",compat=true},dir)
+    local mixed=cursor()
+    assert(mixed:get(app,"route","type")=="sing-box" and mixed:get(app,"a1","type")=="Xray")
+    assert(mixed:get(app,"a1","transport")=="xhttp" and mixed:get(app,"a1","tls")=="1")
+    for i=2,4 do assert(mixed:get(app,"a"..i,"type")=="sing-box") end
+    local status=manager.summary(mixed)
+    assert(status.compat and not status.mixed and status.core=="sing-box")
+    manager.write(cursor(),{op="core",core="Xray"},dir)
+    assert(not cursor():get(app,"defaults","x28_compat"))
     if os.getenv("X28_TEST_EXPORT")=="1" then print(json.stringify(export)) else print("Core round-trip OK") end
 end
 local ok,err=pcall(checks)
