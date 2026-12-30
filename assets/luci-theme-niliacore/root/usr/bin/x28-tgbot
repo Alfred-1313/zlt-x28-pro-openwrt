@@ -1,7 +1,7 @@
 #!/bin/sh
 # X28 Lightweight Telegram Bot, Remote SMS OTP Reader & Instant Alerts Engine
 # Minute-bounded cron workers. Private chat commands are opt-in.
-# Usage: x28-tgbot [--tick | --status | --check | --test | --save ... | --notify <msg>]
+# Usage: x28-tgbot [--tick | --status | --check | --test | --preview <kind> | --save ... | --notify <msg>]
 
 STATE_DIR="/tmp/x28-tgbot"
 LOCK_FILE="${STATE_DIR}/lock"
@@ -142,6 +142,8 @@ build_quota_text() {
 local d=require("luci.jsonc").parse(io.read("*a")) or {}
 if type(d.used_gb)~="number" then print("آمار مصرف در دسترس نیست.");return end
 local cap=tonumber(d.cap_gb) or 0
+if d.enabled==false then print("شمارندهٔ مصرف ماهانه خاموش است.");return end
+if cap<=0 then print("سقف مصرف این دوره تعیین نشده است.") end
 print(string.format("مصرف این دوره  %.2f GB",d.used_gb)..(cap>0 and string.format(" / %.2f GB",cap) or ""))
 print(string.format("دانلود  %.2f GB  •  آپلود  %.2f GB",d.rx_gb or 0,d.tx_gb or 0))
 print(string.format("تا شروع دورهٔ بعد  %d روز",d.days_left or 0))
@@ -164,7 +166,7 @@ for _,m in ipairs(list) do
 end
 table.sort(inbox,function(a,b) return (tonumber(a.time) or 0)>(tonumber(b.time) or 0) end)
 if #inbox==0 then print("صندوق پیامک دریافتی خالی است.");return end
-print("آخرین پیامک‌های دریافتی")
+local rows={}
 for i=1,math.min(5,#inbox) do
  local m=inbox[i]
  local s=tostring(m.text or m.body or m.message or "")
@@ -172,8 +174,9 @@ for i=1,math.min(5,#inbox) do
   if #text<=n then return text end
   return text:sub(1,n):gsub("[\194-\244][\128-\191]*$","").."…"
  end
- print("\n"..clip(tostring(m.number or m.sender or m.from or "?"),60).."\n"..clip(s,650))
-end' 2>/dev/null
+ rows[i]={sender=clip(tostring(m.number or m.sender or m.from or "?"),60),body=clip(s,650)}
+end
+print(require("luci.jsonc").stringify(rows))' 2>/dev/null
 }
 
 build_bench_text() {
@@ -304,9 +307,8 @@ command_api() {
 command_reply() {
 	local payload resp
 	[ -n "$1" ] || return 1
-	payload=$(printf '%s' "$1" | CID="$CHAT_ID" lua -e '
-local j=require("luci.jsonc")
-print(j.stringify({chat_id=os.getenv("CID"),text=io.read("*a"),disable_web_page_preview=true,protect_content=true}))') || return 1
+	payload=$(printf '%s' "$1" | CMD="$cmd" CID="$CHAT_ID" lua -e '
+print(require("x28_telegram").command(os.getenv("CMD"),io.read("*a"),os.getenv("CID")))') || return 1
 	resp=$(command_api sendMessage "$payload") || return 1
 	[ "$(printf '%s' "$resp" | jsonfilter -e '@.ok' 2>/dev/null)" = true ]
 }
@@ -449,6 +451,7 @@ commands_watch() (
 # Independently schedule private bot commands and SIM forwarding.
 SMS_JOB='* * * * * /usr/bin/x28-tgbot --sms-watch >/dev/null 2>&1 # x28-sms-forward'
 CMD_JOB='* * * * * /usr/bin/x28-tgbot --commands-watch >/dev/null 2>&1 # x28-telegram-commands'
+ALERT_JOB='* * * * * /usr/bin/x28-tgbot --alerts-watch >/dev/null 2>&1 # x28-telegram-alerts'
 command_schedule() {
 	if ! commands_enabled; then echo off
 	elif ! pidof crond >/dev/null 2>&1; then echo missing
@@ -505,30 +508,7 @@ end
 local function clean(s)
 	return tostring(s or ""):gsub("[%c]+", " ")
 end
-local function html(s)
-	return (s:gsub("&","&amp;"):gsub("<","&lt;"):gsub(">","&gt;"))
-end
--- OpenWrt Lua 5.1 patterns are byte-oriented. Match whole UTF-8 characters
--- and keep punctuation in one code span only when it joins two digits.
-local function sms_body(text)
-	local chars,out = {},{}
-	local digits = "0123456789۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩"
-	local separators = ".,٬٫:/-"
-	local function digit(c)
-		return c and digits:find(c,1,true) ~= nil
-	end
-	for c in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do chars[#chars+1] = c end
-	local mono = false
-	for i,c in ipairs(chars) do
-		local numeric = digit(c) or (separators:find(c,1,true) and digit(chars[i-1]) and digit(chars[i+1]))
-		if numeric and not mono then out[#out+1] = "<code>" end
-		if mono and not numeric then out[#out+1] = "</code>" end
-		out[#out+1] = html(c)
-		mono = numeric
-	end
-	if mono then out[#out+1] = "</code>" end
-	return table.concat(out)
-end
+local telegram=require("x28_telegram")
 local function dial(raw)
 	local n = tostring(raw or ""):gsub("[%s()%-]", "")
 	if n:match("^00989%d+$") then n = "+"..n:sub(3) end
@@ -566,65 +546,11 @@ local function load_context()
 		end
 	end
 end
-local function can_reply(n)
-	if n:match("^%+98") then return #n == 13 and n:match("^%+989%d+$") end
-	return #n>=9 and #n<=16 and n:match("^%+[1-9]%d+$")
-end
--- Telegram limits a copy_text button to 256 characters. Never truncate
--- a long SMS or break a UTF-8 character at a button boundary.
-local function buttons(text,number)
-	local parts,rows = {},{}
-	local start,count = 1,0
-	for pos in text:gmatch("()[%z\1-\127\194-\244]") do
-		if count == 256 then
-			parts[#parts+1] = text:sub(start,pos-1)
-			start,count = pos,0
-		end
-		count = count+1
-	end
-	parts[#parts+1] = text:sub(start)
-	for i,part in ipairs(parts) do
-		if i%2 == 1 then rows[#rows+1] = {} end
-		local row = rows[#rows]
-		local title = #parts==1 and "کپی پیام" or ("کپی پیام "..i.."/"..#parts)
-		row[#row+1] = {text=title,style="danger",copy_text={text=part}}
-	end
-	if origin and can_reply(number) then
-		if #parts>1 then rows[#rows+1] = {} end
-		local row = rows[#rows]
-		row[#row+1] = {text="ارسال پیام",style="primary",url=origin..number:gsub("^%+","%%2B")}
-	end
-	return {inline_keyboard=rows}
-end
--- Unix epoch starts on 1348/10/11. The contemporary Persian leap cycle
--- and Tehran time are independent of the router display timezone.
-local function sms_stamp(value)
-	local t = tonumber(value)
-	if t and t>=1000000000000 then t = math.floor(t/1000) end
-	if not t or t<=0 or t>=4102444800 then t = os.time() end
-	local tehran = t+12600
-	local day,year = math.floor(tehran/86400)+286,1348
-	local leap = {[1]=true,[5]=true,[9]=true,[13]=true,[17]=true,[22]=true,[26]=true,[30]=true}
-	while day>=365 do
-		local length = leap[year%33] and 366 or 365
-		if day<length then break end
-		day,year = day-length,year+1
-	end
-	local month = day<186 and (1+math.floor(day/31)) or (7+math.floor((day-186)/30))
-	local dom = 1+(day<186 and day%31 or (day-186)%30)
-	return string.format("%d/%d/%d | %02d:%02d",year,month,dom,math.floor(tehran/3600)%24,math.floor(tehran/60)%60)
-end
 local function message(m,text)
 	load_context()
 	local sender = clean(m.number or m.from or m.sender):match("^%s*(.-)%s*$")
 	local number = dial(sender)
-	local header = "<blockquote><b>"..html(sender~="" and sender or "شماره نامشخص")
-		.."\n"..html(contacts[number] or "بدون نام").."</b></blockquote>\n\n"
-	local footer = "\n\n<b>"..sms_stamp(m.time).."</b>"
-	return jsonc.stringify({
-		chat_id=os.getenv("SMS_CHAT"), parse_mode="HTML", disable_web_page_preview=true,
-		text=header..sms_body(text)..footer, reply_markup=buttons(text,number)
-	})
+	return telegram.sms(os.getenv("SMS_CHAT"),sender,contacts[number],text,m.time,number,origin)
 end
 for _,m in ipairs(list) do
 	if m.dir == "in" then
@@ -682,7 +608,7 @@ sms_setup() (
 	umask 077
 	flock 8 || exit 1
 	load_cfg
-	local cron=/etc/crontabs/root tmp="$STATE_DIR/cron.next" want=0 wantcmd=0
+	local cron=/etc/crontabs/root tmp="$STATE_DIR/cron.next" want=0 wantcmd=0 wantalerts=0
 	trap 'rm -f "$tmp" "$STATE_DIR/cron.base"' EXIT
 	if sms_enabled; then
 		pidof crond >/dev/null 2>&1 || exit 1
@@ -699,20 +625,27 @@ sms_setup() (
 	else
 		rm -f "$OFFSET_FILE" "$STATE_DIR/reboot.pending"
 	fi
+	if alerts_enabled; then
+		pidof crond >/dev/null 2>&1 || exit 1
+		if [ ! -f "$cron" ] || ! has_full_tick "$cron"; then wantalerts=1; fi
+	else
+		(flock 6 && rm -f "$STATE_DIR/alerts.json") 6>"$STATE_DIR/alerts.lock" || exit 1
+	fi
 	if [ -f "$cron" ]; then
 		[ ! -L "$cron" ] || exit 1
 		cp "$cron" "$STATE_DIR/cron.base" || exit 1
-		awk -v job="$SMS_JOB" -v cmd="$CMD_JOB" '$0 != job && $0 != cmd' "$cron" > "$tmp" || exit 1
+		awk -v job="$SMS_JOB" -v cmd="$CMD_JOB" -v alerts="$ALERT_JOB" '$0 != job && $0 != cmd && $0 != alerts' "$cron" > "$tmp" || exit 1
 	else
 		: > "$tmp"
 	fi
 	if [ "$want" = 1 ]; then printf '%s\n' "$SMS_JOB" >> "$tmp"; fi
 	if [ "$wantcmd" = 1 ]; then printf '%s\n' "$CMD_JOB" >> "$tmp"; fi
+	if [ "$wantalerts" = 1 ]; then printf '%s\n' "$ALERT_JOB" >> "$tmp"; fi
 	if [ -f "$cron" ] && cmp -s "$tmp" "$cron"; then exit 0; fi
-	if [ ! -f "$cron" ] && [ "$want" = 0 ] && [ "$wantcmd" = 0 ]; then exit 0; fi
+	if [ ! -f "$cron" ] && [ "$want$wantcmd$wantalerts" = 000 ]; then exit 0; fi
 	if [ -f "$cron" ]; then cmp -s "$STATE_DIR/cron.base" "$cron" || exit 1; fi
 	crontab "$tmp" || exit 1
-	[ "$(sms_schedule)" != missing ] && [ "$(command_schedule)" != missing ]
+	[ "$(sms_schedule)" != missing ] && [ "$(command_schedule)" != missing ] && [ "$(alerts_schedule)" != missing ]
 ) 8>"$STATE_DIR/sms.lock"
 
 sms_watch() (
@@ -727,144 +660,39 @@ sms_watch() (
 	done
 ) 7>"$STATE_DIR/sms-watch.lock"
 
-check_alerts() {
-	if sms_enabled; then sms_once; fi
+alerts_enabled() {
+	[ "$ENABLED" = 1 ] && [ -n "$BOT_TOKEN" ] && [ -n "$CHAT_ID" ] || return 1
+	case "$ALERT_WAN$ALERT_FAILOVER$ALERT_CLIENT$ALERT_TEMP$ALERT_QUOTA" in *1*) return 0;; esac
+	return 1
+}
 
-	# 2. SIM Quota warning / critical alerts (once per billing cycle per threshold)
-	if [ "$ALERT_QUOTA" = "1" ]; then
-		local qjson qcyc qpct qlvl qcap qused
-		qjson=$(/usr/bin/x28-quota --status 2>/dev/null)
-		if [ -n "$qjson" ]; then
-			qcyc=$(printf '%s' "$qjson" | jsonfilter -e '@.cycle_id' 2>/dev/null | tr -cd '0-9-')
-			qpct=$(printf '%s' "$qjson" | jsonfilter -e '@.used_pct' 2>/dev/null)
-			qlvl=$(printf '%s' "$qjson" | jsonfilter -e '@.level' 2>/dev/null)
-			qcap=$(printf '%s' "$qjson" | jsonfilter -e '@.cap_gb' 2>/dev/null)
-			qused=$(printf '%s' "$qjson" | jsonfilter -e '@.used_gb' 2>/dev/null)
-			qpct="${qpct:-0}"
-			qlvl="${qlvl:-ok}"
-			qcap="${qcap:-0}"
-			qused="${qused:-0}"
-			if [ "${qcap:-0}" -gt 0 ] 2>/dev/null && { [ "$qlvl" = "warn" ] || [ "$qlvl" = "crit" ]; }; then
-				local qflag="${STATE_DIR}/quota_${qcyc}_${qlvl}"
-				if [ ! -f "$qflag" ]; then
-					touch "$qflag"
-					tg_send "$(printf "[%s SIM Quota %s]\nUsed: %s / %s GB (%s%%)" "$HOST" "$(echo "$qlvl" | tr 'a-z' 'A-Z')" "$qused" "$qcap" "$qpct")"
-				fi
-			fi
-		fi
-	fi
-
-	# 3. High SoC Temperature alert (30-min cooldown)
-	if [ "$ALERT_TEMP" = "1" ]; then
-		local max_c
-		max_c=$(awk '{if($1>1000 && $1<120000){c=int($1/1000); if(c>m)m=c}} END{print m+0}' /sys/class/thermal/thermal_zone*/temp 2>/dev/null)
-		if [ "${max_c:-0}" -ge "${TEMP_TH:-82}" ]; then
-			local tflag="${STATE_DIR}/temp_alert"
-			if [ ! -f "$tflag" ] || [ -n "$(find "$tflag" -mmin +30 2>/dev/null)" ]; then
-				touch "$tflag"
-				tg_send "$(printf "[%s Thermal Alert]\nModem SoC reached %d\302\260C (threshold %d\302\260C)" "$HOST" "$max_c" "$TEMP_TH")"
-			fi
-		fi
-	fi
-
-	# 4. New unknown DHCP device joined Main LAN + Guest Wi-Fi device join alerts
-	if [ "$ALERT_CLIENT" = "1" ]; then
-		if [ -r /tmp/dhcp.leases ]; then
-			local kfile="/etc/x28-known-clients"
-			if [ ! -f "$kfile" ]; then
-				awk '$3 !~ /^192\.168\.79\./ {print tolower($2)}' /tmp/dhcp.leases | sort -u > "$kfile"
-			else
-				while read -r _exp mac ip name _rest; do
-					case "$ip" in 192.168.79.*) continue ;; esac
-					lm=$(echo "$mac" | tr 'A-Z' 'a-z')
-					[ -n "$lm" ] || continue
-					if ! grep -qxF "$lm" "$kfile" 2>/dev/null; then
-						echo "$lm" >> "$kfile"
-						tg_send "$(printf "[%s New Device Joined]\nHost: %s\nIP: %s\nMAC: %s" "$HOST" "${name:-unknown}" "$ip" "$mac")"
-					fi
-				done < /tmp/dhcp.leases
-			fi
-		fi
-
-		# 4b. Guest Wi-Fi join notifications (alerts whenever a device joins Guest Wi-Fi, even if known on LAN)
-		if [ -x /usr/bin/x28-guestwifi ]; then
-			local gfile="${STATE_DIR}/guest_active"
-			/usr/bin/x28-guestwifi --status 2>/dev/null | GFILE="$gfile" lua -e '
-local jsonc = require("luci.jsonc")
-local gf = os.getenv("GFILE")
-local d = jsonc.parse(io.read("*a") or "")
-if type(d) ~= "table" or not d.enabled then
-	local wf = io.open(gf, "w"); if wf then wf:close() end
-	os.exit(0)
-end
-local prev = {}
-local f = io.open(gf, "r")
-if f then
-	for l in f:lines() do prev[l:lower()] = true end
-	f:close()
-end
-local ssid = tostring(d.ssid or "Guest")
-local cur = {}
-for _, c in ipairs(d.clients or {}) do
-	local mac = tostring(c.mac or ""):upper()
-	if mac ~= "" then
-		local lm = mac:lower()
-		cur[lm] = true
-		if not prev[lm] then
-			print(ssid .. "\t" .. tostring(c.host or c.ip or "unknown") .. "\t" .. tostring(c.ip or "-") .. "\t" .. mac)
-		end
-	end
-end
-local wf = io.open(gf .. ".tmp", "w")
-if wf then
-	for lm, _ in pairs(cur) do wf:write(lm, "\n") end
-	wf:close()
-	os.rename(gf .. ".tmp", gf)
-end
-' 2>/dev/null | while IFS="$(printf '\t')" read -r g_ssid g_host g_ip g_mac; do
-				[ -n "$g_mac" ] && tg_send "$(printf "[%s Guest Wi-Fi Joined]\nSSID: %s\nHost: %s\nIP: %s\nMAC: %s" "$HOST" "$g_ssid" "$g_host" "$g_ip" "$g_mac")"
-			done
-		fi
-	fi
-
-	# 5. PassWall 2 failover / recovery state transition
-	if [ "$ALERT_FAILOVER" = "1" ] && [ -r /tmp/x28-pw2-watchdog.state ]; then
-		local cur_pw prev_pw
-		cur_pw=$(awk '{print $1}' /tmp/x28-pw2-watchdog.state 2>/dev/null)
-		prev_pw=$(cat "${STATE_DIR}/pw2_prev" 2>/dev/null)
-		if [ -n "$cur_pw" ] && [ "$cur_pw" != "$prev_pw" ]; then
-			echo "$cur_pw" > "${STATE_DIR}/pw2_prev"
-			[ -n "$prev_pw" ] && tg_send "$(printf "[%s PassWall 2 Status]\nChanged: %s -> %s" "$HOST" "$prev_pw" "$(head -n 1 /tmp/x28-pw2-watchdog.state)")"
-		fi
-	fi
-
-	# 6. WAN state / IP change alert
-	if [ "$ALERT_WAN" = "1" ]; then
-		local wan_state_file="/tmp/x28-tgbot-wan.state"
-		local wdev="" wan_up="down" wan_ip="" cur_ws prev_ws prev_up prev_ip
-		wdev=$(get_wan_dev)
-		if [ -n "$wdev" ]; then
-			wan_ip=$(ip -4 addr show dev "$wdev" 2>/dev/null | awk '/inet /{sub(/\/.*/, "", $2); print $2; exit}')
-			[ -n "$wan_ip" ] && wan_up="up"
-		fi
-		cur_ws="${wan_up}|${wan_ip:-none}"
-		prev_ws=$(cat "$wan_state_file" 2>/dev/null)
-		if [ "$cur_ws" != "$prev_ws" ]; then
-			printf '%s\n' "$cur_ws" > "$wan_state_file"
-			if [ -n "$prev_ws" ]; then
-				prev_up="${prev_ws%%|*}"
-				prev_ip="${prev_ws#*|}"
-				if [ "$wan_up" = "up" ] && [ "$prev_up" != "up" ]; then
-					tg_send "$(printf "[%s WAN Restored]\nInterface: %s\nIP: %s" "$HOST" "${wdev:-wan}" "$wan_ip")"
-				elif [ "$wan_up" != "up" ] && [ "$prev_up" = "up" ]; then
-					tg_send "$(printf "[%s WAN Disconnected]\nPrevious IP: %s" "$HOST" "$prev_ip")" || true
-				elif [ "$wan_up" = "up" ] && [ "$wan_ip" != "$prev_ip" ]; then
-					tg_send "$(printf "[%s WAN IP Changed]\nInterface: %s\nOld IP: %s\nNew IP: %s" "$HOST" "${wdev:-wan}" "$prev_ip" "$wan_ip")"
-				fi
-			fi
-		fi
+alerts_schedule() {
+	if ! alerts_enabled; then echo off
+	elif ! pidof crond >/dev/null 2>&1; then echo missing
+	elif has_full_tick /etc/crontabs/root; then echo suite
+	elif grep -Fqx "$ALERT_JOB" /etc/crontabs/root 2>/dev/null; then echo alerts
+	else echo missing
 	fi
 }
+
+alerts_watch() (
+	umask 077
+	flock -n 6 || exit 0
+	load_cfg
+	alerts_enabled || exit 0
+	local records id payload
+	export ALERT_STATE="$STATE_DIR/alerts.json" ALERT_OWNER="$(printf '%s\n%s\n' "$(command_identity)" "$API_BASE" | sha256sum | cut -d' ' -f1)"
+	export ALERT_QUOTA ALERT_TEMP ALERT_CLIENT ALERT_FAILOVER ALERT_WAN TEMP_TH CID="$CHAT_ID"
+	records=$(lua -e 'require("x28_telegram").scan()') || exit 1
+	[ -n "$records" ] || exit 0
+	while IFS="$(printf '\t')" read -r id payload; do
+		[ -n "$payload" ] || exit 1
+		sms_send "$payload" || exit 1
+		ACK="$id" lua -e 'require("x28_telegram").ack()' || exit 1
+	done <<ALERT_RECORDS
+$records
+ALERT_RECORDS
+) 6>"$STATE_DIR/alerts.lock"
 
 cmd_check() {
 	load_cfg
@@ -921,7 +749,9 @@ print(jsonc.stringify({
 cmd_status() {
 	load_cfg
 	pw2_info
-	TG_SCHEDULE="$(sms_schedule)" \
+	TG_SCHEDULE="$(sms_schedule)" TG_ALERTS="$(alerts_schedule)" \
+	TG_METER="$(uci -q get x28_quota.main.enabled)" TG_CAP="$(uci -q get x28_quota.main.cap_gb)" \
+	TG_WARN="$(uci -q get x28_quota.main.warn_pct)" TG_CRIT="$(uci -q get x28_quota.main.crit_pct)" \
 	TG_COMMANDS="$COMMANDS" TG_CMD_SCHEDULE="$(command_schedule)" \
 	TG_EN="$ENABLED" TG_HAS_TOK="$( [ -n "$BOT_TOKEN" ] && echo 1 || echo 0 )" TG_CHAT="$CHAT_ID" \
 	TG_API="$API_BASE" TG_SMS="$ALERT_SMS" TG_QUOTA="$ALERT_QUOTA" TG_WAN="$ALERT_WAN" \
@@ -931,6 +761,10 @@ local jsonc = require("luci.jsonc")
 print(jsonc.stringify({
 	enabled = os.getenv("TG_EN") == "1",
 	sms_schedule = os.getenv("TG_SCHEDULE"),
+	alerts_schedule = os.getenv("TG_ALERTS"),
+	quota_ready = os.getenv("TG_METER")=="1" and (tonumber(os.getenv("TG_CAP")) or 0)>0,
+	quota_warn = tonumber(os.getenv("TG_WARN")) or 80,
+	quota_crit = tonumber(os.getenv("TG_CRIT")) or 95,
 	commands = os.getenv("TG_COMMANDS") == "1",
 	command_schedule = os.getenv("TG_CMD_SCHEDULE"),
 	has_token = os.getenv("TG_HAS_TOK") == "1",
@@ -968,19 +802,28 @@ case "${1:-status}" in
 	--commands-watch)
 		commands_watch </dev/null >/dev/null 2>&1 &
 		;;
+	--alerts-watch)
+		alerts_watch
+		;;
 	--tick)
 		load_cfg
 		[ "$ENABLED" = "1" ] && [ -n "$BOT_TOKEN" ] || exit 0
 		commands_watch </dev/null >/dev/null 2>&1 &
-		[ -n "$CHAT_ID" ] && check_alerts
+		if sms_enabled; then sms_once; fi
+		alerts_watch
 		;;
-	--test)
+	--test|--preview)
 		load_cfg
 		if [ -z "$BOT_TOKEN" ] || [ -z "$CHAT_ID" ]; then
 			echo '{"ok":false,"error":"Bot Token and Chat ID must be configured first."}'
 			exit 1
 		fi
-		if tg_send "$(printf "[%s] Telegram Bot connected!\n\n%s" "$HOST" "$(build_status_text)")"; then
+		kind=test
+		if [ "$1" = --preview ]; then
+			case "$2" in sms|quota|critical|wan|recovery|client|failover|temp) kind="$2";; *) exit 1;; esac
+		fi
+		payload=$(CID="$CHAT_ID" SAMPLE="$kind" lua -e 'print(require("x28_telegram").preview(os.getenv("SAMPLE"),os.getenv("CID")))') || exit 1
+		if sms_send "$payload"; then
 			echo '{"ok":true}'
 		else
 			echo '{"ok":false,"error":"Telegram API request failed (check Bot Token, Chat ID, or PassWall 2 connectivity)."}'
@@ -1025,7 +868,7 @@ case "${1:-status}" in
 		   { [ "$tok" != "__KEEP__" ] && [ "$tok" != "$BOT_TOKEN" ]; }; then
 			reset_sms=seed
 		fi
-		echo "$th" | grep -Eq '^[0-9]+$' || th=82
+		case "$th" in 5[5-9]|[6-9][0-9]|100) ;; *) exit 1;; esac
 		uci -q set x28_tgbot.main=settings
 		uci -q set "x28_tgbot.main.enabled=$en"
 		uci -q set "x28_tgbot.main.commands=$cmd_enabled"
@@ -1045,7 +888,7 @@ case "${1:-status}" in
 		cmd_status
 		;;
 	*)
-		echo "Usage: $0 [--tick | --status | --test | --notify <msg> | --save ...]" >&2
+		echo "Usage: $0 [--tick | --status | --test | --preview <kind> | --notify <msg> | --save ...]" >&2
 		exit 1
 		;;
 esac

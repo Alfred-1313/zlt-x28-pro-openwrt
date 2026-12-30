@@ -31,6 +31,7 @@ FILES = (
     "usr/lib/lua/x28_versions.lua",
     "usr/lib/lua/x28_vpn.lua",
     "usr/bin/x28-tgbot",
+    "usr/lib/lua/x28_telegram.lua",
     "usr/share/luci/menu.d/luci-app-x28-suite.json",
     "usr/share/rpcd/acl.d/luci-app-x28-suite.json",
     "www/luci-static/resources/view/x28_suite/telegram.js",

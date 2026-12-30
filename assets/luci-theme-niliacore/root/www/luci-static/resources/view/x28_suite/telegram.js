@@ -94,9 +94,13 @@ return view.extend({
 			this._toast('برای فرمان‌ها، توکن، شناسهٔ مثبت چت خصوصی و API رسمی تلگرام لازم است.', 'warning', 5500);
 			return;
 		}
-		if (this._enChk.checked && this._aSms.checked &&
+		if (this._enChk.checked &&
 				((!tok && !this._hasToken) || !/^-?[1-9][0-9]*$/.test(this._chatIn.value.trim()))) {
-			this._toast('برای فوروارد پیامک، توکن ربات و Chat ID عددی معتبر لازم است.', 'warning', 5500);
+			this._toast('برای ارسال پیام، توکن ربات و Chat ID عددی معتبر لازم است.', 'warning', 5500);
+			return;
+		}
+		if (!/^(?:5[5-9]|[6-9][0-9]|100)$/.test(this._thIn.value)) {
+			this._toast('حد دما باید عدد صحیح بین ۵۵ و ۱۰۰ درجه باشد.', 'warning', 5500);
 			return;
 		}
 		this._busy = true;
@@ -120,12 +124,15 @@ return view.extend({
 			this._busy = false;
 			try {
 				var st = JSON.parse(r.stdout || '{}');
-				if (st.error === 'sms_schedule_failed' || st.sms_schedule === 'missing' || st.command_schedule === 'missing') {
-					this._toast('زمان‌بندی پیامک یا فرمان‌ها راه نیفتاد. تنظیمات ربات و سرویس cron را بررسی کنید.', 'danger', 7000);
+				if (st.error === 'sms_schedule_failed' || st.sms_schedule === 'missing' || st.command_schedule === 'missing' || st.alerts_schedule === 'missing') {
+					this._toast('زمان‌بندی ربات کامل نشد. تنظیمات ربات و سرویس cron را بررسی کنید.', 'danger', 7000);
 					return;
 				}
 				if (r.code !== 0 || typeof st.enabled !== 'boolean') throw new Error();
 				this._hasToken = !!st.has_token;
+				this._schedule.textContent = this._scheduleText(st);
+				this._savedChat = st.chat_id;
+				this._savedApi = this._apiIn.value.trim();
 				if (this._hasToken) {
 					this._tokIn.value = '';
 					this._tokIn.placeholder = _('Saved (leave blank to keep current token)');
@@ -139,6 +146,47 @@ return view.extend({
 			this._busy = false;
 			this._toast(_('Save failed: %s').format(err.message || err), 'danger', 5500);
 		}, this));
+	},
+
+	_scheduleText: function(st) {
+		if (st.alerts_schedule === 'missing') return 'زمان‌بندی هشدارها فعال نیست. تنظیمات را ذخیره کنید.';
+		if (st.alerts_schedule === 'alerts' || st.alerts_schedule === 'suite') return 'بررسی خودکار هر دقیقه';
+		return st.alerts_schedule === 'off' ? 'هشدارهای خودکار خاموش‌اند' : 'زمان‌بندی نامشخص';
+	},
+
+	_alertCard: function(input, kind, icon, title, hint) {
+		var self = this;
+		var button = E('button', {
+			type: 'button', class: 'btn cbi-button cbi-button-neutral',
+			'data-preview': kind, 'aria-label': 'ارسال نمونهٔ ' + title,
+			style: 'min-height:30px;padding:4px 10px;font-size:12px;white-space:nowrap;',
+			click: function() {
+				if (self._busy) return;
+				if (!self._hasToken || self._tokIn.value.trim() || !self._savedChat ||
+						self._chatIn.value.trim() !== self._savedChat || self._apiIn.value.trim() !== self._savedApi) {
+					self._toast('ابتدا تنظیمات اتصال ربات را ذخیره کنید.', 'warning', 5000);
+					return;
+				}
+				self._busy = button.disabled = true;
+				button.textContent = 'در حال ارسال…';
+				fs.exec('/usr/bin/x28-tgbot', ['--preview', kind]).then(function(r) {
+					if (r.code !== 0 || !JSON.parse(r.stdout || '{}').ok) throw new Error();
+					self._toast('تلگرام نمونهٔ «' + title + '» را پذیرفت.', 'info', 4000);
+				}).catch(function() {
+					self._toast('ارسال نمونه تأیید نشد. اتصال ربات را بررسی کنید.', 'danger', 5500);
+				}).then(function() {
+					self._busy = button.disabled = false;
+					button.textContent = 'ارسال نمونه';
+				});
+			}
+		}, 'ارسال نمونه');
+		return E('div', { style: 'display:flex;flex-direction:column;gap:10px;border:1px solid var(--nilia-border-subtle);border-radius:14px;padding:14px;min-width:0;' }, [
+			E('label', { class: 'nilia-pw2b-autolabel' }, [input, E('span', {}, title)]),
+			E('div', { class: 'nilia-pw2b-stat-sub', style: 'flex:1;white-space:normal;line-height:1.8;' }, hint),
+			E('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:6px;' }, [
+				E('span', { 'aria-hidden': 'true', style: 'font-size:18px;' }, icon), button
+			])
+		]);
 	},
 
 	_handleTest: function() {
@@ -218,6 +266,9 @@ return view.extend({
 		}, _('Send Test Alert'));
 
 
+		this._savedChat = st.chat_id;
+		this._savedApi = this._apiIn.value.trim();
+		this._schedule = E('span', { class: 'nilia-pw2b-stat-sub', role: 'status' }, this._scheduleText(st));
 		var cmds = [
 			['/status', _('Uptime, RAM, SoC temperature, WAN IP & PassWall 2 status')],
 			['/signal', _('Live 5G/LTE RAT, Band, EARFCN, PCI, RSRP & RSRQ')],
@@ -254,15 +305,20 @@ return view.extend({
 					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Telegram API Base (optional Worker/Mirror)')), this._apiIn]),
 					E('label', { class: 'nilia-suite-field' }, [E('span', {}, _('Thermal Alert Threshold (°C)')), this._thIn])
 				]),
-				E('div', { class: 'nilia-suite-checks-grid' }, [
-					E('label', { class: 'nilia-pw2b-autolabel' }, [this._aSms, E('span', {}, _('فوروارد پیامک سیم‌کارت به تلگرام'))]),
+				E('div', { style: 'display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between;margin-top:20px;' }, [
 					E('label', { class: 'nilia-pw2b-autolabel' }, [this._commands, E('span', {}, 'دریافت فرمان از چت خصوصی تلگرام')]),
-					E('label', { class: 'nilia-pw2b-autolabel' }, [this._aQuota, E('span', {}, _('SIM Quota 80% / 95%'))]),
-					E('label', { class: 'nilia-pw2b-autolabel' }, [this._aFail, E('span', {}, _('PassWall 2 Failover'))]),
-					E('label', { class: 'nilia-pw2b-autolabel' }, [this._aTemp, E('span', {}, _('High Temperature'))]),
-					E('label', { class: 'nilia-pw2b-autolabel' }, [this._aCli, E('span', {}, _('New Unknown Device'))]),
-					E('label', { class: 'nilia-pw2b-autolabel' }, [this._aWan, E('span', {}, _('WAN Status'))])
+					this._schedule
 				]),
+				E('div', { class: 'nilia-suite-checks-grid' }, [
+					this._alertCard(this._aSms, 'sms', '📩', _('فوروارد پیامک سیم‌کارت به تلگرام'), 'پیامک‌های تازه را با شماره و نام فرستنده دریافت می‌کنید.'),
+					this._alertCard(this._aQuota, 'quota', '📊', 'هشدار حجم ' + (st.quota_warn || 80) + '٪ و ' + (st.quota_crit || 95) + '٪',
+						st.quota_ready ? 'در هر دوره، یک هشدار برای هر حد مصرف.' : 'برای هشدار واقعی، شمارندهٔ ماهانه را فعال و سقف مصرف را ثبت کنید.'),
+					this._alertCard(this._aFail, 'failover', '🔀', 'تغییر سرور PassWall 2', 'تغییر خروجی مسیر فعال را گزارش می‌دهد. این گزینه سرور را عوض نمی‌کند.'),
+					this._alertCard(this._aTemp, 'temp', '🌡️', 'دمای بالا', 'اگر دما به حد تعیین‌شده برسد، حداکثر هر ۳۰ دقیقه هشدار می‌گیرید.'),
+					this._alertCard(this._aCli, 'client', '📱', 'دستگاه جدید ناشناس', 'وقتی مودم برای اولین بار به یک دستگاه تازه آدرس DHCP می‌دهد.'),
+					this._alertCard(this._aWan, 'wan', '🌐', 'وضعیت اتصال WAN', 'قطع و بازگشت مسیر IPv4 را گزارش می‌دهد. پیام قطع ممکن است پس از اتصال برسد.')
+				]),
+				E('p', { class: 'nilia-pw2b-stat-sub' }, '«ارسال نمونه» با دادهٔ ساختگی انجام می‌شود و تنظیمات یا اتصال را تغییر نمی‌دهد.'),
 				E('div', { class: 'nilia-form-footer' }, [
 					E('div', { class: 'nilia-form-footer-start' }, [
 						E('button', { type: 'button', class: 'btn cbi-button cbi-button-positive important nilia-pw2b-btn', click: L.bind(this._handleSave, this) }, _('Save Settings')),

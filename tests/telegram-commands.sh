@@ -98,6 +98,13 @@ print(j.stringify({ok=true,result=data}))' >"$dir/batch"
 poll_commands "$identity" 0
 poll_commands "$identity" 0
 [ "$(wc -l < "$dir/messages")" -eq 10 ]
+lua -e '
+local j=require("luci.jsonc")
+for line in io.lines() do
+ local data=j.parse(line)
+ assert(data.parse_mode=="HTML" and data.protect_content and data.text:find("<b>",1,true))
+ assert(data.text:find("</b>$") and data.chat_id=="555")
+end' < "$dir/messages"
 [ -f "$dir/started" ] && [ ! -f "$dir/switched" ] && [ ! -f "$dir/rebooted" ] || exit 1
 for term in status_OK '5G NSA' '42' 'demo_device' 'newest' 'Demo' '۶۰' '۳۰' 'cannot-test'; do grep -q "$term" "$dir/messages"; done
 ! grep -Eq 'PRIVATE_OUT|OLDEST' "$dir/messages"

@@ -20,6 +20,10 @@ for (const text of ['/usr/sbin/x28-sms', 'tg_send', 'alert_sms']) if (!bot.inclu
 for (const file of ['etc/config/x28_tgbot', 'usr/bin/x28-tgbot', 'usr/share/luci/menu.d/luci-app-x28-suite.json', 'usr/share/rpcd/acl.d/luci-app-x28-suite.json', 'www/luci-static/resources/view/x28_suite/telegram.js']) if (!build.includes(`"${file}"`)) throw new Error(`Build package missing: ${file}`);
 // Reuse the same tab across a menu upgrade, then reload it once more.
 const assert = require('node:assert/strict');
+assert.ok(build.includes('"usr/lib/lua/x28_telegram.lua"'));
+assert.deepEqual([...page.matchAll(/this\._alertCard\(this\._\w+, '(\w+)'/g)].map(m=>m[1]),
+  ['sms','quota','failover','temp','client','wan']);
+for (const key of ['alerts_schedule','--preview','quota_ready']) assert.ok(page.includes(key) && bot.includes(key),key);
 const vm = require('node:vm');
 const footer = fs.readFileSync(path.join(root, 'usr/share/ucode/luci/template/themes/niliacore/footer.ut'), 'utf8');
 assert.ok(footer.includes("stat('/usr/share/luci/menu.d/luci-app-x28-suite.json')"));
