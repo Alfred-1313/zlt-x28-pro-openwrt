@@ -82,6 +82,8 @@ local function ping_node(q)
     check(type(q.version)=="string" and q.version==version(),"conflict")
     local n=uci.cursor():get_all("passwall2",q.id)
     check(n and n[".type"]=="nodes" and n.protocol and n.protocol:sub(1,1)~="_","id")
+    if q.mode=="https" then return manager.probe(n,q) end
+    check(q.mode==nil or q.mode=="icmp","invalid")
     local host=n.address
     check(type(host)=="string" and #host>0 and #host<=253 and host:match("^[%w.:%-]+$") and host:sub(1,1)~="-","address")
     local v6=host:find(":",1,true)
@@ -295,7 +297,7 @@ local function transact(cmd,q)
         replace(after)
         check(read(live)==before,"conflict")
         check(os.rename(staged,live),"io")
-        if (cmd=="switch" or (cmd=="manage" and (q.op=="core" or q.op=="logging") and cfg.enabled)) and not restart() then
+        if (cmd=="switch" or (cmd=="manage" and (q.op=="core" or q.op=="logging" or q.op=="profile_core" or q.op=="repair") and cfg.enabled)) and not restart() then
             check(read(live)==after,"conflict")
             replace(before)
             check(os.rename(staged,live),"io")
@@ -316,6 +318,21 @@ local function main()
     if cmd=="list" then return current() end
     if cmd=="runtime" then return manager.runtime() end
     local raw=arg[2]
+    if cmd=="iran" then
+        check(raw and #raw<380,"invalid")
+        local q=json.parse(raw)
+        check(type(q)=="table" and type(q.value)=="string" and #q.value<=253,"invalid")
+        local value=q.value:lower()
+        check(value:match("^[%w%.:%-]+$") and value:sub(1,1)~="-","invalid")
+        local prefix=ip(value) and "geoip" or "geosite"
+        check(prefix=="geoip" or domain(value),"invalid")
+        local bin=prefix=="geoip" and "geoip" or "geosite"
+        local f=check(io.popen("timeout 4 geoview -type "..bin.." -input /usr/share/v2ray/"..bin..".dat -action lookup -value '"..value.."' 2>/dev/null && echo __OK"),"geo")
+        local result="\n"..(f:read("*a") or "")
+        f:close()
+        check(result:find("__OK",1,true),"geo")
+        return {kind=prefix,match=result:upper():find("\nIR\n",1,true)~=nil}
+    end
     if cmd=="ping" then
         check(raw and #raw<=256,"size")
         return ping_node(json.parse(raw))
@@ -335,6 +352,8 @@ local function main()
     local ok,res=pcall(transact,cmd,request)
     fs.unlink(tmp.."/verify.json")
     fs.unlink(tmp.."/verify.log")
+    fs.unlink(tmp.."/geosite-ir.srs")
+    fs.unlink(tmp.."/geoip-ir.srs")
     fs.unlink(tmp.."/passwall2")
     fs.unlink(tmp.."/delta/passwall2")
     fs.rmdir(tmp.."/delta")

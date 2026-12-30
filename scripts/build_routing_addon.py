@@ -1,4 +1,4 @@
-"""Build only the PassWall2 dashboard files for existing NiliaCore panels."""
+"""Build the rolling panel package for existing NiliaCore systems."""
 import gzip
 import hashlib
 import io
@@ -7,7 +7,12 @@ import tarfile
 
 BASE = Path(__file__).resolve().parents[1]
 ROOT = BASE / "assets/luci-theme-niliacore/root"
-VERSION = "1.2.3"
+EXTRAS = {
+    "extras/sysauth.ut": ROOT / "usr/share/ucode/luci/template/themes/niliacore/sysauth.ut",
+    "extras/panel_https.py": BASE / "scripts/panel_https.py",
+    "extras/panel-login-fa.md": BASE / "docs/panel-login-fa.md",
+    "extras/routing-fa.md": BASE / "docs/routing-fa.md",
+}
 FILES = (
     "usr/bin/x28-routing",
     "usr/share/luci/menu.d/luci-app-x28-routing.json",
@@ -25,11 +30,13 @@ FILES = (
 
 def build(output):
     output.mkdir(exist_ok=True, parents=True)
-    archive = output / f"x28-passwall2-{VERSION}.tar.gz"
+    archive = output / "x28-panel.tar.gz"
     raw = io.BytesIO()
     with tarfile.open(fileobj=raw, mode="w", format=tarfile.USTAR_FORMAT) as tar:
-        for name in FILES:
-            data = (ROOT / name).read_bytes()
+        content = {name: ROOT / name for name in FILES}
+        content.update(EXTRAS)
+        for name, source in content.items():
+            data = source.read_bytes()
             item = tarfile.TarInfo(name)
             item.size = len(data)
             item.mode = 0o755 if name.startswith(("usr/bin/", "usr/libexec/")) else 0o644

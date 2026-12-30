@@ -259,7 +259,7 @@
  .rb-app .rb-tabs{gap:9px}
  .rb-app .rb-tabs .rb-btn,.rb-app .rb-tabs .rb-btn:last-child{font-size:12px;padding-inline:2px}
  .rb-app .rb-search{flex:1 1 68%}
- .rb-app .pw-quick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;margin:0}
+ .rb-app .pw-quick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;margin:0}
  .rb-app .pw-quick .rb-btn{font-size:12px;padding:0 4px;gap:3px}
  .rb-app .pw-list-info{flex-wrap:wrap}
  .rb-app .rb-form .pw-options{grid-template-columns:1fr 1fr}
@@ -377,4 +377,19 @@
  #maincontent .pw-dns>:is([id$="-remote_dns"],[id$="-remote_dns_doh"]){grid-area:6/1}
  #maincontent .pw-dns>.pw-dns-more{grid-row:7}
  #maincontent .pw-dns>.cbi-value{padding:6px 3px!important}
+}
+.rb-app .pw-node-add .pw-test-mode{width:auto;max-width:100%;min-width:155px;height:37px;padding-block:4px;font-size:13px}
+.rb-app .pw-repair{padding:14px 0;border-bottom:1px solid #424242}
+.rb-app .pw-repair>div{flex:1 1 265px;min-width:0}
+.rb-app .pw-repair p{font-size:13px;color:#bbc6d1}
+.rb-app .pw-blocked{margin:14px 0;padding:12px 14px;background:#1e1e20;border:1px solid #414144;border-radius:12px}
+.rb-app .pw-blocked summary{cursor:pointer;color:#ffcc8e}
+.rb-app .pw-repair-name{padding:9px;background:#1f1f22;border-radius:9px;overflow-wrap:anywhere}
+.rb-app .pw-geo-match{display:block;color:#91dcff;margin-block:6px}
+.rb-app .pw-iran{background:#14312a;color:#74edc3;border-color:#266653}
+@container (max-width:650px){
+ .rb-app .pw-node-add .pw-test-mode{width:100%;min-width:0;font-size:12px}
+ .rb-app .pw-node-add .rb-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:8px}
+ .rb-app .pw-node-add .rb-actions .rb-btn{grid-column:auto;min-width:0;width:100%;font-size:12px;padding-inline:3px}
+ .rb-app .pw-repair .rb-btn{width:100%}
 }

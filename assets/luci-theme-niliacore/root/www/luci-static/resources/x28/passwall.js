@@ -95,7 +95,7 @@ function cleanDest(v,ip,original) {
     return h===s?'domain:'+s:s;
   }).join('\n');
 }
-function testRoute(p,raw,network,port){
+function testRoute(p,raw,network,port,geo){
   var s=raw.trim().toLowerCase(),a=ipbytes(s),uncertain=false;
   if(!a&&!host(s))throw Error('فقط نام دامنه یا IP را وارد کن.');
   if(!/^\d+$/.test(port)||+port<1||+port>65535)throw Error('پورت باید بین ۱ و ۶۵۵۳۵ باشد.');
@@ -105,6 +105,10 @@ function testRoute(p,raw,network,port){
     var unknown=false,matched=false,entries=lines(a?r.ip_list:r.domain_list);
     for(var l of entries){
       if(l.startsWith('#'))continue;
+      if(geo&&l===geo.kind+':ir'&&typeof geo.match==='boolean'){
+        if(geo.match){matched=true;break}
+        continue;
+      }
       if(/^geo(ip|site):/.test(l)||/^(regexp|ext|rule-set|rs):/.test(l)){unknown=true;continue}
       l=l.toLowerCase();
       if(a?inRange(a,l):l.startsWith('full:')?s===l.slice(5):l.startsWith('domain:')?(s===l.slice(7)||s.endsWith('.'+l.slice(7))):s.includes(l)){matched=true;break}
@@ -116,6 +120,7 @@ function testRoute(p,raw,network,port){
   return {out:p.fallback,uncertain:uncertain};
 }
 var errors={
+  geo:'دادهٔ جغرافیایی بررسی نشد. نصب GeoView و فایل‌های GeoIP و GeoSite را بررسی کن.',
   running:'یک به‌روزرسانی در حال اجراست. بعد از پایان آن دوباره امتحان کن.',guard:'کنترل سازگاری وارد کردن کانفیگ نصب نیست. نسخهٔ افزونه را بررسی کن.',
   core:'این هسته روی مودم در دسترس نیست.',incompatible:'همهٔ کانفیگ‌ها با این هسته سازگار نیستند.',mixed:'خروجی‌ها از یک هسته استفاده نمی‌کنند.',
   compatibility:'بررسی کانفیگ توسط هسته موفق نبود. تغییری اعمال نشد.',duplicate:'این نام یا لینک قبلاً ثبت شده است.',
@@ -165,7 +170,7 @@ function shortcuts(current){
   nav.append(details);return nav;
 }
 function styleLink(){
-  return el('link','',null,{rel:'stylesheet',href:'/luci-static/niliacore/css/x28-routing.css?v=1.2.3'});
+  return el('link','',null,{rel:'stylesheet',href:'/luci-static/niliacore/css/x28-routing.css?v=stable-1'});
 }
 // The selected profile and the running core can differ during a restart.
 function runtimeStrip(scope){
@@ -352,7 +357,7 @@ function app(cfg,integrated,initial) {
     return res;
   }
   // One short RPC per saved node. A slow or filtered host cannot hold the whole batch.
-  var pingRun=null, pingInfo='', paintPing=null, nodeQuery='';
+  var pingRun=null, pingInfo='', paintPing=null, nodeQuery='', pingMode='https';
   function resetPings(){
     pingRun=null;pingInfo='';pings=new Map();
   }
@@ -360,14 +365,13 @@ function app(cfg,integrated,initial) {
     if(pingRun||busy||cfg.pending||meta().job==='running')return;
     var rows=node?[node]:cfg.nodes.slice();
     if(!rows.length)return;
-    var run=pingRun={next:0,done:0,ok:0,total:rows.length,errors:0,version:cfg.version};
+    var run=pingRun={next:0,done:0,ok:0,total:rows.length,mode:pingMode,version:cfg.version};
     rows.forEach(function(n){pings.set(n.id,{state:'queued',label:'در صف'})});
     function paint(){
       if(paintPing)paintPing();
     }
     function progress(){
-      pingInfo='بررسی شد '+run.done+' از '+run.total+' · پاسخ '+run.ok;
-      if(run.errors)pingInfo+=' · خطا '+run.errors;
+      pingInfo=run.done+' از '+run.total+(run.mode==='https'?' · اتصال موفق ':' · پاسخ ')+run.ok+' · ناموفق '+(run.done-run.ok);
       paint();
     }
     async function worker(){
@@ -375,19 +379,23 @@ function app(cfg,integrated,initial) {
         var n=rows[run.next++],value;
         pings.set(n.id,{state:'working',label:'در حال تست…'});paint();
         try{
-          var res=await call('ping',{id:n.id,version:run.version});
+          var query={id:n.id,version:run.version,mode:run.mode};
+          var res=await call('ping',query);
+          for(var attempt=0;res.job&&attempt<18;attempt++){
+            await new Promise(function(done){setTimeout(done,750)});
+            if(pingRun!==run||!root.isConnected)return;
+            query.job=res.job;res=await call('ping',query);
+          }
           if(res.id!==n.id||typeof res.ok!=='boolean')throw Error();
           if(res.ok){
             if(!Number.isFinite(res.ms)||res.ms<0)throw Error();
             run.ok++;
             value={state:'ok',label:(res.ms<0.1?'<0.1':String(Math.round(res.ms*10)/10))+' ms'};
           }else{
-            var note={timeout:'بدون پاسخ',dns:'خطای DNS',unreachable:'خارج از دسترس',tool:'پینگ در دسترس نیست'}[res.reason];
-            if(res.reason!=='timeout')run.errors++;
+            var note={invalid:'کانفیگ نامعتبر',tls:'خطای TLS',connect:'اتصال ناموفق',http:'پاسخ غیرمنتظره',unsupported:'نیاز به تست دستی',busy:'تست دیگری فعال است',expired:'تست منقضی شد',timeout:'بدون پاسخ',dns:'خطای DNS',unreachable:'خارج از دسترس',tool:'پینگ در دسترس نیست'}[res.reason];
             value={state:'bad',label:note||'بدون پاسخ'};
           }
         }catch(e){
-          run.errors++;
           if(e.message===errors.conflict){
             if(pingRun===run){resetPings();pingInfo=errors.conflict;paint()}
             return;
@@ -399,7 +407,7 @@ function app(cfg,integrated,initial) {
       }
     }
     progress();
-    try{await Promise.all(Array.from({length:Math.min(3,rows.length)},worker))}
+    try{await Promise.all(Array.from({length:Math.min(run.mode==='https'?2:3,rows.length)},worker))}
     finally{if(pingRun===run){pingRun=null;progress()}}
   }
   function ready(){
@@ -539,8 +547,8 @@ function app(cfg,integrated,initial) {
   function corePage(){
     var m=meta(),cores=list(m.cores),chosen=m.core||draft.core||'Xray';
     var panel=el('section','rb-panel rb-top pw-cores',[
-       el('div','rb-flex',[el('h3','','یک هسته برای همهٔ خروجی‌ها'),tag(m.core||'انتخاب کلی انجام نشده',m.core?'green':'amber')]),
-       el('p','','با یک انتخاب، پروفایل روتینگ، کانفیگ‌های عادی و تنظیمات ورود از ساب هماهنگ می‌شوند. اگر سازگار نباشند هیچ تغییری ثبت نمی‌شود.')]);
+       el('div','rb-flex',[el('h3','','هستهٔ روتینگ و سرورها'),tag(m.core?'همهٔ خروجی‌ها · '+m.core:'روتینگ · '+(draft.core||'نامشخص'),'green')]),
+       el('p','','هسته را انتخاب کن. حالت سازگار فقط روتینگ را تغییر می‌دهد. تبدیل کامل، سرورها و تنظیمات ورود از ساب را هم هماهنگ می‌کند.')]);
     var cards=el('div','pw-corecards'),review=el('div','pw-review');
     function draw(){
       cards.replaceChildren();review.replaceChildren();
@@ -549,7 +557,7 @@ function app(cfg,integrated,initial) {
         var b=btn(c.name,function(){chosen=c.name;draw()},null,'pw-corecard');
         b.dataset.engine=c.name;
         b.setAttribute('aria-pressed',String(c.name===chosen));
-        b.replaceChildren(el('span','pw-emblem',c.name==='Xray'?'X':'S'),el('span','',[el('bdi','',c.name),el('small','',n?n+' مورد ناسازگار':'آمادهٔ بررسی')]),c.name===chosen?icon('check'):'');
+        b.replaceChildren(el('span','pw-emblem',c.name==='Xray'?'X':'S'),el('span','',[el('bdi','',c.name),el('small','',n?n+' محدودیت تبدیل':'آمادهٔ بررسی')]),c.name===chosen?icon('check'):'');
         cards.append(b);
       });
       engines.sync();
@@ -562,11 +570,42 @@ function app(cfg,integrated,initial) {
       },'check','rb-primary');
       apply.disabled=!!failed.length||!m.guard||busy||m.job==='running';
       if(!m.guard)review.append(el('p','rb-error',errors.guard));
+      var bridges=failed.filter(function(v){return v.reason==='xhttp'||v.reason==='splithttp'});
+      var repairs=list(m.repairs);
+      var canRoute=!m.core&&selected()&&!draft.chained&&!blocked&&chosen!==draft.core;
+      if(chosen==='sing-box'&&bridges.length){
+        review.append(el('p','rb-copy','این نسخهٔ sing-box از XHTTP پشتیبانی نمی‌کند. در حالت سازگار، sing-box قوانین روتینگ را اجرا می‌کند و PassWall2 برای اتصال‌های XHTTP از Xray کمک می‌گیرد. مشخصات سرورها و اشتراک‌ها حفظ می‌شود.'));
+      }
+      if(canRoute){
+        var routeOnly=btn('مسیریابی با '+chosen,function(){
+          if(!ready())return;
+          confirmBox('تغییر هستهٔ روتینگ','فقط هستهٔ پروفایل فعال تغییر می‌کند. هر سرور با هستهٔ خودش متصل می‌شود. اگر سرویس روشن باشد، اتصال لحظه‌ای قطع می‌شود.',function(){
+            action({op:'profile_core',core:chosen,id:draft.id},'هستهٔ روتینگ به '+chosen+' تغییر کرد. سرورها حفظ شدند.');
+          },'تأیید مسیریابی');
+        },'route','pw-profile-core rb-primary');
+        review.append(el('div','rb-flex pw-repair',[el('div','',[el('strong','','حالت سازگار'),el('p','','هستهٔ هر کانفیگ حفظ می‌شود.')]),routeOnly]));
+      }
+      if(repairs.length){
+        var fix=btn('بررسی و اصلاح VLESS',function(){
+          if(!ready())return;
+          var body=el('div','rb-form',[el('p','','فقط موارد زیر با حفظ رمزنگاری به Xray منتقل می‌شوند. اگر حتی یک مورد تأیید نشود، تغییری ثبت نمی‌شود. در صورت روشن بودن سرویس، اتصال لحظه‌ای قطع می‌شود.')]);
+          repairs.forEach(function(v){body.append(el('bdi','pw-repair-name',v.name))});
+          dialog('اصلاح '+repairs.length+' کانفیگ VLESS',body,[btn('انصراف',dismiss),btn('تأیید اصلاح',function(){
+            action({op:'repair',ids:repairs.map(function(n){return n.id})},'کانفیگ‌ها برای Xray اصلاح شدند. پینگ واقعی را دوباره اجرا کن.');
+          },'check','rb-primary')]);
+        },'edit','pw-repair-btn');
+        fix.disabled=m.core==='sing-box'||!cores.some(function(c){return c.name==='Xray'});
+        review.append(el('div','rb-flex pw-repair',[el('div','',[el('strong','',repairs.length+' کانفیگ VLESS روی sing-box'),
+          el('p','','این کانفیگ‌ها تنظیمات رمزنگاری دارند که خروجی فعلی sing-box استفاده نمی‌کند. تغییر فقط پس از تأیید انجام می‌شود.')]),fix]));
+      }
       if(failed.length){
-        review.append(el('p','rb-copy','برای انتخاب این هسته باید موارد زیر جایگزین شوند. تا زمان رفع ناسازگاری، تنظیمات فعلی حفظ می‌شوند.'));
-        failed.forEach(function(v){review.append(el('div','pw-subrow',[el('bdi','',v.name),tag(v.reason,'amber')]))});
-      }else review.append(el('p','rb-copy','پیش از ذخیره، خروجی‌ها با خود '+chosen+' بررسی می‌شوند. در تبدیل به Xray، گروه URLTest با روش کمترین پینگ تنظیم می‌شود.'));
-      review.append(el('div','rb-actions pw-corefoot',[apply]));
+        var detail=el('details','pw-blocked');
+        detail.append(el('summary','',failed.length+' مورد برای تبدیل کامل به '+chosen+' محدودیت دارند'));
+        failed.forEach(function(v){detail.append(el('div','pw-subrow',[el('bdi','',v.name),tag(v.reason,'amber')]))});
+        review.append(detail);
+      }else review.append(el('p','rb-copy','برای تبدیل همهٔ خروجی‌ها، تنظیمات ابتدا با خود '+chosen+' بررسی می‌شوند. اگر هسته کانفیگی را نپذیرد، تغییر ذخیره نمی‌شود.'));
+      if(chosen==='sing-box'&&repairs.length)apply.disabled=true;
+      if(!apply.disabled||!canRoute)review.append(el('div','rb-actions pw-corefoot',[apply]));
     }
     panel.append(cards,review);container.append(panel);draw();
   }
@@ -692,20 +731,29 @@ function app(cfg,integrated,initial) {
   }
   function serverPage(){
     var body=el('section','rb-panel rb-top pw-servers');
+    var mode=select([['https','پینگ واقعی · HTTPS'],['icmp','پینگ ساده · ICMP']],pingMode,'نوع پینگ');
+    mode.className='pw-test-mode';
+    mode.onchange=function(){pingMode=mode.value;resetPings();serverPageHint();paintPing()};
+    var hint=el('p','pw-ping-hint');
+    function serverPageHint(){
+      hint.textContent=pingMode==='https'?'هر کانفیگ جداگانه از اینترنت مودم به www.gstatic.com/generate_204 وصل می‌شود. زمان دریافت پاسخ ۲۰۴ نمایش داده می‌شود. سرور فعال تغییر نمی‌کند.':'زمان پاسخ ICMP تا سرور. پاسخ به پینگ ساده، کار کردن کانفیگ را تأیید نمی‌کند.';
+    }
+    serverPageHint();
     var pingAll=btn('پینگ همهٔ سرورها',function(){pingServers()},'ping','rb-primary pw-ping-all');
     var count=el('span','pw-ping-count','',{role:'status','aria-live':'polite'});
     var bar=el('progress','pw-progress',null,{'aria-label':'پیشرفت بررسی سرورها'});
     body.append(el('div','rb-flex pw-node-add',[el('h3','','مدیریت نودها'),el('div','rb-actions',[
-      btn('کانفیگ خالی',manualNode,'add'),btn('ورود با لینک',importLinks,'servers'),pingAll
+      btn('کانفیگ خالی',manualNode,'add'),mode,pingAll,btn('ورود با لینک',importLinks,'servers')
     ])]));
     var searchNode=input(nodeQuery,'جست‌وجوی سرور','نام، پروتکل یا هسته');searchNode.dir='auto';
     var grid=el('div','pw-node-grid'),visible=new Map();
     function choose(id){draft.fallback=id;render();markChanged()}
     body.append(el('div','rb-flex pw-node-tools',[el('div','pw-node-search',[icon('search'),searchNode]),
       el('div','pw-ping-status',[count,bar])]),
-      el('p','pw-ping-hint','پینگ، زمان رفت‌وبرگشت پیام ICMP از مودم تا سرور است. بعضی سرورها به آن پاسخ نمی‌دهند، حتی وقتی پروکسی کار می‌کند.'),grid);
+      hint,grid);
     paintPing=function(){
       var disabled=!!pingRun||busy||cfg.pending||meta().job==='running';
+      mode.disabled=disabled;
       pingAll.disabled=!!disabled||!cfg.nodes.length;
       pingAll.setAttribute('aria-busy',String(!!pingRun));
       count.textContent=pingInfo||cfg.nodes.length+' سرور';
@@ -716,6 +764,7 @@ function app(cfg,integrated,initial) {
         ui.button.disabled=!!disabled;
         if(ui.result.textContent===v.label&&ui.result.dataset.state===v.state)return;
         ui.result.className='pw-ping-result '+v.state;
+        ui.result.title=pingMode==='https'?'اتصال HTTPS از کانفیگ':'پاسخ ICMP سرور';
         ui.result.dataset.state=v.state;
         ui.result.dir=v.state==='ok'?'ltr':'rtl';
         ui.result.textContent=v.label;
@@ -800,7 +849,7 @@ function app(cfg,integrated,initial) {
     }catch(e){message(e.message,true)}
     finally{busy=false;container.inert=false;render()}
   }
-  function edit(r,duplicate,preset){
+  function edit(r,duplicate,preset,iran){
     var fresh=!r||duplicate;
     var v=r?copy(r):{id:genId(),remarks:'',out:'_direct',network:'tcp,udp',domain_list:'',ip_list:'',port:'',inbound:'',protocol:'',source:''};
     if(duplicate){v.id=genId();v.remarks+=' (کپی)';v.chained=false}
@@ -828,7 +877,7 @@ function app(cfg,integrated,initial) {
     adv.open=!!(v.inbound||v.protocol||v.source);
     var quick=btn('دامنه و IP ایران',function(){
       function add(a,vals){a.value=Array.from(new Set(lines(a.value).concat(vals))).join('\n')}
-      add(domains,['domain:ir','geosite:ir']);add(ips,['geoip:ir']);
+      add(domains,['domain:ir','domain:xn--mgba3a4f16a','geosite:ir']);add(ips,['geoip:ir']);
       if(!name.value)name.value='ایران';
     },'add','rb-small');
     var shortcut=el('div','pw-options');
@@ -863,6 +912,7 @@ function app(cfg,integrated,initial) {
       }catch(e){err.textContent=e.message;err.scrollIntoView({block:'nearest'})}
     }
     dialog(fresh?(preset?'افزودن قانون · '+statName(kind(preset)):'افزودن قانون'):'ویرایش قانون',body,[btn('انصراف',dismiss),btn(fresh?'افزودن':'ثبت ویرایش',accept,fresh?'add':'edit','rb-primary')]);
+    if(iran)quick.click();
     name.focus();
   }
   function preview(r){
@@ -870,18 +920,29 @@ function app(cfg,integrated,initial) {
     var dest=input(example?example.split(':')[1]:'','مقصد آزمایش','example.org');
     var network=select([['tcp','TCP'],['udp','UDP']],r&&r.network==='udp'?'udp':'tcp','شبکه');
     var port=input('443','پورت','443'),result=el('div','rb-result',null,{role:'status'});
-    function run(){
+    var serial=0;
+    async function run(){
+      var step=++serial;
       try{
-        var m=testRoute(draft,dest.value,network.value,port.value);
+        var value=dest.value.trim().toLowerCase(),geo;
+        if(/[^\x00-\x7f]/.test(value)&&!/[\s\/?#:]/.test(value))value=new URL('https://'+value).hostname;
+        var m=testRoute(draft,value,network.value,port.value);
+        if(draft.rules.some(function(x){return x.out&&lines(ipbytes(value)?x.ip_list:x.domain_list).includes(ipbytes(value)?'geoip:ir':'geosite:ir')})){
+          result.textContent='در حال بررسی فهرست ایران روی مودم…';
+          try{geo=await call('iran',{value:value})}catch(e){geo=null}
+          if(step!==serial||!result.isConnected)return;
+          m=testRoute(draft,value,network.value,port.value,geo);
+        }
         result.replaceChildren(el('strong','',m.uncertain?'نتیجه قطعی نیست':'اولین تطبیق در پیش‌نویس'),
           el('div','rb-actions',[m.rule?m.rule.remarks:'مسیر پیش‌فرض',icon('back'),tag(outLabel(m.out),'blue')]),
+          geo&&typeof geo.match==='boolean'?el('small','pw-geo-match',(geo.kind==='geoip'?'GeoIP':'GeoSite')+' ایران · '+(geo.match?'عضو فهرست':'در فهرست نیست')):null,
           m.uncertain?'ممکن است قانون قبلی با داده‌های جغرافیایی، DNS یا شرایط پیشرفته تطبیق پیدا کند. خروجی بالا فقط بر اساس مقادیر قابل بررسی است.':'');
       }catch(e){result.textContent=e.message}
     }
     dest.onkeydown=function(e){if(e.key==='Enter'){e.preventDefault();run()}};
     dialog('پیش‌نمایش مسیر',el('div','rb-form',[field('دامنه یا IP',dest),
       el('div','rb-grid',[field('شبکه',network),field('پورت',port)]),
-      el('p','rb-copy','بررسی محلی با ترتیب فعلی قوانین انجام می‌شود. این آزمایش به مقصد وصل نمی‌شود و شامل جست‌وجوی GeoIP یا GeoSite نیست.'),result]),
+      el('p','rb-copy','فهرست ایران روی مودم و ترتیب قوانین پیش‌نویس بررسی می‌شوند. این پیش‌نمایش به مقصد وصل نمی‌شود و برای نام دامنه، IP را از DNS نمی‌گیرد.'),result]),
       [btn('بستن',dismiss),btn('بررسی مسیر',run,'test','rb-primary')]);
     dest.focus();
   }
@@ -941,7 +1002,13 @@ function app(cfg,integrated,initial) {
     var direct=btn('مستقیم',function(){edit(null,false,'_direct')},'direct','pw-direct');
     var block=btn('مسدود',function(){edit(null,false,'_blackhole')},'block','pw-block');
     direct.disabled=block.disabled=blocked;
-    var actions=el('div','rb-actions pw-quick',[direct,block,add]);
+    var iran=btn('ایران مستقیم',function(){
+      var current=draft.rules.find(function(r){return r.out==='_direct'&&lines(r.domain_list).includes('geosite:ir')&&lines(r.ip_list).includes('geoip:ir')});
+      if(current){edit(current);return}
+      edit(null,false,'_direct',true);
+    },'globe','pw-iran');
+    iran.disabled=blocked;
+    var actions=el('div','rb-actions pw-quick',[direct,block,iran,add]);
     var shown=el('div','pw-shown',[count,' از '+total+' قانون',percent]);
     container.append(el('section','rb-panel rb-tools',[
       summary,

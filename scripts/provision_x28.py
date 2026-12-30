@@ -822,9 +822,9 @@ uci set passwall2.Iran='shunt_rules'
 uci set passwall2.Iran.remarks='Iran & Shecan Direct'
 uci set passwall2.Iran.group='IR'
 uci set passwall2.Iran.network='tcp,udp'
-uci set passwall2.Iran.domain_list='geosite:ir
-geosite:category-ir
-regexp:.*\\.ir$
+uci set passwall2.Iran.domain_list='domain:ir
+domain:xn--mgba3a4f16a
+geosite:ir
 domain:shecan.ir
 domain:shecan.org
 domain:403.online

@@ -21,6 +21,12 @@ local function hasguard()
     f:close()
     return tagged~=nil
 end
+local function repairable(n)
+    return n and n[".type"]=="nodes" and n.type=="sing-box" and n.protocol=="vless"
+        and (n.transport=="tcp" or n.transport=="raw") and n.tls~="1"
+        and n.encryption and n.encryption~="" and n.encryption~="none"
+        and not n.to_node and not n.preproxy_node
+end
 local function unsupported(n,core)
     local proto=n.protocol or ""
     if proto=="_urltest" and core=="Xray" then return end
@@ -130,7 +136,7 @@ local function logging(c,q)
 end
 
 function M.summary(c)
-    local x={cores={},subs={},core="",job=task(),guard=hasguard()}
+    local x={cores={},subs={},repairs={},core="",job=task(),guard=hasguard()}
     c:foreach(app,"global",function(g)
         x.logging=x.logging or {level=levels[g.loglevel] and g.loglevel or "warn",enabled=g.log_node=="1"}
     end)
@@ -140,6 +146,7 @@ function M.summary(c)
     end
     local groups={}
     c:foreach(app,"nodes",function(n)
+        if repairable(n) then x.repairs[#x.repairs+1]={id=n[".name"],name=n.remarks or n[".name"]} end
         if n.group and n.add_mode=="2" then groups[n.group]=(groups[n.group] or 0)+1 end
     end)
     c:foreach(app,"subscribe_list",function(s)
@@ -156,6 +163,119 @@ local function coreNow(c)
     c:foreach(app,"global_subscribe",function(g) k=g.x28_core end)
     return k
 end
+-- Each probe runs a saved node behind a temporary loopback SOCKS listener.
+-- The browser can supply neither a destination URL nor a binary or network port.
+local probe_root="/tmp/x28-node-probes"
+local function ticket()
+    local f=need(io.open("/dev/urandom","rb"),"io")
+    local bytes=f:read(8)
+    f:close()
+    return (bytes:gsub(".",function(b)return string.format("%02x",b:byte()) end))
+end
+local function generate(core,node,port)
+    local saved=arg
+    arg={}
+    local ok,data=pcall(function()
+        local m=require("luci.passwall2.util_"..names[core])
+        local result=m.gen_config({flag="x28test"..port,node=node,no_run=true,
+            local_socks_address="127.0.0.1",local_socks_port=port})
+        return type(result)=="string" and json.parse(result) or result
+    end)
+    arg=saved
+    need(ok and type(data)=="table" and type(data.outbounds)=="table","compatibility")
+    return data
+end
+
+local function make_probe(n,slot,token)
+    local sock=need(nixio.socket("inet","stream"),"io")
+    local bound=sock:bind("127.0.0.1",0)
+    local _,port=sock:getsockname()
+    sock:close()
+    need(bound and type(port)=="number" and port>1024,"port")
+    local config=generate(n.type,n[".name"],port)
+    local inbound=config.inbounds and config.inbounds[1]
+    local out=config.outbounds[1]
+    need(inbound and #config.inbounds==1 and inbound.listen=="127.0.0.1" and
+        tonumber(inbound.port or inbound.listen_port)==port and out and
+        (out.protocol or out.type)==n.protocol,"compatibility")
+    local path=slot.."/task"
+    need(fs.writefile(path.."/config.json",json.stringify(config)),"io")
+    local bin="/usr/bin/"..names[n.type]
+    -- Only validated components, generated identifiers and constants enter the shell.
+    local command=string.format([[
+(cd %s/task || exit 1
+umask 077
+child=""
+cleanup() {
+    if [ -n "$child" ]; then kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; fi
+    rm -f config.json
+}
+trap 'cleanup; exit 1' INT TERM HUP
+%s run -c config.json >/dev/null 2>&1 & child=$!
+result=invalid
+sleep 1
+if kill -0 "$child" 2>/dev/null; then
+    value=$(/usr/bin/curl -q --noproxy '' --proxy socks5h://127.0.0.1:%d --proto '=https' --connect-timeout 5 --max-time 8 -s -o /dev/null -w '%%{http_code} %%{time_total}' https://www.gstatic.com/generate_204)
+    rc=$?
+    case "$rc:$value" in
+      "0:204 "*) result="ok $value" ;;
+      0:*) result=http ;;
+      28:*) result=timeout ;;
+      35:*|60:*) result=tls ;;
+      *) result=connect ;;
+    esac
+fi
+cleanup
+printf '%%s %%s\n' '%s' "$result" >next
+mv next ../result
+cd ..
+rmdir task
+) </dev/null >/dev/null 2>&1 &]],slot,bin,port,token)
+    need(os.execute(command)==0,"tool")
+end
+
+function M.probe(n,q)
+    if q.job~=nil then
+        need(type(q.job)=="string" and #q.job==17 and q.job:match("^[12]%x+$"),"id")
+        local slot=probe_root.."/"..q.job:sub(1,1)
+        local token=q.job:sub(2).."-"..q.id
+        local result=fs.readfile(slot.."/result") or ""
+        local who,reason,rest=result:match("^(%S+) (%w+)%s*(.-)%s*$")
+        if token~=who then
+            if fs.access(slot.."/task") then return {id=q.id,job=q.job} end
+            return {id=q.id,ok=false,reason="expired"}
+        end
+        local elapsed=tonumber(rest:match("^204 ([%d.]+)$"))
+        if reason=="ok" and elapsed then return {id=q.id,ok=true,ms=math.floor(elapsed*1000+0.5)} end
+        return {id=q.id,ok=false,reason=reason}
+    end
+    if not available(n.type) or not fs.access("/usr/bin/curl","x") then return {id=q.id,ok=false,reason="tool"} end
+    if n.chain_proxy=="1" or n.chain_proxy=="2" or (n.outbound_node and n.outbound_node~="") or n.plugin=="1" then
+        return {id=q.id,ok=false,reason="unsupported"}
+    end
+    if not fs.lstat(probe_root) then fs.mkdir(probe_root,"0700") end
+    local st=fs.lstat(probe_root)
+    need(st and st.uid==0 and st.type=="dir","io")
+    for i=1,2 do
+        local slot=probe_root.."/"..i
+        fs.mkdir(slot,"0700")
+        local path=slot.."/task"
+        local started=fs.stat(path,"mtime")
+        if started and os.time()-started>90 then
+            fs.unlink(path.."/config.json");fs.unlink(path.."/next");fs.rmdir(path)
+        end
+        if fs.mkdir(path,"0700") then
+            local key=ticket()
+            local ok=pcall(make_probe,n,slot,key.."-"..q.id)
+            if ok then return {id=q.id,job=i..key} end
+            fs.unlink(path.."/config.json")
+            fs.rmdir(path)
+            return {id=q.id,ok=false,reason="invalid"}
+        end
+    end
+    return {id=q.id,ok=false,reason="busy"}
+end
+
 local function runcheck(c,core,dir,only)
     local saved=arg
     local rejected
@@ -197,11 +317,75 @@ local function runcheck(c,core,dir,only)
     if rejected then error({error="compatibility",node=rejected},0) end
     need(ok and code,"compatibility")
 end
+-- A profile can route with sing-box and let PassWall2 create a native
+-- loopback SOCKS bridge for a selected Xray-only transport (and vice versa).
+-- This is a separate operation from converting all saved servers.
+local function validate_profile(c,q,dir)
+    need(available(q.core) and id(q.id),"core")
+    local node=c:get_all(app,q.id)
+    local selected
+    c:foreach(app,"global",function(g) selected=selected or g.node end)
+    need(node and node.protocol=="_shunt" and selected==q.id,"inactive")
+    need(not coreNow(c) or coreNow(c)=="","mixed")
+    need(node.type~=q.core and not node.default_proxy_tag,"chain")
+    local used,wants={},{}
+    local function member(key)
+        if not key or key=="" or key:sub(1,1)=="_" or used[key] then return end
+        local n=c:get_all(app,key)
+        need(n and n.protocol and n.protocol:sub(1,1)~="_" and available(n.type),"incompatible")
+        runcheck(c,n.type,dir,key)
+        used[key]=true
+    end
+    member(node.default_node)
+    c:foreach(app,"shunt_rules",function(r)
+        local target=node[r[".name"]]
+        if r.group==node.shunt_group and target and target~="" then
+            member(target)
+            for _,k in ipairs({"domain_list","ip_list"}) do
+                for v in (r[k] or ""):gmatch("[^\r\n]+") do
+                    if v=="geosite:ir" or v=="geoip:ir" then wants[v:sub(1,-4)]=true end
+                end
+            end
+        end
+    end)
+    local config=generate(q.core,q.id,16478)
+    if q.core=="sing-box" then
+        local sets=(config.route or {}).rule_set or {}
+        for _,v in ipairs(sets) do
+            local key=(v.tag or ""):match("^(geo%a+)%-ir$")
+            if key=="geosite" or key=="geoip" then
+                local src=key=="geosite" and "geosite" or "geoip"
+                local path=dir.."/"..src.."-ir.srs"
+                need(os.execute("timeout 6 geoview -type "..src.." -action convert -input /usr/share/v2ray/"..src..".dat -list ir -lowmem=true -output "..path.." >/dev/null 2>&1")==0,"geo")
+                v.path=path
+                wants[src]=nil
+            end
+        end
+        need(not next(wants),"geo")
+    end
+    local path=dir.."/verify.json"
+    need(fs.writefile(path,json.stringify(config)),"io")
+    local check=q.core=="sing-box" and "/usr/bin/sing-box check -c " or "/usr/bin/xray run -test -c "
+    need(os.execute("XRAY_LOCATION_ASSET=/usr/share/v2ray timeout 9 "..check..path.." >/dev/null 2>&1")==0,"compatibility")
+    need(c:set(app,q.id,"type",q.core),"write")
+end
+
+local function repair_nodes(c,q,dir)
+    need(available("Xray") and coreNow(c)~="sing-box","core")
+    need(type(q.ids)=="table" and #q.ids>=1 and #q.ids<=64,"invalid")
+    for _,key in ipairs(q.ids) do
+        need(id(key) and repairable(c:get_all(app,key)),"invalid")
+        need(c:set(app,key,"type","Xray") and c:set(app,key,"transport","raw"),"write")
+        runcheck(c,"Xray",dir,key)
+    end
+end
+
 local function migrate(c,q,dir)
     local core=q.core
     need(available(core),"core")
     need(hasguard(),"guard")
     need(#issues(c,core)==0,"incompatible")
+    if core=="sing-box" then c:foreach(app,"nodes",function(n)need(not repairable(n),"incompatible")end) end
     local found=false
     local rows={}
     c:foreach(app,nil,function(n) rows[#rows+1]=n end)
@@ -316,6 +500,8 @@ function M.write(c,q,dir)
     need(task()~="running","running")
     local k
     if q.op=="core" or q.op=="precheck" then migrate(c,q,dir)
+    elseif q.op=="profile_core" then validate_profile(c,q,dir)
+    elseif q.op=="repair" then repair_nodes(c,q,dir)
     elseif q.op=="logging" then logging(c,q)
     elseif q.op=="subscription" then k=sub(c,q)
     elseif q.op=="manual" then k=manual(c,q,dir)

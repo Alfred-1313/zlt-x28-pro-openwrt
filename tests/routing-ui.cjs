@@ -6,8 +6,8 @@ const js=fs.readFileSync(base+'/luci-static/resources/x28/passwall.js','utf8');
 const css=fs.readFileSync(base+'/luci-static/niliacore/css/x28-routing.css','utf8');
 const font=fs.readFileSync(base+'/luci-static/niliacore/fonts/vazirmatn-fa.woff2');
 const rule={network:'tcp,udp',out:'_direct',port:'',inbound:'',protocol:'',source:'',domain_list:'',ip_list:''};
-const data={manager:{logging:{level:'debug',enabled:true},core:'',job:'idle',guard:true,cores:[{name:'Xray',blocked:[]},{name:'sing-box',blocked:[{name:'نمونه',reason:'xhttp'}]}],subs:[{id:'s1',name:'اشتراک اصلی',count:14,auto:'7'}]},enabled:true,selected:'profile',version:'version',nodes:[{id:'n1',name:'برلین',kind:'Xray',protocol:'VLESS'}],profiles:[
- {id:'profile',name:'قوانین ایران',group:'IR',fallback:'n1',rules:[
+const data={manager:{repairs:[{id:'n1',name:'نمونه'}],logging:{level:'debug',enabled:true},core:'',job:'idle',guard:true,cores:[{name:'Xray',blocked:[]},{name:'sing-box',blocked:[{name:'نمونه',reason:'xhttp'}]}],subs:[{id:'s1',name:'اشتراک اصلی',count:14,auto:'7'}]},enabled:true,selected:'profile',version:'version',nodes:[{id:'n1',name:'برلین',kind:'Xray',protocol:'VLESS'}],profiles:[
+ {id:'profile',core:'Xray',name:'قوانین ایران',group:'IR',fallback:'n1',rules:[
    {...rule,id:'Example',remarks:'سایت‌های داخلی',domain_list:'domain:example.org\nfull:bank.example',ip_list:'192.0.2.0/24'},
    {...rule,id:'Block',remarks:'تبلیغات',out:'_blackhole',domain_list:'domain:ads.example',network:'tcp',port:'443'},
    {...rule,id:'Proxy',remarks:'کار و آموزش',out:'n1',domain_list:'domain:work.example',inbound:'tproxy'},
@@ -54,10 +54,15 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
     var v=new Function('fs','baseclass','L','rpc',js)({exec:async (file,args)=>{
       if(file!='/usr/bin/x28-routing')throw Error('unexpected command');
       let [cmd,param]=args;
+      if(cmd==='iran')return {code:0,stdout:JSON.stringify({kind:'geosite',match:JSON.parse(param).value==='tabdeal.org'})};
       if(cmd==='runtime')return {code:0,stdout:JSON.stringify(window.engineState||{Xray:true,'sing-box':false})};
       if(cmd==='ping'){
         const q=JSON.parse(param);
-        if(q.version!==data.version||Object.keys(q).length!==2)throw Error('request');
+        if(q.version!==data.version||!['https','icmp'].includes(q.mode))throw Error('request');
+        if(q.mode==='https'){
+          if(!q.job)return {code:0,stdout:JSON.stringify({id:q.id,job:'mock'})};
+          return {code:0,stdout:JSON.stringify({id:q.id,ok:q.id!=='n2',ms:300,reason:'tls'})};
+        }
         window.pingCalls.push(q.id);
         window.maxPings=Math.max(++window.pendingPings,window.maxPings);
         await new Promise(resolve=>setTimeout(resolve,100));
@@ -102,7 +107,15 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   await tab('مدیریت نودها');
   assert.equal(await $('.pw-node .pw-ping').count(),5);
   assert.equal(await $('.pw-edit-node').count(),5);
-  assert.equal(await $('.pw-servers select').count(),0);
+  assert.equal(await $('.pw-servers select').count(),1);
+  assert.equal(await $('.pw-test-mode').inputValue(),'https');
+  await click('پینگ همهٔ سرورها');
+  assert(await $('.pw-test-mode').isDisabled());
+  await page.waitForFunction(()=>!document.querySelector('.pw-ping-all').disabled);
+  assert.equal(await $('.pw-ping-result.ok').count(),4);
+  assert.equal(await $('.pw-ping-result.bad').textContent(),'خطای TLS');
+  await $('.pw-test-mode').selectOption('icmp');
+  assert.equal(await $('.pw-ping-result.ok').count(),0);
   await click('پینگ');await $('.pw-ping-result.ok').waitFor();
   assert.equal(await $('.pw-ping-result.ok').textContent(),'42.1 ms');
   await $('.pw-node-search input').fill('لندن');
@@ -130,7 +143,9 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
     assert(await $('dialog .rb-error').isVisible());await click('انصراف');
     await click('به‌روزرسانی همه');await click('انصراف');
     await tab('هسته');await click('sing-box');await fits();await shot('core-'+width);
-    assert(await button('اعمال هسته برای همه').isDisabled());
+    assert(!await button('اعمال هسته برای همه').isVisible());
+    await $('.pw-profile-core').click();await click('انصراف');
+    await $('.pw-repair-btn').click();await click('انصراف');
     await click('Xray');assert(!await button('اعمال هسته برای همه').isDisabled());
     await tab('مدیریت نودها');await fits();await shot('ping-'+width);
     await click('کانفیگ خالی');await click('ثبت کانفیگ');
@@ -186,6 +201,10 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   await click('فیلتر مستقیم');assert.equal(await $('.rb-row').count(),2);
   await click('فیلتر مسدود');assert.equal(await $('.rb-row').count(),1);
   await click('فیلتر همهٔ قوانین');
+  await click('ایران مستقیم');
+  assert((await $('dialog textarea').first().inputValue()).includes('geosite:ir'));await click('انصراف');
+  await click('آزمایش مسیر');await $('dialog input').first().fill('tabdeal.org');await click('بررسی مسیر');
+  await $('.pw-geo-match').waitFor();assert((await $('.pw-geo-match').textContent()).includes('عضو فهرست'));await click('بستن');
   await click('مستقیم');await click('انصراف');await click('مسدود');
   await $('dialog input').first().fill('استثنا');
   await $('dialog textarea').first().fill('exception.example');
@@ -198,6 +217,7 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   assert.equal(await $('.rb-row').count(),1);
   await $('.rb-search input').fill('');
   await click('افزودن قانون');await click('دامنه و IP ایران');
+  assert((await $('dialog textarea').first().inputValue()).includes('domain:xn--mgba3a4f16a'));
   assert.match(await $('textarea').first().inputValue(),/geosite:ir/);
   await shot('pw2-form');
   assert(await $('dialog textarea').first().evaluate(a=>a.clientHeight>=115));
@@ -273,7 +293,7 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   assert(!await $('#id-dns_hosts').isVisible());await $('.pw-dns-more').click();
   assert(await $('#id-dns_hosts textarea').isVisible());await $('.pw-dns-more').click();
   assert.equal(await $('#id-dns_hosts textarea').inputValue(),'keep');
-  console.log('Single and grouped ICMP, bounded queue, filter, errors, navigation, Shunt + DNS passed');
+  console.log('HTTPS, Geo lookup, compatible routing, VLESS repair, single and grouped ICMP, bounded queue, filter, errors, navigation, Shunt + DNS passed');
   assert.deepEqual(errors,[]);
   console.log('UI desktop + mobile: search, validation, edit, sort, duplicate, delete, preview, conflict, save, cancel, mocked restart and inactive profile passed');
  }finally{await browser.close()}
