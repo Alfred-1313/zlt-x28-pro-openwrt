@@ -213,6 +213,18 @@ if filter_grp == "__all__" then filter_grp = "" end
 local inbounds, outbounds, rules, nodes = {}, {}, {}, {}
 local idx = 0
 local MAX_NODES = 32
+-- A single unsupported outbound must not prevent the other servers
+-- from being measured. Keep the rejected entries out of the worker pool.
+local rejected = {}
+local function accepts(ob)
+	local path="/tmp/x28-pw2-bench/preflight.json"
+	local f=assert(io.open(path,"w"))
+	assert(f:write(jsonc.stringify({outbounds={ob}})))
+	assert(f:close())
+	local rc=os.execute("XRAY_LOCATION_ASSET=/usr/share/v2ray/ /usr/bin/xray run -test -c "..path.." >/dev/null 2>&1")
+	os.remove(path)
+	return rc==0 or rc==true
+end
 
 local function is_info_banner(rem, addr)
 	if not addr or addr == "" or addr == "127.0.0.1" or addr == "0.0.0.0" or addr == "1.1.1.1" then return true end
@@ -232,13 +244,13 @@ local function node_group(s)
 end
 
 uci:foreach("passwall2", "nodes", function(s)
-	if idx >= MAX_NODES then return end
+	if idx+#rejected >= MAX_NODES then return end
 	local p = s.protocol or ""
 	if p ~= "_shunt" and p ~= "_balancing" and p ~= "_urltest" and p ~= "_iface" and p ~= "socks" and not is_info_banner(s.remarks, s.address) then
 		local ng = node_group(s)
 		if filter_grp ~= "" and ng ~= filter_grp then return end
-		local ob = xray.gen_outbound("bench", s, "out_" .. (idx + 1))
-		if ob then
+		local worked, ob = pcall(xray.gen_outbound, "bench", s, "out_" .. (idx + 1))
+		if worked and type(ob) == "table" and accepts(ob) then
 			idx = idx + 1
 			local tag = "out_" .. idx
 			local port = 21100 + idx
@@ -257,9 +269,14 @@ uci:foreach("passwall2", "nodes", function(s)
 				group = (ng == "__manual__") and "Manual" or ng,
 				protocol = p
 			})
+		else
+			rejected[#rejected+1] = {id=s[".name"],remarks=s.remarks or s[".name"],protocol=p}
 		end
 	end
 end)
+local rejected_file=assert(io.open("/tmp/x28-pw2-bench/rejected.json","w"))
+assert(rejected_file:write(jsonc.stringify(rejected)))
+assert(rejected_file:close())
 if idx == 0 then
 	print("0")
 	os.exit(0)

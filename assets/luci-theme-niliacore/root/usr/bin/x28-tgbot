@@ -180,6 +180,17 @@ build_bench_text() {
 	/usr/bin/x28-pw2-bench --status 2>/dev/null | lua -e '
 local d=require("luci.jsonc").parse(io.read("*a")) or {}
 if d.state=="running" then print(string.format("آزمون در حال اجراست. %d از %d ثانیه، %d سرور",d.elapsed or 0,d.duration or 30,d.node_count or 0));return end
+if d.state=="done" or d.state=="error" then
+ local f=io.open("/tmp/x28-pw2-bench/rejected.json","r")
+ if f then
+  local rows=require("luci.jsonc").parse(f:read("*a")) or {}
+  f:close()
+  if #rows>0 then
+   print("خارج از آزمون به دلیل ناسازگاری با Xray آزمایشی: "..#rows)
+   for i=1,math.min(3,#rows) do print("• "..tostring(rows[i].remarks or "?")) end
+  end
+ end
+end
 if d.state=="error" then print("آزمون ناموفق بود. سرورها و هستهٔ تست را بررسی کنید.");return end
 if type(d.results)~="table" or #d.results==0 then print("نتیجه‌ای موجود نیست. با /bench_run آزمون را شروع کنید.");return end
 print("رتبه‌بندی پایداری سرورها")

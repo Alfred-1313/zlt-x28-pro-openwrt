@@ -7,6 +7,7 @@ trap 'rm -rf "$dir"' EXIT
 sed -e '/^case "/,$d' -e "s|/tmp/x28-tgbot|$dir/state|g" \
  -e "s|/etc/crontabs/root|$dir/cron|g" \
  -e "s|/usr/bin/x28-pw2-bench|$dir/bench|g" \
+ -e "s|/tmp/x28-pw2-bench/rejected.json|$dir/rejected.json|g" \
  -e "s|/usr/bin/x28-routing|$dir/route|g" \
  -e "s|/usr/sbin/x28-sms|$dir/inbox|g" \
  -e "s|/usr/bin/x28-quota|$dir/quota|g" \
@@ -37,6 +38,7 @@ INBOX
 printf '%s\n' '#!/bin/sh' 'printf "serving\t42:17\t3\t-90\t-9\nrat\tendc\nnrsig\t-82\t-12\n"' >"$dir/signal"
 printf '%s\n' '#!/bin/sh' 'echo "{\"cap_gb\":20,\"used_gb\":4,\"days_left\":12,\"talkers\":[{\"host\":\"demo_device\"}]}"' >"$dir/quota"
 chmod 700 "$dir/bench" "$dir/route" "$dir/inbox" "$dir/signal" "$dir/quota"
+echo '[{"remarks":"cannot-test"}]' >"$dir/rejected.json"
 simulated_reboot(){ touch "$dir/rebooted"; }
 pidof(){ return 0; }
 crontab(){ cp "$1" "$dir/cron"; }
@@ -97,7 +99,7 @@ poll_commands "$identity" 0
 poll_commands "$identity" 0
 [ "$(wc -l < "$dir/messages")" -eq 10 ]
 [ -f "$dir/started" ] && [ ! -f "$dir/switched" ] && [ ! -f "$dir/rebooted" ] || exit 1
-for term in status_OK '5G NSA' '42' 'demo_device' 'newest' 'Demo' '۶۰' '۳۰'; do grep -q "$term" "$dir/messages"; done
+for term in status_OK '5G NSA' '42' 'demo_device' 'newest' 'Demo' '۶۰' '۳۰' 'cannot-test'; do grep -q "$term" "$dir/messages"; done
 ! grep -Eq 'PRIVATE_OUT|OLDEST' "$dir/messages"
 handle_command /cancel 121
 [ ! -e "$STATE_DIR/reboot.pending" ]

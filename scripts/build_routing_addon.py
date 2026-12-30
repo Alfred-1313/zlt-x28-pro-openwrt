@@ -13,6 +13,8 @@ EXTRAS = {
     "extras/panel-login-fa.md": BASE / "docs/panel-login-fa.md",
     "extras/routing-fa.md": BASE / "docs/routing-fa.md",
     "extras/x28_tgbot.default": ROOT / "etc/config/x28_tgbot",
+    "extras/x28-pw2-bench": ROOT / "usr/bin/x28-pw2-bench",
+    "extras/update-bench.sh": BASE / "scripts/update-bench.sh",
 }
 FILES = (
     "usr/bin/x28-routing",
