@@ -395,3 +395,17 @@
  .rb-app .pw-node-add .rb-actions .rb-btn{grid-column:auto;min-width:0;width:100%;font-size:12px;padding-inline:3px}
  .rb-app .pw-repair .rb-btn{width:100%}
 }
+/* Keep selection and version management as separate keyboard targets. */
+.rb-app .pw-core-unit{min-width:0;border:1px solid #444;border-radius:13px;background:#1d1d1d}
+.rb-app .pw-core-unit .rb-btn.pw-corecard{width:calc(100% + 2px);margin:-1px;border-radius:13px 13px 0 0}
+.rb-app .pw-version-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 14px}
+.rb-app .pw-version{font:600 14px/1.6 ui-monospace,monospace;color:#d5dde8;overflow-wrap:anywhere}
+.rb-app .pw-version-row .rb-btn.pw-upgrade{font-size:13px;min-height:35px;height:auto;padding:6px 12px}
+.rb-app .pw-install-note:empty,.rb-app .pw-version-form small:empty{display:none}
+.rb-app .pw-install-note{padding:12px 15px;border-radius:10px}
+.rb-app .pw-success{background:#18352c;color:#73eab8}
+.rb-app .pw-progress{background:#212e3c;color:#a3d6ff}
+.rb-app .pw-release-line{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px}
+.rb-app .pw-release-line select{width:100%;text-align:start}
+.rb-app .pw-version-form .rb-field small{font-weight:400;line-height:1.9}
+.rb-app .pw-version-form .rb-chip{direction:ltr;font-family:ui-monospace,monospace}

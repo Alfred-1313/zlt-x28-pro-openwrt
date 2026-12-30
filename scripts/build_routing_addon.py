@@ -25,6 +25,7 @@ FILES = (
     "usr/lib/lua/x28_pw2.lua",
     "usr/libexec/x28-pw2-guard",
     "www/luci-static/niliacore/css/niliacore.css",
+    "usr/lib/lua/x28_versions.lua",
 )
 
 

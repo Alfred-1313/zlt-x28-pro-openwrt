@@ -4,6 +4,8 @@ All notable changes to **NiliaCore X28 Pro Suite** for **ZLT X28** & **ZLT X28 P
 
 ## Panel stable
 
+- Manage installed Xray and sing-box versions independently of global routing. Select recent official releases or enter a tag, verify ARM64 downloads and active configurations, then check service recovery after an update.
+
 - Offer explicit sing-box routing with Xray handling XHTTP and encrypted VLESS nodes. Keep strict single-engine checks for all other selections and retain this choice on subscription refresh.
 - Supply the local DNS resolver when checking sing-box hostname outbounds. Report unchanged, inactive plaintext XHTTP nodes rejected by Xray without blocking unrelated changes.
 

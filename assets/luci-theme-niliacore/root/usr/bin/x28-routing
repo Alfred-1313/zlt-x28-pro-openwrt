@@ -281,8 +281,11 @@ local function running(core)
 end
 
 local function transact(cmd,q)
+    local versions=require("x28_versions")
+    if cmd=="manage" and type(q)=="table" and q.op=="releases" then return versions.start(q) end
     local cfg=guard(q)
-    check(not manager.busy(),"running")
+    check(not manager.busy() and not versions.busy(),"running")
+    if cmd=="manage" and q.op=="install_version" then return versions.start(q) end
     if cmd=="manage" and (q.op=="refresh" or q.op=="links") then
         return manager.job(uci.cursor(),q)
     end
@@ -370,6 +373,7 @@ local function main()
     check(raw and #raw<54000,"size")
     local request=json.parse(raw)
     if cmd=="manage" and type(request)=="table" and request.op=="journal" then return manager.journal(request) end
+    if cmd=="manage" and type(request)=="table" and request.op=="versions" then return require("x28_versions").status() end
     check(fs.mkdir(tmp,"0700"),"locked")
     local ok,res=pcall(transact,cmd,request)
     fs.unlink(tmp.."/verify.json")

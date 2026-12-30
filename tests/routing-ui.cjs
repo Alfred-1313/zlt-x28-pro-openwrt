@@ -87,6 +87,18 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
         window.journalReads=(window.journalReads||0)+1;
         return {data:btoa(q.source==='core'?'00:05 [Info] Ready\\n00:06 [Warning] Retry\\n00:07 [Debug] <img src=x onerror=alert()>'.replaceAll('\\n','\n'):'Service messages')};
       }
+      window.coreVersions=window.coreVersions||{Xray:'v26.11.9','sing-box':'v1.14.12'};
+      if(q.op==='versions')return {versions:window.coreVersions,job:window.vJob||{}};
+      if(q.op==='releases'){
+        const tags=q.core==='Xray'?['v26.12.22','v26.11.9']:['v1.14.12','v1.14.11'];
+        return window.noReleases?{failure:'fetch'}:{latest:tags[0],tags};
+      }
+      if(q.op==='install_version'){
+        window.installPayload=q;
+        window.coreVersions[q.core]=q.target;
+        window.vJob={core:q.core,target:q.target,step:'done'};
+        return {running:true,core:q.core,target:q.target,step:'queued'};
+      }
       window.ops.push(q.op);
       if(q.op==='logging'){data.manager.logging={level:q.level,enabled:q.enabled};data.version='logging-v2'}
       if(q.op==='subscription')data.manager.subs.push({name:q.name,count:0,id:'new'});
@@ -170,7 +182,19 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
     await shot('subs-'+width);await click('افزودن ساب');await click('فقط ذخیره');
     assert(await $('dialog .rb-error').isVisible());await click('انصراف');
     await click('به‌روزرسانی همه');await click('انصراف');
-    await tab('هسته');await click('sing-box');await fits();await shot('core-'+width);
+    await tab('هسته');await fits();await shot('engines-'+width);
+    assert.deepEqual(await $('.pw-version').allTextContents(),['v26.11.9','v1.14.12']);
+    await click('مدیریت نسخهٔ sing-box');await fits();await shot('versions-'+width);
+    assert(await button('ادامه').isDisabled());
+    await $('dialog select').selectOption('v1.14.11');
+    assert.equal(await $('dialog input').inputValue(),'v1.14.11');
+    await $('dialog input').fill('v1.2.3; ls');
+    assert(await button('ادامه').isDisabled());
+    await $('dialog input').fill('1.14.9');await click('ادامه');
+    assert((await $('dialog').textContent()).includes('v1.14.9'));
+    await click('انصراف');
+    assert(!await page.evaluate(()=>window.installPayload));
+    await click('sing-box');await fits();await shot('core-'+width);
     assert.equal(await $('.pw-profile-core').count(),0);
     assert.equal(await $('dialog .rb-chip').textContent(),'XHTTP');
     assert(await $('dialog .pw-assist').isVisible());
@@ -188,6 +212,15 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
     assert(!await $('#native').isVisible());await tab('روتینگ');assert(!await $('#native').isVisible());
   }
   await page.setViewportSize({width:1190,height:900});
+  await tab('هسته');await page.evaluate(()=>window.noReleases=true);
+  await click('مدیریت نسخهٔ Xray');await $('dialog .rb-error').waitFor();
+  await page.evaluate(()=>window.noReleases=false);await click('تازه‌سازی فهرست');
+  assert.equal(await $('dialog input').inputValue(),'v26.12.22');
+  await click('ادامه');await click('تأیید و نصب');await $('.pw-install-note.pw-success').waitFor();
+  const payload=await page.evaluate(()=>window.installPayload);
+  assert(payload.confirmed&&payload.from==='v26.11.9'&&payload.target==='v26.12.22'&&payload.core==='Xray');
+  assert.deepEqual(await $('.pw-version').allTextContents(),['v26.12.22','v1.14.12']);
+  assert.equal(await $('.pw-corecard[aria-pressed=true]').count(),0);
   await tab('اشتراک‌ها');await click('افزودن ساب');
   await page.getByLabel('نام اشتراک',{exact:true}).fill('تست');
   await page.getByLabel('لینک اشتراک',{exact:true}).fill('https://example.org/sub');

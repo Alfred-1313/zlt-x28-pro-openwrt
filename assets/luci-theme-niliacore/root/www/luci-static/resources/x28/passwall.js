@@ -120,6 +120,16 @@ function testRoute(p,raw,network,port,geo){
   return {out:p.fallback,uncertain:uncertain};
 }
 var errors={
+  version:'شمارهٔ نسخه باید مانند v1.14.11 یا v26.11.9 باشد.',same_version:'همین نسخه از قبل نصب است.',missing:'نسخهٔ فعلی هسته قابل تشخیص نیست.',
+  no_release:'این نسخه در مخزن رسمی پیدا نشد.',no_asset:'فایل ARM64 سازگار با مودم برای این نسخه پیدا نشد.',
+  no_digest:'این انتشار هش رسمی SHA-256 ندارد. نصب انجام نشد.',checksum:'فایل با هش رسمی مطابقت نداشت. نصب متوقف شد.',
+  fetch:'دریافت از GitHub کامل نشد. اینترنت، زمان مودم و دسترسی به GitHub را بررسی کن.',
+  space:'فضای ذخیره‌سازی کافی نیست یا حجم فایل بیش از حد مجاز است.',memory:'حافظهٔ آزاد مودم برای نصب کافی نیست.',
+  backup:'ایجاد نسخهٔ بازگشت ممکن نشد. نصب متوقف شد.',extract:'استخراج فایل ناموفق بود. فضای مودم و ابزارهای tar و unzip را بررسی کن.',
+  arch:'این نصب‌کننده مخصوص مودم ARM64 است.',wrong_version:'فایل اجرا نشد یا شمارهٔ نسخه با انتخابت مطابقت نداشت.',
+  config:'نسخهٔ جدید با تنظیمات فعال تأیید نشد. نسخهٔ قبلی حفظ شد.',rolled_back:'هستهٔ جدید اجرا نشد. نسخهٔ قبلی برگشت و سرویس بررسی شد.',
+  interrupted:'نصب ناتمام پیدا شد. پیش از تلاش مجدد، وضعیت هسته و فایل پشتیبان را بررسی کن.',
+  recovery:'بازیابی خودکار تأیید نشد. وضعیت PassWall2 و نسخهٔ نصب‌شده را بررسی کن.',
   geo:'دادهٔ جغرافیایی بررسی نشد. نصب GeoView و فایل‌های GeoIP و GeoSite را بررسی کن.',
   running:'یک به‌روزرسانی در حال اجراست. بعد از پایان آن دوباره امتحان کن.',guard:'کنترل سازگاری وارد کردن کانفیگ نصب نیست. نسخهٔ افزونه را بررسی کن.',
   core:'این هسته روی مودم در دسترس نیست.',incompatible:'همهٔ کانفیگ‌ها با این هسته سازگار نیستند.',mixed:'خروجی‌ها از یک هسته استفاده نمی‌کنند.',
@@ -170,7 +180,7 @@ function shortcuts(current){
   nav.append(details);return nav;
 }
 function styleLink(){
-  return el('link','',null,{rel:'stylesheet',href:'/luci-static/niliacore/css/x28-routing.css?v=stable-2'});
+  return el('link','',null,{rel:'stylesheet',href:'/luci-static/niliacore/css/x28-routing.css?v=stable-3'});
 }
 // The selected profile and the running core can differ during a restart.
 function runtimeStrip(scope){
@@ -552,12 +562,133 @@ function app(cfg,integrated,initial) {
       el('small','','برای Reality، XHTTP و گزینه‌های پیشرفته از لینک کانفیگ یا ویرایشگر کامل نودها استفاده کن.'),err]),
       [btn('انصراف',dismiss),btn('ثبت کانفیگ',add,'save','rb-primary')]);name.focus();
   }
+  // Keep binary updates independent from selecting an engine for all nodes.
+  function versionControls(panel){
+    var rows={},notice=el('div','pw-install-note',null,{role:'status','aria-live':'polite'});
+    var timer,watching=false;
+    var steps={queued:'در صف',resolve:'بررسی نسخه در GitHub',download:'دریافت فایل',verify:'بررسی SHA-256 و استخراج فایل',
+      validate:'آزمایش تنظیمات فعال',replace:'جایگزینی فایل',restart:'راه‌اندازی و بررسی PassWall2'};
+    function paint(job){
+      var error=job.failure;
+      notice.className='pw-install-note '+(error?'rb-error':job.running?'pw-progress':'pw-success');
+      notice.replaceChildren();
+      if(!job.core)return;
+      notice.append(el('bdi','',job.core+' '+job.target,{dir:'ltr'}),' · ',
+        error?(errors[error]||'نصب کامل نشد. نسخهٔ نصب‌شده را بررسی کن.'):
+        job.running?(steps[job.step]||'در حال نصب')+'… برق مودم را قطع نکن.':
+        job.restarted?'نصب شد و PassWall2 دوباره اجرا شد.':'نصب شد.');
+    }
+    async function refresh(){
+      clearTimeout(timer);
+      if(!panel.isConnected)return;
+      try{
+        var state=await manage({op:'versions'}),job=state.job||{};
+        if(!panel.isConnected)return;
+        Object.keys(rows).forEach(function(name){
+          var row=rows[name],v=state.versions[name];
+          row.current=v;
+          row.value.textContent=v||'نامشخص';
+          row.button.disabled=!v||!!job.running;
+          row.select.disabled=!!job.running;
+        });
+        paint(job);
+        if(watching&&!job.running)engines.refresh();
+        watching=!!job.running;
+        if(watching)timer=setTimeout(refresh,2300);
+      }catch(e){
+        notice.className='pw-install-note rb-error';
+        notice.replaceChildren('خواندن وضعیت نصب ممکن نشد. ',btn('تلاش مجدد',refresh,'restart'));
+        if(watching)timer=setTimeout(refresh,5000);
+      }
+    }
+    async function start(name,from,target){
+      if(!ready())return;
+      try{
+        var job=await manage({op:'install_version',core:name,from:from,target:target,confirmed:true});
+        watching=true;
+        paint(job);
+        refresh();
+      }catch(e){message(e.message,true);refresh()}
+    }
+    function open(name){
+      var from=rows[name].current,example=name==='Xray'?'v26.11.9':'v1.14.11';
+      var versions=select([['','دریافت فهرست…']],'','نسخه‌های اخیر');
+      var manual=input('','نسخهٔ دلخواه',example),hint=el('small','',null,{role:'status'});
+      var error=el('div','rb-error',null,{role:'alert'}),touched=false;
+      var retry=btn('تازه‌سازی فهرست',function(){loadVersions(true)},'restart','',true);
+      var form=el('div','rb-form pw-version-form',[
+        el('div','rb-flex',[el('span','','نسخهٔ نصب‌شده'),tag(from,'green')]),
+        el('div','pw-release-line',[field('نسخه‌های اخیر',versions),retry]),
+        field('نسخهٔ دلخواه',manual,'شمارهٔ نسخهٔ رسمی را با یا بدون v وارد کن. می‌توانی به نسخهٔ قدیمی‌تر هم برگردی.'),
+        hint,error
+      ]);
+      var next=btn('ادامه',function(){
+        if(!ready()){dismiss();return}
+        var target=normalize();
+        if(!target||target===from)return;
+        confirmBox('نصب '+name+' '+target,'نسخهٔ '+from+' با '+target+' جایگزین می‌شود. اگر این هسته در حال استفاده باشد، PassWall2 دوباره راه‌اندازی می‌شود و اتصال ممکن است لحظه‌ای قطع شود. انتخاب هسته و تنظیمات نودها حفظ می‌شوند.',function(){
+          start(name,from,target);
+        },'تأیید و نصب');
+      },'check','rb-primary');
+      function normalize(){
+        var v=manual.value.trim();
+        return v.length<=48&&/^v?\d+\.\d+\.\d+(?:-[a-zA-Z0-9][a-zA-Z0-9.-]*)?$/.test(v)?'v'+v.replace(/^v/,''):'';
+      }
+      function sync(){
+        var v=normalize();
+        versions.value=Array.from(versions.options).some(function(o){return o.value===v})?v:'';
+        next.disabled=!v||v===from;
+        hint.textContent=v===from?'همین نسخه نصب است.':v?'نسخهٔ انتخابی برای نصب '+v:manual.value.trim()?errors.version:'';
+      }
+      manual.maxLength=48;
+      manual.oninput=function(){touched=true;sync()};
+      versions.onchange=function(){touched=true;manual.value=versions.value;sync()};
+      next.disabled=true;
+      dialog('مدیریت نسخهٔ '+name,form,[btn('انصراف',dismiss),next]);
+      async function loadVersions(force){
+        versions.disabled=retry.disabled=true;
+        error.textContent='';
+        try{
+          var result=await manage({op:'releases',core:name,refresh:force});
+          while(result.running&&form.isConnected){
+            await new Promise(function(done){setTimeout(done,1350)});
+            if(!form.isConnected)return;
+            result=(await manage({op:'versions'})).catalog[name];
+          }
+          if(!form.isConnected)return;
+          if(result.failure||!result.latest)throw Error('فهرست از GitHub دریافت نشد. دوباره تلاش کن یا شمارهٔ نسخه را وارد کن.');
+          versions.replaceChildren(el('option','','انتخاب نسخه',{value:''}));
+          list(result.tags).forEach(function(v){
+            var label=v+(v===result.latest?' · آخرین نسخهٔ پایدار':'')+(v===from?' · نصب‌شده':'');
+            versions.append(el('option','',label,{value:v}));
+          });
+          versions.disabled=false;
+          if(!touched)manual.value=result.latest;
+          sync();
+        }catch(e){
+          versions.replaceChildren(el('option','','فهرست در دسترس نیست',{value:''}));
+          error.textContent=e.message;
+        }finally{retry.disabled=false}
+      }
+      loadVersions(false);
+    }
+    return {
+      row:function(name,b){
+        var value=el('bdi','pw-version','…',{dir:'ltr'}),button=btn('مدیریت نسخه',function(){open(name)},'restart','pw-upgrade');
+        button.setAttribute('aria-label','مدیریت نسخهٔ '+name);
+        button.disabled=true;
+        rows[name]={button:button,value:value,select:b};
+        return el('div','pw-core-unit',[b,el('div','pw-version-row',[value,button])]);
+      },
+      attach:function(){panel.append(notice);refresh()}
+    };
+  }
   function corePage(){
     var m=meta(),cores=list(m.cores),active=m.mixed?'':m.core;
     var panel=el('section','rb-panel rb-top pw-cores',[
       el('div','rb-flex',[el('h3','','انتخاب هسته'),tag(active&&m.compat?'مسیریابی sing-box با کمک Xray':active?'انتخاب سراسری · '+active:m.mixed?'تنظیمات ناهماهنگ':'انتخاب سراسری انجام نشده',active?'green':'amber')]),
       el('p','','هسته را انتخاب کن تا خروجی همهٔ نودها بررسی شود. اگر نودی به Xray نیاز داشته باشد، پیش از ثبت از تو تأیید می‌گیریم.')]);
-    var cards=el('div','pw-corecards'),review=el('div','pw-review');
+    var updates=versionControls(panel),cards=el('div','pw-corecards'),review=el('div','pw-review');
     var reasons={xhttp:'XHTTP',splithttp:'SplitHTTP',encryption:'رمزنگاری VLESS',tls_options:'تنظیمات TLS',vmess_options:'گزینه‌های VMess',
       balancing:'گروه توازن بار',plugin:'افزونه یا چندگانه‌سازی',tcp_guise:'پوشش TCP'};
     function chooseCore(c){
@@ -597,7 +728,7 @@ function app(cfg,integrated,initial) {
       b.setAttribute('aria-pressed',String(c.name===active));
       b.replaceChildren(el('span','pw-emblem',c.name==='Xray'?'X':'S'),el('span','',[el('bdi','',c.name),
         el('small','',c.assist?n+' نود با کمک Xray':n?'بررسی '+n+' مورد ناسازگار':c.name===active?'انتخاب سراسری':'انتخاب برای همه')]),c.name===active?icon('check'):'');
-      cards.append(b);
+      cards.append(updates.row(c.name,b));
     });
     if(!cores.length)review.append(el('p','','هستهٔ قابل انتخاب پیدا نشد.'));
     if(!m.guard)review.append(el('p','rb-error',errors.guard));
@@ -616,7 +747,7 @@ function app(cfg,integrated,initial) {
       review.append(el('div','rb-flex pw-repair',[el('div','',[el('strong','',repairs.length+' کانفیگ VLESS روی sing-box'),
         el('p','','این کانفیگ‌ها تنظیمات رمزنگاری دارند که خروجی فعلی sing-box استفاده نمی‌کند. تغییر فقط پس از تأیید انجام می‌شود.')]),fix]));
     }
-    panel.append(cards,review);container.append(panel);engines.sync();
+    panel.append(cards,review);container.append(panel);engines.sync();updates.attach();
   }
   function selected(){return cfg.selected===draft.id}
   async function power(on){
