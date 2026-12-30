@@ -192,6 +192,26 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   assert.equal(await page.evaluate(()=>window.L.env.resource_version),'old-luci-build');
   assert.equal(await page.locator('link[href*="x28-routing.css"]').getAttribute('href'),'/luci-static/niliacore/css/x28-routing.css?v='+stamp);
   assert.deepEqual(await $('.pw-version').allTextContents(),['v26.11.9','v1.14.12']);
+  async function checkCoreMarks(){
+    const marks=await $('.pw-core-logo').evaluateAll(rows=>rows.map(box=>{
+      const svg=box.querySelector('svg'),rect=svg.getBoundingClientRect(),host=box.getBoundingClientRect();
+      return {name:box.parentElement.dataset.engine,paths:svg.querySelectorAll('path').length,
+        size:rect.width,hidden:box.getAttribute('aria-hidden'),label:box.textContent,
+        aligned:rect.width===rect.height&&Math.abs(rect.width-host.width)<1&&Math.abs(rect.x-host.x)<1};
+    }));
+    assert.equal(marks.length,4);
+    for(const [name,paths] of [['Xray',1],['sing-box',11]]){
+      const matches=marks.filter(v=>v.name===name);
+      assert.equal(matches.length,2);
+      assert(matches.every(m=>m.paths===paths&&m.hidden==='true'&&!m.label&&m.aligned&&m.size>=23));
+      assert.equal(matches[1].size,44);
+    }
+  }
+  for(const width of [320,390,1190]){
+    await page.setViewportSize({width,height:900});
+    await checkCoreMarks();await fits();await shot('core-marks-'+width);
+  }
+  console.log('Core vector logos, both locations, 320/390/1190 px OK');
   await page.getByRole('link',{name:'روتینگ',exact:true}).first().click();
   await $('.rb-row').first().waitFor();
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.rb-row')).display==='grid');
@@ -370,6 +390,8 @@ console.log('Domain, exact, IPv4, IPv6, Geo uncertainty, CIDR, port and network 
   for(const core of ['Xray','sing-box','Xray']){
     await tab('هسته');await click(core);await click('تأیید و اجرا');
     await $('.pw-corecard[aria-pressed=true][data-engine="'+core+'"]').waitFor();
+    await checkCoreMarks();
+    await $('.pw-corecard.pw-running[data-engine="'+core+'"] .pw-core-logo').waitFor({timeout:2500});
     assert.equal(await page.evaluate(()=>window.lastCompat),false);
     await tab('مدیریت نودها');await checkNodeLabels();
     await $('.pw-engine.pw-running[data-engine="'+core+'"]').waitFor({timeout:2500});

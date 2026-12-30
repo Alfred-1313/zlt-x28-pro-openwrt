@@ -257,12 +257,45 @@ function styleLink(){
   var revision=document.documentElement.dataset.x28PanelRevision||'stable-3';
   return el('link','',null,{rel:'stylesheet',href:'/luci-static/niliacore/css/x28-routing.css?v='+encodeURIComponent(revision)});
 }
+// Local vector marks work offline and scale with browser zoom and device DPI.
+// Xray uses the panel owner's monochrome reference. The box follows SagerNet's
+// sing-box-for-android drawable/ic_launcher_foreground.xml (eef3f39).
+function coreLogo(name,wrapper){
+  var ns='http://www.w3.org/2000/svg',mark=document.createElementNS(ns,'svg');
+  var xray=name==='Xray';
+  mark.setAttribute('viewBox',xray?'0 0 512 512':'166 191 692 692');
+  mark.setAttribute('aria-hidden','true');
+  mark.setAttribute('focusable','false');
+  function shape(d,color,width){
+    var path=document.createElementNS(ns,'path');
+    path.setAttribute('d',d);
+    path.setAttribute('fill',width?'none':color);
+    if(width){path.setAttribute('stroke',color);path.setAttribute('stroke-width',width)}
+    mark.appendChild(path);
+  }
+  if(xray){
+    shape('M128 80H202L255 170 309 80H382L255 293Z M202 229H194C160 229 138 251 138 283V366C138 400 160 421 194 421H247V304H195V339H211V385H195Q175 385 175 366V282Q175 263 195 263H222Z M310 229H318C352 229 374 251 374 283V366C374 400 352 421 318 421H265V304H317V339H301V385H317Q337 385 337 366V282Q337 263 317 263H290Z','#060608');
+  }else{
+    shape('M512 262 754.5 402 512 542 269.5 402Z','#42555f');
+    shape('M269.5 402 512 542 512 812 269.5 672Z','#232f37');
+    shape('M512 542 754.5 402 754.5 672 512 812Z','#34444f');
+    shape('M390.75 472 633.25 332','#141e24',4);
+    shape('M512 262 754.5 402','#66808d',2.5);
+    shape('M512 262 269.5 402','#5a737f',2.5);
+    shape('M512 542V812','#445963',2);
+    shape('M356.8 351.6 390.75 332 633.25 472 599.3 491.6Z','#99aab5');
+    shape('M390.75 332 424.7 312.4 667.2 452.4 633.25 472Z','#e1e8ed');
+    shape('M599.3 491.6 633.25 472 633.25 592 599.3 611.6Z','#8296a1');
+    shape('M633.25 472 667.2 452.4 667.2 572.4 633.25 592Z','#ccd6dd');
+  }
+  return el('span',wrapper+' pw-core-logo',mark,{'aria-hidden':'true'});
+}
 // The selected profile and the running core can differ during a restart.
 function runtimeStrip(scope){
   var strip=el('div','pw-runtime',null,{'aria-label':'هستهٔ مسیر اصلی',role:'group'});
   var names=['Xray','sing-box'],cards=names.map(function(name){
     var text=el('small','','در حال بررسی');
-    var card=el('div','pw-engine',[el('span','pw-engine-icon',name[0].toUpperCase(),{'aria-hidden':'true'}),
+    var card=el('div','pw-engine',[coreLogo(name,'pw-engine-icon'),
       el('div','',[el('bdi','',name,{dir:'ltr'}),text])],{'data-engine':name});
     strip.append(card);return {item:card,text:text};
   });
@@ -1098,7 +1131,7 @@ function app(cfg,integrated,initial) {
       var b=btn(c.name,function(){chooseCore(c)},null,'pw-corecard');
       b.dataset.engine=c.name;
       b.setAttribute('aria-pressed',String(c.name===active));
-      b.replaceChildren(el('span','pw-emblem',c.name==='Xray'?'X':'S'),el('span','',[el('bdi','',c.name),
+      b.replaceChildren(coreLogo(c.name,'pw-emblem'),el('span','',[el('bdi','',c.name),
         el('small','',c.assist?n+' نود با کمک Xray':n?'بررسی '+n+' مورد ناسازگار':c.name===active?'انتخاب سراسری':'انتخاب برای همه')]),c.name===active?icon('check'):'');
       cards.append(updates.row(c.name,b));
     });
