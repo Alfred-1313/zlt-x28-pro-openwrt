@@ -538,81 +538,6 @@ print(jsonc.stringify({
 '
 }
 
-cmd_detect_chat() {
-	load_cfg
-	local arg_tok="$1" arg_api="$2" tok api me_resp upd_resp ok_flag bot_user err_msg=""
-	tok="$BOT_TOKEN"
-	[ -n "$arg_tok" ] && [ "$arg_tok" != "__KEEP__" ] && tok="$arg_tok"
-	api="$API_BASE"
-	if [ -n "$arg_api" ]; then
-		arg_api="${arg_api%/}"
-		printf '%s\n' "$arg_api" | grep -Eq '^https://[^[:space:][:cntrl:]]+$' && api="$arg_api"
-	fi
-	if [ -z "$tok" ]; then
-		echo '{"ok":false,"chats":[],"error":"Enter your Bot Token from @BotFather first."}'
-		return 0
-	fi
-	me_resp=$(tg_curl "${api}/bot${tok}/getMe" 2>/dev/null)
-	if [ -n "$me_resp" ]; then
-		ok_flag=$(printf '%s' "$me_resp" | jsonfilter -e '@.ok' 2>/dev/null)
-		bot_user=$(printf '%s' "$me_resp" | jsonfilter -e '@.result.username' 2>/dev/null)
-	fi
-	if [ "$ok_flag" != "true" ]; then
-		echo '{"ok":false,"chats":[],"error":"Telegram API check failed (verify Bot Token and PassWall 2 active proxy node)."}'
-		return 0
-	fi
-	upd_resp=$(tg_curl "${api}/bot${tok}/getUpdates?limit=20&timeout=0" 2>/dev/null)
-	printf '%s' "$upd_resp" | TG_USER="$bot_user" TG_CACHE="${STATE_DIR}/detected_chats.json" TG_SAVED="$CHAT_ID" lua -e '
-local jsonc = require("luci.jsonc")
-local bot_user = os.getenv("TG_USER") or ""
-local cache_file = os.getenv("TG_CACHE") or "/tmp/x28-tgbot/detected_chats.json"
-local saved_cid = os.getenv("TG_SAVED") or ""
-local seen = {}
-local cf = io.open(cache_file, "r")
-if cf then
-	local parsed = jsonc.parse(cf:read("*a") or "")
-	cf:close()
-	if type(parsed) == "table" then
-		for _, c in ipairs(parsed) do
-			if type(c) == "table" and c.id then seen[tostring(c.id)] = c end
-		end
-	end
-end
-local d = jsonc.parse(io.read("*a") or "")
-if type(d) == "table" and d.ok and type(d.result) == "table" then
-	for _, u in ipairs(d.result) do
-		local m = u.message or u.edited_message or u.channel_post or (u.my_chat_member and u.my_chat_member)
-		if type(m) == "table" and type(m.chat) == "table" and m.chat.id then
-			local cid = tostring(m.chat.id)
-			local name = m.chat.title or ((m.chat.first_name or "") .. ((m.chat.last_name and (" " .. m.chat.last_name)) or ""))
-			name = name:gsub("^%s+", ""):gsub("%s+$", "")
-			seen[cid] = {
-				id = cid,
-				name = name,
-				username = tostring(m.chat.username or ""),
-				chat_type = tostring(m.chat.type or "private"),
-				ts = tonumber(m.date) or os.time()
-			}
-		end
-	end
-end
-local list = {}
-for _, c in pairs(seen) do list[#list + 1] = c end
-table.sort(list, function(a, b) return (a.ts or 0) > (b.ts or 0) end)
-if #list > 0 then
-	local wf = io.open(cache_file, "w")
-	if wf then wf:write(jsonc.stringify(list)); wf:close() end
-elseif saved_cid ~= "" then
-	list[1] = { id = saved_cid, name = "", username = "", chat_type = "saved", ts = 0 }
-end
-print(jsonc.stringify({
-	ok = true,
-	bot_username = bot_user,
-	chats = list
-}))
-'
-}
-
 cmd_status() {
 	load_cfg
 	pw2_info
@@ -646,9 +571,6 @@ case "${1:-status}" in
 		;;
 	--check)
 		cmd_check
-		;;
-	--detect-chat)
-		cmd_detect_chat "$2" "$3"
 		;;
 	--tick)
 		load_cfg
