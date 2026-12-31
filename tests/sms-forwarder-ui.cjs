@@ -21,9 +21,11 @@ for (const file of ['etc/config/x28_tgbot', 'usr/bin/x28-tgbot', 'usr/share/luci
 // Reuse the same tab across a menu upgrade, then reload it once more.
 const assert = require('node:assert/strict');
 assert.ok(build.includes('"usr/lib/lua/x28_telegram.lua"'));
+assert.ok(build.includes('"usr/bin/x28-balance"'));
 assert.deepEqual([...page.matchAll(/this\._alertCard\(this\._\w+, '(\w+)'/g)].map(m=>m[1]),
   ['sms','quota','failover','temp','client','wan']);
 for (const key of ['alerts_schedule','--preview','quota_ready']) assert.ok(page.includes(key) && bot.includes(key),key);
+for (const key of ['balance_menu','balance_result','callback_query','answerCallbackQuery']) assert.ok(bot.includes(key),key);
 const vm = require('node:vm');
 const footer = fs.readFileSync(path.join(root, 'usr/share/ucode/luci/template/themes/niliacore/footer.ut'), 'utf8');
 assert.ok(footer.includes("stat('/usr/share/luci/menu.d/luci-app-x28-suite.json')"));

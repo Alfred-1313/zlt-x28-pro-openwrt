@@ -2,6 +2,15 @@
 -- are always text, even when they contain markup or control characters.
 local j = require("luci.jsonc")
 local M = {}
+
+local function balance_label(operator)
+	local labels = {
+		irancell = "ایرانسل",
+		mci = "همراه اول",
+		rightel = "رایتل"
+	}
+	return labels[operator] or "اپراتور"
+end
 local TEMP_ALERT_COOLDOWN = 120
 
 local function html(s)
@@ -379,5 +388,39 @@ function M.ack()
 	assert(s.pending[1].id==tonumber(os.getenv("ACK")))
 	table.remove(s.pending,1)
 	save(path,s)
+end
+
+function M.balance_menu(chat)
+	return j.stringify({
+		chat_id=chat, parse_mode="HTML", disable_web_page_preview=true,
+		protect_content=true,
+		text="<b>📦 استعلام ماندهٔ بسته</b>\n\nاپراتور سیم‌کارت را انتخاب کنید تا کد استعلام ارسال شود.",
+		reply_markup={inline_keyboard={{
+			{text="🟨 ایرانسل", callback_data="balance:irancell"},
+			{text="🔵 همراه اول", style="primary", callback_data="balance:mci"},
+			{text="🔴 رایتل", style="danger", callback_data="balance:rightel"}
+		}}}
+	})
+end
+
+function M.balance_result(chat, operator, raw)
+	local d = j.parse(raw or "")
+	if type(d) ~= "table" then d={ok=false,error="پاسخ معتبر از ابزار استعلام دریافت نشد."} end
+	local label = balance_label(operator)
+	local body
+	if d.ok then
+		local rows={"<b>اپراتور</b>  "..html(label)}
+		if tostring(d.remaining_gb or "") ~= "" then rows[#rows+1]="حجم باقی‌مانده  "..code(d.remaining_gb).." GB" end
+		if tostring(d.expire_date or "") ~= "" then rows[#rows+1]="تاریخ پایان  "..code(d.expire_date) end
+		if tostring(d.raw_text or "") ~= "" then rows[#rows+1]="\n<b>پاسخ خام اپراتور</b>\n"..quote(plain(d.raw_text)) end
+		body=table.concat(rows,"\n")
+	else
+		body="<b>اپراتور</b>  "..html(label).."\n\n"..quote("⚠️ "..plain(d.error or "پاسخی دریافت نشد."))
+	end
+	return payload(chat,card("📦 نتیجهٔ استعلام مانده",body,os.time()))
+end
+
+function M.balance_callback(callback_id, text)
+	return j.stringify({callback_query_id=callback_id, text=text or "در حال استعلام…", show_alert=false})
 end
 return M

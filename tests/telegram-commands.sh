@@ -48,7 +48,7 @@ build_status_text(){ echo status_OK; }
 (
  BOT_TOKEN=example
  tg_curl(){ printf '%s\n' "$sms_request"; }
- for method in getWebhookInfo getMe getUpdates setMyCommands sendMessage; do
+ for method in getWebhookInfo getMe getUpdates setMyCommands sendMessage answerCallbackQuery; do
   command_api "$method" '{}' | grep -q "/$method\""
  done
  if command_api deleteWebhook '{}'; then exit 1; fi
@@ -60,6 +60,7 @@ command_api(){
   setMyCommands) echo "$2" > "$dir/menu";echo '{"ok":true}' ;;
   getUpdates) cat "$dir/batch";;
   sendMessage) printf '%s\n' "$2" >>"$dir/messages";echo '{"ok":true}' ;;
+  answerCallbackQuery) echo '{"ok":true}' ;;
   *) exit 1 ;;
  esac
 }
@@ -73,7 +74,9 @@ sms_setup
 identity=$(command_identity)
 command_start "$identity"
 [ "$(jsonfilter -i "$dir/menu" -e '@.scope.chat_id')" = 555 ]
-[ "$(jsonfilter -i "$dir/menu" -e '@.commands[8].command')" = reboot_confirm ]
+command_refresh
+[ "$(jsonfilter -i "$dir/menu" -e '@.commands[3].command')" = balance ]
+ [ "$(jsonfilter -i "$dir/menu" -e '@.commands[9].command')" = reboot_confirm ]
 lua -e '
 local j=require("luci.jsonc")
 local data={}

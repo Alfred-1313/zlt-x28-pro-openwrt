@@ -252,6 +252,7 @@ $CHAT_ID" ;;
 		/quota)
 			text=$(build_quota_text)
 			command_reply "${text:-اطلاعات مصرف در دسترس نیست.}" ;;
+		/balance) command_balance ;;
 		/sms)
 			text=$(build_sms_text)
 			command_reply "${text:-خواندن صندوق سیم‌کارت ممکن نیست.}" ;;
@@ -298,7 +299,7 @@ commands_enabled() {
 command_api() {
 	local sms_request
 	case "$BOT_TOKEN" in ''|*[!a-zA-Z0-9:_-]*) return 1;; esac
-	case "$1" in getWebhookInfo|getMe|getUpdates|setMyCommands|sendMessage) ;; *) return 1;; esac
+	case "$1" in getWebhookInfo|getMe|getUpdates|setMyCommands|sendMessage|answerCallbackQuery) ;; *) return 1;; esac
 	sms_request=$(printf 'url = "https://api.telegram.org/bot%s/%s"\ndata-binary = "%s"\n' \
 		"$BOT_TOKEN" "$1" "$(printf '%s' "$2" | sed 's/\\/\\\\/g; s/"/\\"/g')")
 	tg_curl -H 'Content-Type: application/json' 2>/dev/null
@@ -313,12 +314,54 @@ print(require("x28_telegram").command(os.getenv("CMD"),io.read("*a"),os.getenv("
 	[ "$(printf '%s' "$resp" | jsonfilter -e '@.ok' 2>/dev/null)" = true ]
 }
 
+command_balance() {
+	local payload resp
+	payload=$(CID="$CHAT_ID" lua -e 'print(require("x28_telegram").balance_menu(os.getenv("CID")))') || return 1
+	resp=$(command_api sendMessage "$payload") || return 1
+	[ "$(printf '%s' "$resp" | jsonfilter -e '@.ok' 2>/dev/null)" = true ]
+}
+
+callback_answer() {
+	local callback_id="$1" text="$2" payload resp
+	[ -n "$callback_id" ] || return 1
+	payload=$(CB="$callback_id" TXT="$text" lua -e '
+local j=require("luci.jsonc")
+print(j.stringify({callback_query_id=os.getenv("CB"),text=os.getenv("TXT"),show_alert=false}))') || return 1
+	resp=$(command_api answerCallbackQuery "$payload") || return 1
+	[ "$(printf '%s' "$resp" | jsonfilter -e '@.ok' 2>/dev/null)" = true ]
+}
+
+handle_balance_callback() {
+	local operator="$1" callback_id="$2" result payload resp
+	case "$operator" in
+		irancell)
+			callback_answer "$callback_id" 'در حال استعلام ایرانسل…' || true
+			result=$(/usr/bin/x28-balance --check-ussd '*555*1*4*1#' 2>/dev/null || true)
+			;;
+		mci)
+			callback_answer "$callback_id" 'در حال استعلام همراه اول…' || true
+			result=$(/usr/bin/x28-balance --check-sms 8080 0 2>/dev/null || true)
+			;;
+		rightel)
+			callback_answer "$callback_id" 'در حال استعلام رایتل…' || true
+			result=$(/usr/bin/x28-balance --check-ussd '*200*5*2#' 2>/dev/null || true)
+			;;
+		*) return 1 ;;
+	esac
+	[ -n "$result" ] || result='{"ok":false,"error":"پاسخی از اپراتور دریافت نشد."}'
+	payload=$(printf '%s' "$result" | BAL_CHAT="$CHAT_ID" BAL_OPERATOR="$operator" lua -e '
+print(require("x28_telegram").balance_result(os.getenv("BAL_CHAT"),os.getenv("BAL_OPERATOR"),io.read("*a")))') || return 1
+	resp=$(command_api sendMessage "$payload") || return 1
+	[ "$(printf '%s' "$resp" | jsonfilter -e '@.ok' 2>/dev/null)" = true ]
+}
+
 command_menu() {
 	CID="$CHAT_ID" lua -e '
 local items={
  {"status","وضعیت مودم و PassWall2"},
  {"signal","سیگنال و مشخصات دکل"},
- {"quota","مصرف سیم‌کارت و دستگاه‌ها"},
+	{"quota","مصرف سیم‌کارت و دستگاه‌ها"},
+	{"balance","استعلام ماندهٔ بسته با انتخاب اپراتور"},
  {"sms","پنج پیامک دریافتی اخیر"},
  {"bench","نتیجهٔ آزمون سرورها"},
  {"bench_run","شروع آزمون ۳۰ ثانیه‌ای"},
@@ -355,6 +398,19 @@ command_start() {
 		mv "$OFFSET_FILE.next" "$OFFSET_FILE"
 }
 
+# Refresh Telegram's command menu without changing the stored update offset.
+# This lets an upgrade add a command while keeping unread messages intact.
+command_refresh() {
+	local me name reply
+	load_cfg
+	commands_enabled || return 1
+	me=$(command_api getMe '{}') || return 1
+	name=$(printf '%s' "$me" | jsonfilter -e '@.result.username')
+	printf '%s\n' "$name" | grep -Eq '^[a-zA-Z0-9_]+$' || return 1
+	reply=$(command_api setMyCommands "$(command_menu)") || return 1
+	[ "$(printf '%s' "$reply" | jsonfilter -e '@.ok')" = true ]
+}
+
 # The API can return a backlog and edited or forwarded copies. Only act on
 # fresh, exact commands typed by the owner in the configured private chat.
 parse_commands() {
@@ -381,8 +437,17 @@ for _,u in ipairs(d.result) do
    if not cmd then cmd=t:match("^/([a-z_]+)$") end
    if t=="/bench start" then cmd="bench_run" end
    if cmd and (not target or target==name) then
-    commands[#commands+1]=string.format("%d /%s",id,cmd)
+    commands[#commands+1]=string.format("%d message /%s -",id,cmd)
    end
+  end
+  local q=u.callback_query
+  if type(q)=="table" and type(q.from)=="table" and type(q.message)=="table"
+   and type(q.message.chat)=="table" and q.message.chat.type=="private"
+   and tostring(q.message.chat.id)==owner and tostring(q.from.id)==owner
+   and not q.from.is_bot and type(q.data)=="string"
+   and q.data:match("^balance:(irancell|mci|rightel)$")
+   and type(q.id)=="string" then
+    commands[#commands+1]=string.format("%d callback %s %s",id,q.data:sub(9),q.id)
   end
  end
 end
@@ -391,12 +456,12 @@ for _,cmd in ipairs(commands) do print(cmd) end'
 }
 
 poll_commands() {
-	local identity="$1" wait="$2" saved name first offset response batch next update cmd
+	local identity="$1" wait="$2" saved name first offset response batch next update kind value callback_id
 	read -r saved name first offset < "$OFFSET_FILE" || return 1
 	[ "$saved" = "$identity" ] || return 1
 	case "$offset" in ''|*[!0-9]*) return 1;; esac
 	response=$(TG_CURL_MAX=$((wait + 8)) command_api getUpdates \
-		"{\"offset\":$offset,\"timeout\":$wait,\"limit\":100,\"allowed_updates\":[\"message\"]}") || return 1
+		"{\"offset\":$offset,\"timeout\":$wait,\"limit\":100,\"allowed_updates\":[\"message\",\"callback_query\"]}") || return 1
 	batch=$(printf '%s' "$response" | parse_commands "$name" "$first" "$offset") || return 1
 	load_cfg
 	commands_enabled && [ "$(command_identity)" = "$identity" ] || return 1
@@ -407,12 +472,19 @@ poll_commands() {
 		printf '%s %s %s %s\n' "$identity" "$name" "$first" "$next" >"$OFFSET_FILE.next" &&
 			mv "$OFFSET_FILE.next" "$OFFSET_FILE" || return 1
 		date +%s >"$STATE_DIR/commands_last_ok"
-		while read -r update cmd; do
-			[ -n "$cmd" ] || continue
+		while read -r update kind value callback_id; do
+			[ -n "$kind" ] || continue
 			load_cfg
 			commands_enabled && [ "$(command_identity)" = "$identity" ] || return 1
-			if handle_command "$cmd" "$update" </dev/null; then
-				printf '%s %s\n' "$(date +%s)" "$cmd" > "$STATE_DIR/command_last_reply"
+			if [ "$kind" = message ]; then
+				handle_command "$value" "$update" </dev/null
+			elif [ "$kind" = callback ]; then
+				handle_balance_callback "$value" "$callback_id" "$update" </dev/null
+			else
+				false
+			fi
+			if [ "$?" -eq 0 ]; then
+				printf '%s %s\n' "$(date +%s)" "$kind" > "$STATE_DIR/command_last_reply"
 			else
 				date +%s >"$STATE_DIR/commands_last_error"
 			fi
@@ -802,6 +874,9 @@ case "${1:-status}" in
 	--commands-watch)
 		commands_watch </dev/null >/dev/null 2>&1 &
 		;;
+	--commands-refresh)
+		command_refresh
+		;;
 	--alerts-watch)
 		alerts_watch
 		;;
@@ -888,7 +963,7 @@ case "${1:-status}" in
 		cmd_status
 		;;
 	*)
-		echo "Usage: $0 [--tick | --status | --test | --preview <kind> | --notify <msg> | --save ...]" >&2
+		echo "Usage: $0 [--tick | --status | --commands-refresh | --test | --preview <kind> | --notify <msg> | --save ...]" >&2
 		exit 1
 		;;
 esac
