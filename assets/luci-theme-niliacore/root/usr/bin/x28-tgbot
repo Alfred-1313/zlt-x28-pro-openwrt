@@ -194,12 +194,19 @@ if d.state=="done" or d.state=="error" then
   end
  end
 end
+if d.state=="error" and (d.error=="vpn" or d.error=="route") then print("آزمون متوقف شد. VPN مودم را خاموش و مسیر مستقیم اینترنت را بررسی کنید.");return end
 if d.state=="error" then print("آزمون ناموفق بود. سرورها و هستهٔ تست را بررسی کنید.");return end
 if type(d.results)~="table" or #d.results==0 then print("نتیجه‌ای موجود نیست. با /bench_run آزمون را شروع کنید.");return end
+if d.mode=="speed" then
+ local r=d.results[1]
+ local function rate(v) return v and string.format("%.2f Mbps",v) or "—" end
+ print(string.format("سرعت تقریبی %s\nدانلود %s  •  آپلود %s",r.remarks or r.id,rate(r.download_mbps),rate(r.upload_mbps)))
+ return
+end
 print("رتبه‌بندی پایداری سرورها")
 for i=1,math.min(5,#d.results) do
  local r=d.results[i]
- print(string.format("%d. %s\nاتلاف %.1f%%  •  %d ms  •  %.2f Mbps",i,r.remarks or r.id or "?",r.loss_pct or 100,r.avg_ms or 0,r.avg_mbps or 0))
+ print(string.format("%d. %s\nخطای درخواست %.1f%%  •  %d ms",i,r.remarks or r.id or "?",r.loss_pct or 100,r.avg_ms or 0))
 end' 2>/dev/null
 }
 
@@ -208,7 +215,7 @@ command_switch() {
 	request=$(/usr/bin/x28-pw2-bench --status 2>/dev/null | lua -e '
 local j=require("luci.jsonc")
 local d=j.parse(io.read("*a")) or {}
-if d.state~="done" or type(d.results)~="table" then os.exit(1) end
+if d.state~="done" or d.mode=="speed" or type(d.results)~="table" then os.exit(1) end
 local f=io.popen("/usr/bin/x28-routing list 2>/dev/null")
 local cfg=f and j.parse(f:read("*a")) or {}
 if f then f:close() end
@@ -265,11 +272,14 @@ $CHAT_ID" ;;
 				return
 			fi
 			grp=$(uci -q get x28_pw2bench.main.auto_group || echo "__all__")
-			result=$(/usr/bin/x28-pw2-bench --start 30 media "$grp" 2>/dev/null)
+			result=$(/usr/bin/x28-pw2-bench --start 30 media "$grp" 2>/dev/null || true)
 			if [ "$(printf '%s' "$result" | jsonfilter -e '@.started')" = true ]; then
 				command_reply 'درخواست آزمون ۳۰ ثانیه‌ای ثبت شد. پیشرفت و نتیجه را با /bench ببینید.'
 			else
-				command_reply 'آزمون شروع نشد. ابزار تست و سرورهای مودم را بررسی کنید.'
+				case "$(printf '%s' "$result" | jsonfilter -e '@.error')" in
+					vpn|route) command_reply 'برای تست، VPN مودم را خاموش و مسیر مستقیم اینترنت را بررسی کنید.' ;;
+					*) command_reply 'آزمون شروع نشد. ابزار تست و سرورهای مودم را بررسی کنید.' ;;
+				esac
 			fi ;;
 		/switch) command_switch ;;
 		/reboot|/reboot_confirm)

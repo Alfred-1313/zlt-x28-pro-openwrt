@@ -1,9 +1,5 @@
 #!/bin/sh
-# Standalone Long-Term Proxy Stability & Real Media (Instagram Reels + YouTube) Benchmark
-# Zero PassWall 2 package files modified -> 100% survives PassWall 2 updates.
-# Spins up 1 temporary Xray instance with isolated local SOCKS ports (sockopt.mark=255)
-# so active LAN/WAN traffic is never interrupted.
-
+# Test only. Temporary, WAN-bound Xray with per-node loopback listeners.
 BENCH_DIR="/tmp/x28-pw2-bench"
 PID_FILE="${BENCH_DIR}/bench.pid"
 XRAY_PID_FILE="${BENCH_DIR}/xray.pid"
@@ -17,59 +13,72 @@ URL_YT_MEDIA="https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg"
 URL_YT_API="https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=dQw4w9WgXcQ&format=json"
 URL_LIGHT="https://cp.cloudflare.com/generate_204"
 
-is_running() {
-	[ -s "$PID_FILE" ] || return 1
-	local pid
-	pid="$(cat "$PID_FILE" 2>/dev/null)"
-	[ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+# Fail closed. "ip route get" queries the kernel, it sends no probe.
+# A test worker may only ignore the Xray child it owns.
+route_guard() {
+	local own="$1" p wan detail routes dev dest via links fw
+	block=route
+	case "$(uci -q get 'passwall2.@global[0].enabled')" in
+		0) ;;
+		1) block=vpn; return 1 ;;
+		*) return 1 ;;
+	esac
+	for p in $(pidof xray sing-box openvpn openclash mihomo clash tun2socks tailscaled 2>/dev/null); do
+		[ "$p" = "$own" ] || { block=vpn; return 1; }
+	done
+	links="$(ip -o link show up 2>/dev/null)" || return 1
+	detail="$(ip -d link show up 2>/dev/null)" || return 1
+	if printf '%s\n' "$links" "$detail" | grep -Eiq '^[0-9]+: (tun|tap|wg|awg|vpn|ovpn|tailscale|zt|utun|ppp[0-9])|[[:space:]](wireguard|amneziawg|tun type|xfrm)'; then
+		block=vpn; return 1
+	fi
+	fw="$(iptables-save 2>/dev/null)" || return 1
+	if printf '%s\n' "$fw" | grep -Ei '^-A ' | grep -Eiq '(-j | -g )(PSW|PASSWALL|OPENCLASH|TPROXY|MIHOMO)'; then
+		block=vpn; return 1
+	fi
+	wan="$(ubus call network.interface.wan status 2>/dev/null)" || return 1
+	[ "$(printf '%s' "$wan" | jsonfilter -e '@.up')" = true ] || return 1
+	dev="$(printf '%s' "$wan" | jsonfilter -e '@.l3_device')"
+	case "$dev" in ccmni*|eth*|wan*|wwan*|pppoe-wan|usb*|rmnet*|br-wan*) ;; *) return 1 ;; esac
+	case "$dev" in *[!a-zA-Z0-9_.-]*) return 1 ;; esac
+	routes="$(ip -4 route show default 2>/dev/null)" || return 1
+	[ "$(printf '%s\n' "$routes" | awk '/^default /{for(i=1;i<=NF;i++) if($i=="dev") print $(i+1)}')" = "$dev" ] || return 1
+	for dest in 1.1.1.1 208.67.222.222; do
+		via="$(ip -4 route get "$dest" 2>/dev/null | awk 'NR==1{for(i=1;i<=NF;i++) if($i=="dev") print $(i+1)}')"
+		[ "$via" = "$dev" ] || return 1
+	done
+	[ -z "$bound_wan" ] || [ "$bound_wan" = "$dev" ] || return 1
+	bound_wan=$dev
+	block=""
 }
 
-cleanup_procs() {
-	if [ -s "$XRAY_PID_FILE" ]; then
-		kill "$(cat "$XRAY_PID_FILE" 2>/dev/null)" 2>/dev/null || true
-		rm -f "$XRAY_PID_FILE"
-	fi
-	rm -f "$XRAY_CFG"
+owner_pid() {
+	local p
+	[ -s "$PID_FILE" ] || return 1
+	read -r p < "$PID_FILE"
+	case "$p" in ''|*[!0-9]*) return 1 ;; esac
+	[ "$p" -gt 1 ] && [ -r "/proc/$p/cmdline" ] &&
+		tr '\000' '\n' < "/proc/$p/cmdline" | grep -qxF -- '--daemon' &&
+		tr '\000' '\n' < "/proc/$p/cmdline" | grep -qxF -- "$0" || return 1
+	echo "$p"
 }
 
 cmd_stop() {
-	if [ -s "$PID_FILE" ]; then
-		local pid
-		pid="$(cat "$PID_FILE" 2>/dev/null)"
-		if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-			kill "$pid" 2>/dev/null || true
-			sleep 1
-			kill -9 "$pid" 2>/dev/null || true
-		fi
-		rm -f "$PID_FILE"
-	fi
-	# Kill any remaining daemon/worker subshells from previous runs (excluding our own PID)
-	ps w | awk -v self="$$" '/x28-pw2-bench --daemon/ && !/awk/ && $1 != self {print $1}' | xargs -r kill 2>/dev/null || true
-	cleanup_procs
-	# Kill any stray curl workers probing our isolated bench ports
-	ps w | awk '/socks5h:\/\/127\.0\.0\.1:211[0-9][0-9]/ && !/awk/ {print $1}' | xargs -r kill 2>/dev/null || true
-	if [ -s "$STATUS_JSON" ]; then
-		lua -e '
-local jsonc = require("luci.jsonc")
-local f = io.open("/tmp/x28-pw2-bench/status.json", "r")
-if f then
-	local d = jsonc.parse(f:read("*a")) or {}
-	f:close()
-	if d.state == "running" then
-		d.state = "stopped"
-		local w = io.open("/tmp/x28-pw2-bench/status.json.tmp", "w")
-		if w then w:write(jsonc.stringify(d)); w:close(); os.rename("/tmp/x28-pw2-bench/status.json.tmp", "/tmp/x28-pw2-bench/status.json") end
-	end
-end
-' 2>/dev/null || true
-	fi
+	local pid
+	if pid="$(owner_pid)"; then kill "$pid" 2>/dev/null || true; fi
 	echo '{"ok":true}'
+}
+
+clean_up() {
+	trap - EXIT INT TERM HUP
+	[ -z "$core" ] || kill "$core" 2>/dev/null
+	for p in $workers; do kill "$p" 2>/dev/null || true; done
+	wait 2>/dev/null || true
+	rm -f "$XRAY_PID_FILE" "$XRAY_CFG" "$BENCH_DIR/preflight.json" "$BENCH_DIR/core.log" "$PID_FILE"
 }
 
 build_status_json() {
 	local state="$1" elapsed="$2" duration="$3" mode="$4" err_msg="${5:-}" group_filter="${6:-}"
-	ST_STATE="$state" ST_ELAPSED="$elapsed" ST_DURATION="$duration" ST_MODE="$mode" ST_ERR="$err_msg" ST_GROUP="$group_filter" lua -e '
-local uci = require("luci.model.uci").cursor()
+	BENCH_NODE="$node" ST_STATE="$state" ST_ELAPSED="$elapsed" ST_DURATION="$duration" ST_MODE="$mode" ST_ERR="$err_msg" ST_GROUP="$group_filter" lua -e '
 local jsonc = require("luci.jsonc")
 local state = os.getenv("ST_STATE") or "idle"
 local elapsed = tonumber(os.getenv("ST_ELAPSED")) or 0
@@ -88,7 +97,7 @@ for _, n in ipairs(nodes) do
 	local ig_sent, ig_ok, yt_sent, yt_ok = 0, 0, 0, 0
 	local sum_ms, min_ms, max_ms = 0, nil, nil
 	local jitter_sum, jitter_cnt, prev_ms = 0, 0, nil
-	local sum_bytes, sum_sec = 0, 0
+	local download, upload, latency_count = nil, nil, 0
 	local sf = io.open("/tmp/x28-pw2-bench/s_" .. n.idx .. ".tsv", "r")
 	if sf then
 		for line in sf:lines() do
@@ -103,17 +112,21 @@ for _, n in ipairs(nodes) do
 					local ms = tonumber(ms_s) or 0
 					local bytes = tonumber(bytes_s) or 0
 					local sec = tonumber(sec_s) or 0
-					sum_ms = sum_ms + ms
-					if not min_ms or ms < min_ms then min_ms = ms end
-					if not max_ms or ms > max_ms then max_ms = ms end
-					if prev_ms then
-						jitter_sum = jitter_sum + math.abs(ms - prev_ms)
-						jitter_cnt = jitter_cnt + 1
-					end
-					prev_ms = ms
-					if bytes > 0 and sec > 0 then
-						sum_bytes = sum_bytes + bytes
-						sum_sec = sum_sec + sec
+					if kind == "up" or kind == "down" then
+						if sec > 0 then
+							local rate = math.floor(bytes * 8 / sec / 10000 + 0.5) / 100
+							if kind == "down" then download=rate else upload=rate end
+						end
+					else
+						latency_count = latency_count + 1
+						sum_ms = sum_ms + ms
+						if not min_ms or ms < min_ms then min_ms = ms end
+						if not max_ms or ms > max_ms then max_ms = ms end
+						if prev_ms then
+							jitter_sum = jitter_sum + math.abs(ms - prev_ms)
+							jitter_cnt = jitter_cnt + 1
+						end
+						prev_ms = ms
 					end
 				else
 					fail = fail + 1
@@ -124,9 +137,8 @@ for _, n in ipairs(nodes) do
 	end
 	if sent > max_sent then max_sent = sent end
 	local loss_pct = (sent > 0) and math.floor(((fail * 1000) / sent) + 0.5) / 10 or 100.0
-	local avg_ms = (ok > 0) and math.floor((sum_ms / ok) + 0.5) or 0
+	local avg_ms = (latency_count > 0) and math.floor((sum_ms / latency_count) + 0.5) or 0
 	local jitter_ms = (jitter_cnt > 0) and math.floor((jitter_sum / jitter_cnt) + 0.5) or 0
-	local avg_mbps = (sum_sec > 0) and (math.floor(((sum_bytes * 8) / (sum_sec * 1000000)) * 100 + 0.5) / 100) or 0
 	local both_ok = (mode == "media") and ((ig_ok > 0 and yt_ok > 0) and 1 or 0) or ((ok > 0) and 1 or 0)
 	results[#results + 1] = {
 		id = n.id,
@@ -146,7 +158,9 @@ for _, n in ipairs(nodes) do
 		min_ms = min_ms or 0,
 		max_ms = max_ms or 0,
 		jitter_ms = jitter_ms,
-		avg_mbps = avg_mbps
+		latency_samples = latency_count,
+		download_mbps = download,
+		upload_mbps = upload
 	}
 end
 
@@ -158,21 +172,10 @@ table.sort(results, function(a, b)
 	local sa = a.avg_ms + (a.jitter_ms * 1.5)
 	local sb = b.avg_ms + (b.jitter_ms * 1.5)
 	if sa ~= sb then return sa < sb end
-	if a.avg_mbps ~= b.avg_mbps then return a.avg_mbps > b.avg_mbps end
 	return a.remarks < b.remarks
 end)
 
-local def = uci:get("passwall2", "iran_shunt", "default_node") or "_direct"
-local def_rem = (def == "_direct") and "Direct (No Proxy)" or (uci:get("passwall2", def, "remarks") or def)
-local fnodes = uci:get_list("x28_pw2bench", "main", "failover_node") or {}
-local fmap = {}
-for idx_f, id in ipairs(fnodes) do fmap[id] = idx_f end
-for i, r in ipairs(results) do
-	r.rank = i
-	r.backup_pos = fmap[r.id] or 0
-	r.in_balancer = (r.backup_pos > 0)
-	r.is_active = (def == r.id)
-end
+for i, r in ipairs(results) do r.rank = i end
 
 local out = {
 	state = state,
@@ -184,9 +187,7 @@ local out = {
 	node_count = #results,
 	error = err_msg,
 	updated_at = os.date("%Y-%m-%d %H:%M:%S"),
-	active_default = def,
-	active_remarks = def_rem,
-	balancer_count = #fnodes,
+	selected = os.getenv("BENCH_NODE"),
 	results = results
 }
 local w = io.open("/tmp/x28-pw2-bench/status.json.tmp", "w")
@@ -198,34 +199,28 @@ end
 ' 2>/dev/null
 }
 
-generate_xray_bench_cfg() {
-	local group_filter="${1:-}"
-	umask 077
-	BENCH_GROUP="$group_filter" lua -e '
+# List and generate from the same filtered set. No raw node is returned to LuCI.
+catalog() {
+	ACTION="$1" GROUP_FILTER="$2" NODE_FILTER="$3" WAN_DEV="$bound_wan" BLOCKED="$block" \
+		ALIVE="$alive" lua -e '
 arg = {}
-local api = require "luci.passwall2.api"
-local jsonc = require "luci.jsonc"
-local xray = require "luci.passwall2.util_xray"
-local uci = api.uci
-local filter_grp = os.getenv("BENCH_GROUP") or ""
-if filter_grp == "__all__" then filter_grp = "" end
-
-local inbounds, outbounds, rules, nodes = {}, {}, {}, {}
-local idx = 0
-local MAX_NODES = 32
--- A single unsupported outbound must not prevent the other servers
--- from being measured. Keep the rejected entries out of the worker pool.
-local rejected = {}
-local function accepts(ob)
-	local path="/tmp/x28-pw2-bench/preflight.json"
-	local f=assert(io.open(path,"w"))
-	assert(f:write(jsonc.stringify({outbounds={ob}})))
-	assert(f:close())
-	local rc=os.execute("XRAY_LOCATION_ASSET=/usr/share/v2ray/ /usr/bin/xray run -test -c "..path.." >/dev/null 2>&1")
-	os.remove(path)
-	return rc==0 or rc==true
+local uci = require("luci.model.uci").cursor()
+local jsonc = require("luci.jsonc")
+local group, id = os.getenv("GROUP_FILTER"), os.getenv("NODE_FILTER")
+local action = os.getenv("ACTION")
+local dir = "/tmp/x28-pw2-bench/"
+local function read(path)
+	local f = io.open(dir .. path, "r")
+	if not f then return nil end
+	local data = jsonc.parse(f:read("*a"))
+	f:close()
+	return data
 end
-
+local function save(path, value)
+	local f = assert(io.open(dir .. path, "w"))
+	assert(f:write(jsonc.stringify(value)))
+	assert(f:close())
+end
 local function is_info_banner(rem, addr)
 	if not addr or addr == "" or addr == "127.0.0.1" or addr == "0.0.0.0" or addr == "1.1.1.1" then return true end
 	local r = tostring(rem or "")
@@ -243,78 +238,131 @@ local function node_group(s)
 	return "__manual__"
 end
 
+
+local choices, selected = {}, {}
 uci:foreach("passwall2", "nodes", function(s)
-	if idx+#rejected >= MAX_NODES then return end
-	local p = s.protocol or ""
-	if p ~= "_shunt" and p ~= "_balancing" and p ~= "_urltest" and p ~= "_iface" and p ~= "socks" and not is_info_banner(s.remarks, s.address) then
-		local ng = node_group(s)
-		if filter_grp ~= "" and ng ~= filter_grp then return end
-		local worked, ob = pcall(xray.gen_outbound, "bench", s, "out_" .. (idx + 1))
-		if worked and type(ob) == "table" and accepts(ob) then
-			idx = idx + 1
-			local tag = "out_" .. idx
-			local port = 21100 + idx
-			ob.tag = tag
-			ob.streamSettings = ob.streamSettings or {}
-			ob.streamSettings.sockopt = ob.streamSettings.sockopt or {}
-			ob.streamSettings.sockopt.mark = 255
-			table.insert(outbounds, ob)
-			table.insert(inbounds, { tag = "in_" .. idx, listen = "127.0.0.1", port = port, protocol = "socks", settings = { udp = true } })
-			table.insert(rules, { type = "field", inboundTag = { "in_" .. idx }, outboundTag = tag })
-			table.insert(nodes, {
-				idx = idx,
-				port = port,
-				id = s[".name"],
-				remarks = s.remarks or s[".name"],
-				group = (ng == "__manual__") and "Manual" or ng,
-				protocol = p
-			})
-		else
-			rejected[#rejected+1] = {id=s[".name"],remarks=s.remarks or s[".name"],protocol=p}
-		end
+	local p, key = s.protocol or "", s[".name"]
+	if p == "" or p:sub(1,1) == "_" or p == "socks" or is_info_banner(s.remarks,s.address) then return end
+	local g = node_group(s)
+	local info = {id=key, remarks=s.remarks or key, group=g, protocol=p}
+	choices[#choices+1] = info
+	if (group == "" or g == group) and (id == "" or id == key) then
+		selected[#selected+1] = {info=info,node=s}
 	end
 end)
-local rejected_file=assert(io.open("/tmp/x28-pw2-bench/rejected.json","w"))
-assert(rejected_file:write(jsonc.stringify(rejected)))
-assert(rejected_file:close())
-if idx == 0 then
-	print("0")
-	os.exit(0)
+if action == "status" then
+	local d = read("status.json") or {state="idle", results={}}
+	if d.state == "running" and os.getenv("ALIVE") ~= "1" then
+		d.state, d.error = "error", "interrupted"
+	end
+	d.nodes, d.total_nodes, d.blocked = choices, #choices, os.getenv("BLOCKED")
+	d.rejected = read("rejected.json") or {}
+	local gn = uci:get_first("passwall2", "global", "node") or ""
+	local on = uci:get_first("passwall2", "global", "enabled") == "1"
+	local def = (on and gn ~= "") and (uci:get("passwall2", gn, "default_node") or gn) or "_direct"
+	local def_rem = (def == "_direct") and "Direct (No Proxy)" or (uci:get("passwall2", def, "remarks") or def)
+	d.active_default, d.active_remarks = def, def_rem
+	print(jsonc.stringify(d))
+	return
 end
-local cfg = {
-	log = { loglevel = "none" },
-	inbounds = inbounds,
-	outbounds = outbounds,
-	routing = { rules = rules }
-}
-local f = io.open("/tmp/x28-pw2-bench/xray.json", "w")
-f:write(jsonc.stringify(cfg))
-f:close()
-local nf = io.open("/tmp/x28-pw2-bench/nodes.json", "w")
-nf:write(jsonc.stringify(nodes))
-nf:close()
-print(idx)
+if #selected == 0 then print("missing"); return end
+if #selected > 32 then print("limit"); return end
+if action == "validate" then print("ok"); return end
+
+-- Do not spawn PassWall relay processes, use only native, isolated outbounds.
+NO_RUN = true
+local xray = require("luci.passwall2.util_xray")
+local nixio = require("nixio")
+local sockets, nodes, rejected = {}, {}, {}
+local cfg = {log={loglevel="warning"},inbounds={},outbounds={},routing={rules={}}}
+local function accepts(ob)
+	save("preflight.json", {outbounds={ob}})
+	local rc = os.execute("XRAY_LOCATION_ASSET=/usr/share/v2ray/ /usr/bin/xray run -test -c "..dir.."preflight.json >/dev/null 2>&1")
+	os.remove(dir.."preflight.json")
+	return rc == 0 or rc == true
+end
+local function outbound(s, tag)
+	if s.type ~= "Xray" then return nil end
+	local ob = xray.gen_outbound("bench", s, tag)
+	if not ob or ob.protocol == "freedom" or ob.protocol == "blackhole" or ob.proxySettings then return nil end
+	for key in pairs(ob) do if key:sub(1,1) == "_" then ob[key] = nil end end
+	ob.tag = tag
+	ob.streamSettings = ob.streamSettings or {}
+	local opts = ob.streamSettings.sockopt or {}
+	if opts.dialerProxy then return nil end
+	opts.interface = os.getenv("WAN_DEV")
+	local extra = ob.streamSettings.xhttpSettings and ob.streamSettings.xhttpSettings.extra
+	if type(extra) == "table" and type(extra.downloadSettings) == "table" then
+		local down = extra.downloadSettings.sockopt or {}
+		if down.dialerProxy then return nil end
+		down.interface = opts.interface
+		extra.downloadSettings.sockopt = down
+	end
+	ob.streamSettings.sockopt = opts
+	if accepts(ob) then return ob end
+end
+for _, item in ipairs(selected) do
+	local n, idx = item.info, #nodes+1
+	local ok, ob = pcall(outbound, item.node, "out_"..idx)
+	if ok and ob then
+		-- Hold all reservations until the config is complete. No fixed port range.
+		local sock = assert(nixio.socket("inet","stream"))
+		assert(sock:bind("127.0.0.1",0))
+		sockets[idx] = sock
+		local _, port = sock:getsockname()
+		n.idx, n.port = idx, assert(tonumber(port))
+		local inbound = "in_"..idx
+		cfg.inbounds[idx] = {tag=inbound,listen="127.0.0.1",port=n.port,protocol="socks",settings={udp=false}}
+		cfg.outbounds[idx] = ob
+		cfg.routing.rules[idx] = {type="field",inboundTag={inbound},outboundTag=ob.tag}
+		nodes[idx] = n
+	else
+		rejected[#rejected+1] = n
+	end
+end
+save("rejected.json", rejected)
+if #nodes == 0 then print("unsupported"); return end
+save("nodes.json", nodes)
+save("xray.json", cfg)
+local ports = assert(io.open(dir.."ports","w"))
+for i, n in ipairs(nodes) do ports:write(i," ",n.port,"\n"); sockets[i]:close() end
+assert(ports:close())
+print("ok")
 ' 2>/dev/null
 }
 
+# Proxy is mandatory even when NO_PROXY is set. Discard partial transfers.
 probe_one_sample() {
 	local port="$1" kind="$2" url="$3" min_bytes="$4" expect_code="$5" out_file="$6"
-	local raw code size t_sec ms pass=0
-	raw=$(curl -4 -sS -L --connect-timeout 5 --max-time 8 -x "socks5h://127.0.0.1:${port}" \
-		-A "$UA" -o /dev/null -w "%{http_code} %{size_download} %{time_total}" "$url" 2>/dev/null)
+	local raw code size t_sec ms pass=0 rc=0 limit=8
+	case "$kind" in down|up) limit=15 ;; esac
+	set -- -q --noproxy "" -sS -4 --proto '=https' --connect-timeout 5 --max-time "$limit" \
+		--proxy "socks5h://127.0.0.1:$port" -A "$UA" -o /dev/null -w "%{http_code} %{size_download} %{size_upload} %{time_total}"
+	case "$kind" in
+		up) raw="$(dd if=/dev/zero bs=16384 count=32 2>/dev/null | curl "$@" -H 'Content-Type: application/octet-stream' --data-binary @- "$url" 2>/dev/null)" || rc=$? ;;
+		down) raw="$(curl "$@" --max-filesize 2097152 "$url" 2>/dev/null)" || rc=$? ;;
+		*) raw="$(curl "$@" -L --max-redirs 3 "$url" 2>/dev/null)" || rc=$? ;;
+	esac
 	set -- $raw
-	code="${1:-000}"
-	size="${2:-0}"
-	t_sec="${3:-0}"
+	code=${1:-000}
+	size=${2:-0}
+	t_sec=${4:-0}
 	ms="$(awk -v t="$t_sec" 'BEGIN{printf "%d", (t + 0) * 1000}')"
-	if [ "$expect_code" = "204" ]; then
-		[ "$code" = "204" ] || [ "$code" = "200" ] && pass=1
-	else
-		if [ "$code" = "200" ] && [ "${size:-0}" -ge "$min_bytes" ]; then
-			pass=1
-		fi
+	if [ "$rc" -eq 0 ] && [ "$ms" -gt 0 ]; then
+		case "$kind" in
+			up) size=${3:-0}; [ "$size" = 524288 ] && [ "$code" = 200 ] && pass=1 ;;
+			down) [ "$size" = 2097152 ] && [ "$code" = 200 ] && pass=1 ;;
+			*) [ "$code" = "$expect_code" ] && [ "$size" -ge "$min_bytes" ] && pass=1 ;;
+		esac
 	fi
 	printf '%s\t%s\t%s\t%s\t%s\n' "$kind" "$pass" "$ms" "$size" "$t_sec" >> "$out_file"
+}
+
+speed_worker() {
+	local port="$1" out="$BENCH_DIR/s_1.tsv"
+	probe_one_sample "$port" lt "$URL_LIGHT" 0 204 "$out"
+	probe_one_sample "$port" down "https://speed.cloudflare.com/__down?bytes=2097152" 0 200 "$out"
+	probe_one_sample "$port" up "https://speed.cloudflare.com/__up" 0 200 "$out"
 }
 
 worker_node_loop() {
@@ -358,439 +406,149 @@ worker_node_loop() {
 	done
 }
 
-run_bench_daemon() {
-	local duration="$1" mode="$2" group_filter="${3:-}"
-	[ "$group_filter" = "__all__" ] && group_filter=""
-	local count start_ts end_ts now elapsed idx port
-	trap 'cleanup_procs; rm -f "$PID_FILE"' EXIT INT TERM
-	echo "$$" > "$PID_FILE"
-	rm -f "${BENCH_DIR}"/s_*.tsv "$XRAY_CFG" "$NODES_JSON"
-
-	count="$(generate_xray_bench_cfg "$group_filter")"
-	if [ -z "$count" ] || [ "$count" -le 0 ] 2>/dev/null; then
-		if [ -n "$group_filter" ]; then
-			build_status_json "error" 0 "$duration" "$mode" "No testable proxy nodes found in subscription '${group_filter}'." "$group_filter"
-		else
-			build_status_json "error" 0 "$duration" "$mode" "No testable proxy nodes found in PassWall 2. Import a subscription or add proxy nodes first." ""
-		fi
-		exit 0
-	fi
-	chmod 600 "$XRAY_CFG" 2>/dev/null || true
-	# Populate table rows immediately with "Waiting..." before Xray finishes booting
-	build_status_json "running" 0 "$duration" "$mode" "" "$group_filter"
-
-	XRAY_LOCATION_ASSET=/usr/share/v2ray/ /usr/bin/xray run -c "$XRAY_CFG" >/dev/null 2>&1 &
-	echo "$!" > "$XRAY_PID_FILE"
-	sleep 2
-	if ! kill -0 "$(cat "$XRAY_PID_FILE" 2>/dev/null)" 2>/dev/null; then
-		build_status_json "error" 0 "$duration" "$mode" "Temporary Xray test instance failed to start." "$group_filter"
-		exit 0
-	fi
-
-	start_ts="$(date +%s)"
-	end_ts=$((start_ts + duration))
-	build_status_json "running" 0 "$duration" "$mode" "" "$group_filter"
-
-	local worker_pids=""
-	idx=1
-	while [ "$idx" -le "$count" ]; do
-		port=$((21100 + idx))
-		worker_node_loop "$idx" "$port" "$end_ts" "$mode" &
-		worker_pids="$worker_pids $!"
-		idx=$((idx + 1))
-	done
-
-	while :; do
-		sleep 2
-		now="$(date +%s)"
-		elapsed=$((now - start_ts))
-		[ "$elapsed" -gt "$duration" ] && elapsed="$duration"
-		build_status_json "running" "$elapsed" "$duration" "$mode" "" "$group_filter"
-		[ "$now" -ge $((end_ts + 8)) ] && break
-		if [ "$now" -ge "$end_ts" ]; then
-			ps w | grep -q 'socks5h://127\.0\.0\.1:211[0-9][0-9]' || break
-		fi
-	done
-
-	for wp in $worker_pids; do
-		kill "$wp" 2>/dev/null || true
-	done
-	ps w | awk '/socks5h:\/\/127\.0\.0\.1:211[0-9][0-9]/ && !/awk/ {print $1}' | xargs -r kill 2>/dev/null || true
-	cleanup_procs
-	for wp in $worker_pids; do
-		wait "$wp" 2>/dev/null || true
-	done
-	build_status_json "done" "$duration" "$duration" "$mode" "" "$group_filter"
-	rm -f "$PID_FILE"
+record() {
+	build_status_json "$1" "$elapsed" "$duration" "$mode" "$2" "$group"
 }
 
-cmd_start() {
-	local duration="${1:-60}" mode="${2:-media}" group_filter="${3:-}"
-	case "$duration" in
-		30|60|120) ;;
-		*) duration=60 ;;
-	esac
+fail_run() {
+	record error "$1"
+	exit 1
+}
+
+# Only consider this process ready when *all* the assigned sockets listen.
+listening() {
+	awk 'NR==FNR { want[sprintf("0100007F:%04X",$2)]=1; n++; next }
+		$4=="0A" && want[$2] { n-- } END { exit(n!=0) }' "$BENCH_DIR/ports" /proc/net/tcp
+}
+
+run_bench_daemon() {
+	local start now end tick idx port ready active pid result
+	exec 9>"$BENCH_DIR/lock"
+	flock -n 9 || exit 1
+	elapsed=0
+	core=""
+	workers=""
+	trap clean_up EXIT
+	trap 'record stopped ""; exit 0' INT TERM HUP
+	echo "$$" > "$PID_FILE"
+	rm -f "$BENCH_DIR"/s_*.tsv "$XRAY_CFG" "$NODES_JSON" "$BENCH_DIR/ports" "$BENCH_DIR/rejected.json"
+	record running ""
+	route_guard || fail_run "$block"
+	result="$(catalog generate "$group" "$node")"
+	[ "$result" = ok ] || fail_run "${result:-generation}"
+	record running ""
+	export XRAY_LOCATION_ASSET=/usr/share/v2ray/
+	/usr/bin/xray run -test -c "$XRAY_CFG" >/dev/null 2>&1 || fail_run config
+	route_guard || fail_run "$block"
+	/usr/bin/xray run -c "$XRAY_CFG" >"$BENCH_DIR/core.log" 2>&1 9>&- &
+	core=$!
+	echo "$core" > "$XRAY_PID_FILE"
+	ready=0
+	tick=0
+	while [ "$tick" -lt 8 ]; do
+		sleep 1
+		if ! kill -0 "$core" 2>/dev/null; then
+			grep -qi 'address already in use' "$BENCH_DIR/core.log" && fail_run ports
+			fail_run startup
+		fi
+		if listening; then ready=1; break; fi
+		tick=$((tick+1))
+	done
+	[ "$ready" = 1 ] || fail_run timeout
+	route_guard "$core" || fail_run "$block"
+	start="$(date +%s)"
+	end=$((start + duration))
+	while read -r idx port; do
+		if [ "$mode" = speed ]; then
+			speed_worker "$port" </dev/null 9>&- &
+		else
+			worker_node_loop "$idx" "$port" "$end" "$mode" </dev/null 9>&- &
+		fi
+		workers="$workers $!"
+	done < "$BENCH_DIR/ports"
+	while [ -n "$workers" ]; do
+		sleep 1
+		route_guard "$core" || fail_run "$block"
+		kill -0 "$core" 2>/dev/null || fail_run interrupted
+		now="$(date +%s)"
+		elapsed=$((now - start))
+		[ "$elapsed" -le $((duration+10)) ] || fail_run timeout
+		active=""
+		for pid in $workers; do
+			if kill -0 "$pid" 2>/dev/null; then active="$active $pid"; fi
+		done
+		workers="$active"
+		record running ""
+	done
+	record done ""
+}
+
+refuse() {
+	printf '{"started":false,"error":"%s"}\n' "$1"
+	exit 1
+}
+
+start() {
+	duration=$2
+	mode=$3
+	group=$4
+	node=$5
+	[ "$group" != __all__ ] || group=""
+	[ "$node" != __all__ ] || node=""
+	route_guard || refuse "$block"
+	case "$duration" in 30|60|120) ;; *) refuse invalid ;; esac
 	case "$mode" in
 		media|instagram|youtube|light) ;;
-		*) mode="media" ;;
+		speed) [ -n "$node" ] || refuse single; duration=38 ;;
+		*) refuse invalid ;;
 	esac
-	[ "$group_filter" = "__all__" ] && group_filter=""
-	mkdir -p "$BENCH_DIR"
-	chmod 700 "$BENCH_DIR"
-	if is_running || ps w | grep -q '[x]28-pw2-bench --daemon'; then
-		cmd_stop >/dev/null 2>&1
-	fi
-	# Write initial running state synchronously BEFORE returning so UI immediately sees running + starts live polling
-	rm -f "${BENCH_DIR}"/s_*.tsv "$NODES_JSON"
-	build_status_json "running" 0 "$duration" "$mode" "" "$group_filter"
-	if [ -x /sbin/start-stop-daemon ]; then
-		/sbin/start-stop-daemon -S -b -m -p "$PID_FILE" -x /usr/bin/x28-pw2-bench -- --daemon "$duration" "$mode" "$group_filter" \
-			</dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-
-	else
-		"$0" --daemon "$duration" "$mode" "$group_filter" \
-			</dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
-		echo "$!" > "$PID_FILE"
-	fi
-	echo "{\"started\":true,\"duration\":${duration},\"mode\":\"${mode}\"}"
-}
-
-cmd_status() {
-	if [ -s "$STATUS_JSON" ]; then
-		if grep -q '"state":"running"' "$STATUS_JSON" && ! is_running && ! ps w | grep -q '[x]28-pw2-bench --daemon'; then
-			build_status_json "done" 0 0 "media" "" ""
+	case "$node" in *[!0-9a-zA-Z_]*) refuse invalid ;; esac
+	command -v curl >/dev/null && [ -x /usr/bin/xray ] && command -v flock >/dev/null || refuse tools
+	if [ "$1" = --daemon ]; then run_bench_daemon; return; fi
+	owner_pid >/dev/null && refuse busy
+	result="$(catalog validate "$group" "$node")"
+	[ "$result" = ok ] || refuse "${result:-generation}"
+	"$0" --daemon "$2" "$mode" "$group" "$node" </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
+	child=$!
+	# Wait for ownership instead of reporting success before acquiring the lock.
+	for i in 1 2 3 4 5; do
+		sleep 1
+		if [ "$(cat "$PID_FILE" 2>/dev/null)" = "$child" ]; then
+			echo '{"started":true}'
+			return
 		fi
-	fi
-	lua -e '
-local uci = require("luci.model.uci").cursor()
-local jsonc = require("luci.jsonc")
-local f = io.open("/tmp/x28-pw2-bench/status.json", "r")
-local d = f and jsonc.parse(f:read("*a")) or nil
-if f then f:close() end
-
-local function is_info_banner(rem, addr)
-	if not addr or addr == "" or addr == "127.0.0.1" or addr == "0.0.0.0" or addr == "1.1.1.1" then return true end
-	local r = tostring(rem or "")
-	local rl = string.lower(r)
-	local bad = { "روز اعتبار", "اعتبار", "ترافیک", "حجم", "باقی", "انقضا", "📊", "⏳", "expire", "traffic", "remaining", "subscription", "info:" }
-	for _, pat in ipairs(bad) do
-		if string.find(rl, pat, 1, true) or string.find(r, pat, 1, true) then return true end
-	end
-	return false
-end
-
-local function node_group(s)
-	if s.group and s.group ~= "" then return s.group end
-	if s.add_from and s.add_from ~= "" and s.add_from ~= "导入" and s.add_from ~= "Manual" then return s.add_from end
-	return "__manual__"
-end
-
-local sub_order, seen_sub, counts = {}, {}, {}
-uci:foreach("passwall2", "subscribe_list", function(s)
-	local rm = s.remark or ""
-	if rm ~= "" and not seen_sub[rm] then
-		seen_sub[rm] = true
-		sub_order[#sub_order + 1] = rm
-		counts[rm] = 0
-	end
-end)
-
-local total_cnt = 0
-uci:foreach("passwall2", "nodes", function(s)
-	local p = s.protocol or ""
-	if p ~= "_shunt" and p ~= "_balancing" and p ~= "_urltest" and p ~= "_iface" and p ~= "socks" and not is_info_banner(s.remarks, s.address) then
-		total_cnt = total_cnt + 1
-		local ng = node_group(s)
-		if not seen_sub[ng] then
-			seen_sub[ng] = true
-			sub_order[#sub_order + 1] = ng
-		end
-		counts[ng] = (counts[ng] or 0) + 1
-	end
-end)
-
-local groups = {}
-for _, g in ipairs(sub_order) do
-	local c = counts[g] or 0
-	if g ~= "__manual__" or c > 0 then
-		groups[#groups + 1] = {
-			id = g,
-			label = (g == "__manual__") and "Manual / Ungrouped" or g,
-			count = c
-		}
-	end
-end
-
-local def = uci:get("passwall2", "iran_shunt", "default_node") or "_direct"
-local def_rem = (def == "_direct") and "Direct (No Proxy)" or (uci:get("passwall2", def, "remarks") or def)
-local fnodes = uci:get_list("x28_pw2bench", "main", "failover_node") or {}
-local fmap = {}
-for idx_f, id in ipairs(fnodes) do fmap[id] = idx_f end
-
-local auto_cfg = {
-	enabled = (uci:get("x28_pw2bench", "main", "auto_enabled") or "0") == "1",
-	duration = tonumber(uci:get("x28_pw2bench", "main", "auto_duration") or "60") or 60,
-	mode = uci:get("x28_pw2bench", "main", "auto_mode") or "media",
-	top_n = tonumber(uci:get("x28_pw2bench", "main", "auto_top_n") or "3") or 3,
-	group = uci:get("x28_pw2bench", "main", "auto_group") or "",
-	last_run = uci:get("x28_pw2bench", "main", "last_auto_run") or ""
-}
-
-if type(d) ~= "table" then
-	d = {
-		state = "idle",
-		elapsed = 0,
-		duration = auto_cfg.duration,
-		mode = auto_cfg.mode,
-		group = auto_cfg.group,
-		node_count = total_cnt,
-		results = {}
-	}
-end
-
-d.total_nodes = total_cnt
-if d.state == "idle" then
-	d.node_count = total_cnt
-end
-d.groups = groups
-d.active_default = def
-d.active_remarks = def_rem
-d.balancer_count = #fnodes
-d.auto = auto_cfg
-
-if type(d.results) == "table" then
-	for _, r in ipairs(d.results) do
-		r.backup_pos = fmap[r.id] or 0
-		r.in_balancer = (r.backup_pos > 0)
-		r.is_active = (def == r.id)
-	end
-end
-print(jsonc.stringify(d))
-' 2>/dev/null
-}
-
-SHUNT_ID="iran_shunt"
-RESTART_PID_FILE="${BENCH_DIR}/pw2-restart.pid"
-
-cleanup_legacy_balancer() {
-	if [ -n "$(uci -q get passwall2.auto_best_proxy)" ]; then
-		if [ "$(uci -q get "passwall2.${SHUNT_ID}.default_node")" = "auto_best_proxy" ]; then
-			uci -q set "passwall2.${SHUNT_ID}.default_node=_direct"
-		fi
-		uci -q delete passwall2.auto_best_proxy
-	fi
-}
-
-detach_pw2_restart() {
-	mkdir -p "$BENCH_DIR"
-	chmod 700 "$BENCH_DIR"
-	rm -f "$RESTART_PID_FILE"
-	local restart_cmd='exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; rm -f /tmp/x28-pw2-watchdog.fallback; /etc/init.d/passwall2 restart >/dev/null 2>&1; sleep 2; /usr/bin/x28-shecan-rescue >/dev/null 2>&1 || true; /usr/bin/x28-pw2-adblock-sync >/dev/null 2>&1 || true; rm -f /tmp/x28-pw2-bench/pw2-restart.pid'
-	if [ -x /sbin/start-stop-daemon ]; then
-		/sbin/start-stop-daemon -S -b -m -p "$RESTART_PID_FILE" -x /bin/sh -- -c "$restart_cmd" \
-			</dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-
-	else
-		/bin/sh -c "$restart_cmd" \
-			</dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
-	fi
-}
-
-print_apply_json() {
-	lua -e '
-local uci = require("luci.model.uci").cursor()
-local jsonc = require("luci.jsonc")
-local def = uci:get("passwall2", "iran_shunt", "default_node") or "_direct"
-local def_rem = (def == "_direct") and "Direct (No Proxy)" or (uci:get("passwall2", def, "remarks") or def)
-local fnodes = uci:get_list("x28_pw2bench", "main", "failover_node") or {}
-local flist = {}
-for _, id in ipairs(fnodes) do
-	local r = uci:get("passwall2", id, "remarks")
-	if r then flist[#flist + 1] = { id = id, remarks = r } end
-end
-print(jsonc.stringify({
-	ok = true,
-	restarting = true,
-	active_default = def,
-	active_remarks = def_rem,
-	failover_nodes = flist
-}))
-' 2>/dev/null
-}
-
-cmd_apply_single() {
-	local target="$1"
-	[ -n "$target" ] || { echo '{"ok":false,"error":"Missing node id."}' >&2; exit 1; }
-	if [ "$target" != "_direct" ] && [ -z "$(uci -q get "passwall2.${target}")" ]; then
-		echo '{"ok":false,"error":"Selected proxy node not found in PassWall 2."}' >&2
-		exit 1
-	fi
-	cleanup_legacy_balancer
-	uci -q set "passwall2.${SHUNT_ID}.default_node=${target}"
-	uci -q commit passwall2
-	logger -t x28-pw2-balancer "Pinned sticky primary ${SHUNT_ID}.default_node -> ${target}"
-	detach_pw2_restart
-	print_apply_json
-}
-
-cmd_apply_top() {
-	local top_n="${1:-3}"
-	[ -s "$STATUS_JSON" ] || { echo '{"ok":false,"error":"Run a stability test first."}' >&2; exit 1; }
-	local top_ids valid_nodes="" primary="" id
-	top_ids="$(TOP_N="$top_n" lua -e '
-local jsonc = require("luci.jsonc")
-local n = tonumber(os.getenv("TOP_N")) or 3
-local f = io.open("/tmp/x28-pw2-bench/status.json", "r")
-local d = f and jsonc.parse(f:read("*a")) or {}
-if f then f:close() end
-local picks = {}
-for _, r in ipairs(d.results or {}) do
-	if (r.ok or 0) > 0 and #picks < n then
-		picks[#picks + 1] = r.id
-	end
-end
-print(table.concat(picks, " "))
-' 2>/dev/null)"
-	for id in $top_ids; do
-		if [ -n "$(uci -q get "passwall2.${id}")" ]; then
-			valid_nodes="${valid_nodes} ${id}"
-			[ -z "$primary" ] && primary="$id"
-		fi
+		kill -0 "$child" 2>/dev/null || break
 	done
-	valid_nodes="$(echo "$valid_nodes" | awk '{$1=$1;print}')"
-	[ -n "$primary" ] || { echo '{"ok":false,"error":"No working servers found in the last test."}' >&2; exit 1; }
-
-	uci -q set x28_pw2bench.main=settings
-	uci -q delete x28_pw2bench.main.failover_node
-	for id in $valid_nodes; do
-		uci -q add_list "x28_pw2bench.main.failover_node=${id}"
-	done
-	uci -q commit x28_pw2bench
-
-	cleanup_legacy_balancer
-	uci -q set "passwall2.${SHUNT_ID}.default_node=${primary}"
-	uci -q commit passwall2
-	logger -t x28-pw2-balancer "Pinned sticky primary=${primary} with failover backups: ${valid_nodes}"
-	detach_pw2_restart
-	print_apply_json
+	owner_pid >/dev/null && refuse busy
+	result="$(jsonfilter -i "$STATUS_JSON" -e '@.error' 2>/dev/null)"
+	case "$result" in vpn|route|unsupported|config|ports|missing|generation) refuse "$result" ;; esac
+	refuse startup
 }
 
-cmd_set_auto() {
-	local en="${1:-1}" dur="${2:-60}" mode="${3:-media}" topn="${4:-3}" grp="${5:-}"
-	case "$en" in 0|1) ;; *) en="1" ;; esac
-	case "$dur" in 30|60|120) ;; *) dur="60" ;; esac
-	case "$mode" in media|instagram|youtube|light) ;; *) mode="media" ;; esac
-	case "$topn" in 1|3|5) ;; *) topn="3" ;; esac
-	[ "$grp" = "__all__" ] && grp=""
-	uci -q set x28_pw2bench.main=settings
-	uci -q set "x28_pw2bench.main.auto_enabled=${en}"
-	uci -q set "x28_pw2bench.main.auto_duration=${dur}"
-	uci -q set "x28_pw2bench.main.auto_mode=${mode}"
-	uci -q set "x28_pw2bench.main.auto_top_n=${topn}"
-	if [ -n "$grp" ]; then
-		uci -q set "x28_pw2bench.main.auto_group=${grp}"
-	else
-		uci -q delete x28_pw2bench.main.auto_group 2>/dev/null || true
+status() {
+	local own="" pid
+	alive=0
+	if pid="$(owner_pid)"; then
+		alive=1
+		own="$(cat "$XRAY_PID_FILE" 2>/dev/null)"
+		[ "$(awk '/^PPid:/{print $2}' "/proc/$own/status" 2>/dev/null)" = "$pid" ] || own=""
 	fi
-	uci -q commit x28_pw2bench
-	cmd_status
+	route_guard "$own" || true
+	catalog status "" ""
 }
 
-cmd_auto_run() {
-	[ "$(uci -q get x28_pw2bench.main.auto_enabled)" = "1" ] || exit 0
-	[ -f /etc/x28-autotune.running ] && exit 0
-	[ "$(uci -q get passwall2.@global[0].enabled)" = "1" ] || exit 0
-	ip route | grep -q '^default ' || exit 0
-	is_running && exit 0
-
-	local dur mode topn grp top_ids cur_def apply_flag=""
-	dur="$(uci -q get x28_pw2bench.main.auto_duration || echo 60)"
-	mode="$(uci -q get x28_pw2bench.main.auto_mode || echo media)"
-	topn="$(uci -q get x28_pw2bench.main.auto_top_n || echo 3)"
-	grp="$(uci -q get x28_pw2bench.main.auto_group 2>/dev/null || true)"
-	case "$dur" in 30|60|120) ;; *) dur=60 ;; esac
-	case "$mode" in media|instagram|youtube|light) ;; *) mode="media" ;; esac
-	case "$topn" in 1|3|5) ;; *) topn=3 ;; esac
-
-	mkdir -p "$BENCH_DIR"
-	chmod 700 "$BENCH_DIR"
-	run_bench_daemon "$dur" "$mode" "$grp"
-
-	[ -s "$STATUS_JSON" ] || exit 0
-	top_ids="$(TOP_N="$topn" lua -e '
-local jsonc = require("luci.jsonc")
-local n = tonumber(os.getenv("TOP_N")) or 3
-local f = io.open("/tmp/x28-pw2-bench/status.json", "r")
-local d = f and jsonc.parse(f:read("*a")) or {}
-if f then f:close() end
-local picks = {}
-for _, r in ipairs(d.results or {}) do
-	if (r.ok or 0) > 0 and #picks < n then
-		picks[#picks + 1] = r.id
-	end
-end
-print(table.concat(picks, " "))
-' 2>/dev/null)"
-
-	if [ -n "$top_ids" ]; then
-		cur_def="$(uci -q get passwall2.iran_shunt.default_node || echo _direct)"
-		cur_loss="$(CUR_ID="$cur_def" lua -e '
-local jsonc = require("luci.jsonc")
-local cid = os.getenv("CUR_ID") or ""
-local f = io.open("/tmp/x28-pw2-bench/status.json", "r")
-local d = f and jsonc.parse(f:read("*a")) or {}
-if f then f:close() end
-for _, r in ipairs(d.results or {}) do
-	if r.id == cid then print(r.loss_pct or 100); os.exit(0) end
-end
-print(100)
-' 2>/dev/null)"
-		need_switch=0
-		if [ "$cur_def" = "_direct" ] || [ "$cur_def" = "auto_best_proxy" ] || [ -z "$cur_def" ]; then
-			need_switch=1
-		elif awk -v l="${cur_loss:-100}" 'BEGIN{exit !(l + 0 > 10)}' 2>/dev/null; then
-			need_switch=1
-		fi
-		[ "$need_switch" = "1" ] && apply_flag="--apply"
-		# shellcheck disable=SC2086
-		/usr/bin/x28-pw2-balancer-sync --nodes $top_ids $apply_flag >/dev/null 2>&1 || true
-		uci -q set x28_pw2bench.main=settings
-		uci -q set "x28_pw2bench.main.last_auto_run=$(date '+%Y-%m-%d %H:%M')"
-		uci -q commit x28_pw2bench
-		logger -t x28-pw2-bench "Auto-benchmark (${dur}s ${mode} group=${grp:-all}) updated failover chain (${top_ids}); primary=${apply_flag:-kept-sticky}"
-		mkdir -p /tmp/log
-		echo "$(date '+%F %T') [x28-pw2-bench] Auto-benchmark (${grp:-all}) refreshed failover chain (${top_ids}; ${apply_flag:-sticky-kept})" >> /tmp/log/x28-events.log
-	else
-		logger -t x28-pw2-bench "Auto-benchmark (${dur}s ${mode} group=${grp:-all}) found 0 working servers; keeping current config"
-	fi
-}
-
-case "${1:-}" in
-	--start)
-		cmd_start "$2" "$3" "$4"
+umask 077
+export LC_ALL=C
+bound_wan=""
+[ ! -L "$BENCH_DIR" ] && mkdir -p "$BENCH_DIR" && chmod 700 "$BENCH_DIR" || exit 1
+case "$1" in
+	--start|--daemon) start "$@" ;;
+	--stop) cmd_stop ;;
+	--status) status ;;
+	--auto|--auto-run)
+		[ "$(uci -q get x28_pw2bench.main.auto_enabled)" = 1 ] || exit 0
+		start --start "$(uci -q get x28_pw2bench.main.auto_duration || echo 60)" \
+			"$(uci -q get x28_pw2bench.main.auto_mode || echo media)" "$(uci -q get x28_pw2bench.main.auto_group)"
 		;;
-	--daemon)
-		run_bench_daemon "$2" "$3" "$4"
-		;;
-	--stop)
-		cmd_stop
-		;;
-	--status)
-		cmd_status
-		;;
-	--apply-single|--apply-node)
-		cmd_apply_single "$2"
-		;;
-	--apply-top|--apply-balancer)
-		cmd_apply_top "$2"
-		;;
-	--set-auto)
-		shift
-		cmd_set_auto "$@"
-		;;
-	--auto-run)
-		cmd_auto_run
-		;;
-	*)
-		echo "Usage: $0 [--start <30|60|120> <media|instagram|youtube|light> [group] | --stop | --status | --apply-single <id> | --apply-top <n> | --set-auto <0|1> <dur> <mode> <topn> [group] | --auto-run]" >&2
-		exit 1
-		;;
+	*) refuse invalid ;;
 esac

@@ -18,7 +18,8 @@ grep -q 'simulated_reboot)' "$dir/lib"
 cat >"$dir/bench" <<'BENCH'
 #!/bin/sh
 case "$1" in
- --start) test "$2 $3" = "30 media" || exit 1; echo '{"started":true}';touch "$(dirname "$0")/started";;
+ --start) if [ -f "$(dirname "$0")/vpn" ]; then echo '{"started":false,"error":"vpn"}'; exit 1; fi
+          test "$2 $3" = "30 media" || exit 1; echo '{"started":true}';touch "$(dirname "$0")/started";;
  --status) echo '{"state":"done","results":[{"id":"down","loss_pct":100,"ok":0},{"id":"good","remarks":"Demo","loss_pct":0,"ok":2,"avg_ms":88}]}' ;;
 esac
 BENCH
@@ -113,6 +114,9 @@ end' < "$dir/messages"
 [ -f "$dir/started" ] && [ ! -f "$dir/switched" ] && [ ! -f "$dir/rebooted" ] || exit 1
 for term in status_OK '5G NSA' '42' 'demo_device' 'newest' 'Demo' '۶۰' '۳۰' 'cannot-test'; do grep -q "$term" "$dir/messages"; done
 ! grep -Eq 'PRIVATE_OUT|OLDEST' "$dir/messages"
+touch "$dir/vpn"
+handle_command /bench_run 120
+grep -q 'VPN مودم' "$dir/messages"
 handle_command /cancel 121
 [ ! -e "$STATE_DIR/reboot.pending" ]
 handle_command /switch 122

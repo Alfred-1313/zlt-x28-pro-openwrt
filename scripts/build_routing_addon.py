@@ -13,7 +13,6 @@ EXTRAS = {
     "extras/panel-login-fa.md": BASE / "docs/panel-login-fa.md",
     "extras/routing-fa.md": BASE / "docs/routing-fa.md",
     "extras/x28_tgbot.default": ROOT / "etc/config/x28_tgbot",
-    "extras/x28-pw2-bench": ROOT / "usr/bin/x28-pw2-bench",
     "extras/update-bench.sh": BASE / "scripts/update-bench.sh",
 }
 FILES = (
@@ -32,6 +31,8 @@ FILES = (
     "usr/lib/lua/x28_vpn.lua",
     "usr/bin/x28-tgbot",
     "usr/bin/x28-balance",
+    "usr/bin/x28-pw2-bench",
+    "www/luci-static/resources/view/x28_pw2bench/main.js",
     "usr/lib/lua/x28_telegram.lua",
     "usr/share/luci/menu.d/luci-app-x28-suite.json",
     "usr/share/rpcd/acl.d/luci-app-x28-suite.json",
