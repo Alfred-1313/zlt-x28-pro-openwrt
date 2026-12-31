@@ -299,7 +299,7 @@ commands_enabled() {
 command_api() {
 	local sms_request
 	case "$BOT_TOKEN" in ''|*[!a-zA-Z0-9:_-]*) return 1;; esac
-	case "$1" in getWebhookInfo|getMe|getUpdates|setMyCommands|sendMessage|answerCallbackQuery) ;; *) return 1;; esac
+	case "$1" in getWebhookInfo|getMe|getUpdates|getMyCommands|setMyCommands|sendMessage|answerCallbackQuery) ;; *) return 1;; esac
 	sms_request=$(printf 'url = "https://api.telegram.org/bot%s/%s"\ndata-binary = "%s"\n' \
 		"$BOT_TOKEN" "$1" "$(printf '%s' "$2" | sed 's/\\/\\\\/g; s/"/\\"/g')")
 	tg_curl -H 'Content-Type: application/json' 2>/dev/null
@@ -325,8 +325,7 @@ callback_answer() {
 	local callback_id="$1" text="$2" payload resp
 	[ -n "$callback_id" ] || return 1
 	payload=$(CB="$callback_id" TXT="$text" lua -e '
-local j=require("luci.jsonc")
-print(j.stringify({callback_query_id=os.getenv("CB"),text=os.getenv("TXT"),show_alert=false}))') || return 1
+print(require("x28_telegram").balance_callback(os.getenv("CB"),os.getenv("TXT")))') || return 1
 	resp=$(command_api answerCallbackQuery "$payload") || return 1
 	[ "$(printf '%s' "$resp" | jsonfilter -e '@.ok' 2>/dev/null)" = true ]
 }
@@ -340,7 +339,7 @@ handle_balance_callback() {
 			;;
 		mci)
 			callback_answer "$callback_id" 'در حال استعلام همراه اول…' || true
-			result=$(/usr/bin/x28-balance --check-sms 8080 0 2>/dev/null || true)
+			result=$(BAL_MCI_REPLY=1 /usr/bin/x28-balance --check-sms 8080 0 2>/dev/null || true)
 			;;
 		rightel)
 			callback_answer "$callback_id" 'در حال استعلام رایتل…' || true
@@ -360,8 +359,8 @@ command_menu() {
 local items={
  {"status","وضعیت مودم و PassWall2"},
  {"signal","سیگنال و مشخصات دکل"},
-	{"quota","مصرف سیم‌کارت و دستگاه‌ها"},
-	{"balance","استعلام ماندهٔ بسته با انتخاب اپراتور"},
+ {"quota","مصرف سیم‌کارت و دستگاه‌ها"},
+ {"balance","استعلام ماندهٔ بسته با انتخاب اپراتور"},
  {"sms","پنج پیامک دریافتی اخیر"},
  {"bench","نتیجهٔ آزمون سرورها"},
  {"bench_run","شروع آزمون ۳۰ ثانیه‌ای"},
@@ -383,7 +382,7 @@ command_identity() {
 }
 
 command_start() {
-	local me name reply started hook
+	local me name started hook
 	started=$(date +%s)
 	hook=$(command_api getWebhookInfo '{}') || return 1
 	[ "$(printf '%s' "$hook" | jsonfilter -e '@.ok')" = true ] || return 1
@@ -391,8 +390,7 @@ command_start() {
 	me=$(command_api getMe '{}') || return 1
 	name=$(printf '%s' "$me" | jsonfilter -e '@.result.username')
 	printf '%s\n' "$name" | grep -Eq '^[a-zA-Z0-9_]+$' || return 1
-	reply=$(command_api setMyCommands "$(command_menu)") || return 1
-	[ "$(printf '%s' "$reply" | jsonfilter -e '@.ok')" = true ] || return 1
+	command_refresh || return 1
 	rm -f "$STATE_DIR/reboot.pending"
 	printf '%s %s %s %s\n' "$1" "$name" "$started" 0 >"$OFFSET_FILE.next" &&
 		mv "$OFFSET_FILE.next" "$OFFSET_FILE"
@@ -401,14 +399,11 @@ command_start() {
 # Refresh Telegram's command menu without changing the stored update offset.
 # This lets an upgrade add a command while keeping unread messages intact.
 command_refresh() {
-	local me name reply
-	load_cfg
-	commands_enabled || return 1
-	me=$(command_api getMe '{}') || return 1
-	name=$(printf '%s' "$me" | jsonfilter -e '@.result.username')
-	printf '%s\n' "$name" | grep -Eq '^[a-zA-Z0-9_]+$' || return 1
-	reply=$(command_api setMyCommands "$(command_menu)") || return 1
-	[ "$(printf '%s' "$reply" | jsonfilter -e '@.ok')" = true ]
+	local menu reply
+	menu=$(command_menu) || return 1
+	reply=$(command_api setMyCommands "$menu") || return 1
+	[ "$(printf '%s' "$reply" | jsonfilter -e '@.ok')" = true ] || return 1
+	command_identity >"$STATE_DIR/menu-balance"
 }
 
 # The API can return a backlog and edited or forwarded copies. Only act on
@@ -422,6 +417,7 @@ local owner,name=os.getenv("CID"),os.getenv("BOT_NAME"):lower()
 local now,off=os.time(),tonumber(os.getenv("OFFSET"))
 local since=math.max(tonumber(os.getenv("FIRST")),now-90)
 local commands={}
+local operators={["balance:irancell"]="irancell",["balance:mci"]="mci",["balance:rightel"]="rightel"}
 for _,u in ipairs(d.result) do
  local id=tonumber(u.update_id)
  if id and id>=off then
@@ -444,10 +440,9 @@ for _,u in ipairs(d.result) do
   if type(q)=="table" and type(q.from)=="table" and type(q.message)=="table"
    and type(q.message.chat)=="table" and q.message.chat.type=="private"
    and tostring(q.message.chat.id)==owner and tostring(q.from.id)==owner
-   and not q.from.is_bot and type(q.data)=="string"
-   and q.data:match("^balance:(irancell|mci|rightel)$")
-   and type(q.id)=="string" then
-    commands[#commands+1]=string.format("%d callback %s %s",id,q.data:sub(9),q.id)
+   and not q.from.is_bot and operators[q.data] and type(q.id)=="string"
+   and #q.id<=128 and q.id:match("^[%w_%-]+$") then
+    commands[#commands+1]=string.format("%d callback %s %s",id,operators[q.data],q.id)
   end
  end
 end
@@ -456,7 +451,7 @@ for _,cmd in ipairs(commands) do print(cmd) end'
 }
 
 poll_commands() {
-	local identity="$1" wait="$2" saved name first offset response batch next update kind value callback_id
+	local identity="$1" wait="$2" saved name first offset response batch next update kind value callback_id action rc
 	read -r saved name first offset < "$OFFSET_FILE" || return 1
 	[ "$saved" = "$identity" ] || return 1
 	case "$offset" in ''|*[!0-9]*) return 1;; esac
@@ -476,15 +471,18 @@ poll_commands() {
 			[ -n "$kind" ] || continue
 			load_cfg
 			commands_enabled && [ "$(command_identity)" = "$identity" ] || return 1
-			if [ "$kind" = message ]; then
-				handle_command "$value" "$update" </dev/null
-			elif [ "$kind" = callback ]; then
-				handle_balance_callback "$value" "$callback_id" "$update" </dev/null
-			else
-				false
-			fi
-			if [ "$?" -eq 0 ]; then
-				printf '%s %s\n' "$(date +%s)" "$kind" > "$STATE_DIR/command_last_reply"
+			rc=0
+			case "$kind" in
+				message)
+					action="$value"
+					handle_command "$value" "$update" </dev/null || rc=$? ;;
+				callback)
+					action=/balance
+					handle_balance_callback "$value" "$callback_id" </dev/null || rc=$? ;;
+				*) continue ;;
+			esac
+			if [ "$rc" -eq 0 ]; then
+				printf '%s %s\n' "$(date +%s)" "$action" > "$STATE_DIR/command_last_reply"
 			else
 				date +%s >"$STATE_DIR/commands_last_error"
 			fi
@@ -504,6 +502,9 @@ commands_watch() (
 	finish=$(( $(date +%s) + 56 ))
 	if [ ! -s "$OFFSET_FILE" ] || [ "$(cut -d' ' -f1 "$OFFSET_FILE")" != "$identity" ]; then
 		command_start "$identity" || { date +%s >"$STATE_DIR/commands_last_error"; exit 1; }
+	elif [ "$(cat "$STATE_DIR/menu-balance" 2>/dev/null)" != "$identity" ]; then
+		# Upgrade the chat menu once without consuming pending updates.
+		command_refresh || date +%s >"$STATE_DIR/commands_last_error"
 	fi
 	wait=0
 	while :; do
@@ -875,7 +876,8 @@ case "${1:-status}" in
 		commands_watch </dev/null >/dev/null 2>&1 &
 		;;
 	--commands-refresh)
-		command_refresh
+		load_cfg
+		commands_enabled && command_refresh
 		;;
 	--alerts-watch)
 		alerts_watch

@@ -684,6 +684,14 @@ if action == "check-sms" then
 		os.exit(1)
 	end
 
+	-- Only the carrier can supply a reply to the private Telegram inquiry.
+	-- Keep custom shortcodes and the manual panel workflow unchanged.
+	local mci_only = os.getenv("BAL_MCI_REPLY") == "1" and to == "8080"
+	local function expected_sender(m)
+		if not mci_only then return true end
+		local sender = tostring(m.number or ""):lower():gsub("%s+", "")
+		return sender == "8080" or sender == "+988080" or sender == "988080" or sender == "mci"
+	end
 	local before = sms_list()
 	local seen = {}
 	local max_time = 0
@@ -712,7 +720,7 @@ if action == "check-sms" then
 		local cur = sms_list()
 		local newer = {}
 		for _, m in ipairs(cur) do
-			if m.dir == "in" and type(m.text) == "string" and m.text ~= "" then
+			if m.dir == "in" and expected_sender(m) and type(m.text) == "string" and m.text ~= "" then
 				local k = sms_msg_key(m)
 				local mt = tonumber(m.time) or 0
 				if not seen[k] or mt > max_time then

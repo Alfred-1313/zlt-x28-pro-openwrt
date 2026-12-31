@@ -26,6 +26,7 @@ assert.deepEqual([...page.matchAll(/this\._alertCard\(this\._\w+, '(\w+)'/g)].ma
   ['sms','quota','failover','temp','client','wan']);
 for (const key of ['alerts_schedule','--preview','quota_ready']) assert.ok(page.includes(key) && bot.includes(key),key);
 for (const key of ['balance_menu','balance_result','callback_query','answerCallbackQuery']) assert.ok(bot.includes(key),key);
+assert.equal(page.match(/\['\/balance',/g)?.length, 1);
 const vm = require('node:vm');
 const footer = fs.readFileSync(path.join(root, 'usr/share/ucode/luci/template/themes/niliacore/footer.ut'), 'utf8');
 assert.ok(footer.includes("stat('/usr/share/luci/menu.d/luci-app-x28-suite.json')"));

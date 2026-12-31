@@ -395,27 +395,43 @@ function M.balance_menu(chat)
 		chat_id=chat, parse_mode="HTML", disable_web_page_preview=true,
 		protect_content=true,
 		text="<b>📦 استعلام ماندهٔ بسته</b>\n\nاپراتور سیم‌کارت را انتخاب کنید تا کد استعلام ارسال شود.",
-		reply_markup={inline_keyboard={{
-			{text="🟨 ایرانسل", callback_data="balance:irancell"},
-			{text="🔵 همراه اول", style="primary", callback_data="balance:mci"},
-			{text="🔴 رایتل", style="danger", callback_data="balance:rightel"}
-		}}}
+		reply_markup={inline_keyboard={
+			{{text="🟨 ایرانسل", callback_data="balance:irancell"},
+			 {text="🔵 همراه اول", style="primary", callback_data="balance:mci"}},
+			{{text="🔴 رایتل", style="danger", callback_data="balance:rightel"}}
+		}}
 	})
 end
 
 function M.balance_result(chat, operator, raw)
-	local d = j.parse(raw or "")
-	if type(d) ~= "table" then d={ok=false,error="پاسخ معتبر از ابزار استعلام دریافت نشد."} end
+	local d = parse(raw) or {}
 	local label = balance_label(operator)
 	local body
-	if d.ok then
+	if d.ok==true and (type(d.raw_text)=="string" and d.raw_text~="" or tonumber(d.remaining_gb) or (d.expire_date or "")~="") then
 		local rows={"<b>اپراتور</b>  "..html(label)}
 		if tostring(d.remaining_gb or "") ~= "" then rows[#rows+1]="حجم باقی‌مانده  "..code(d.remaining_gb).." GB" end
 		if tostring(d.expire_date or "") ~= "" then rows[#rows+1]="تاریخ پایان  "..code(d.expire_date) end
-		if tostring(d.raw_text or "") ~= "" then rows[#rows+1]="\n<b>پاسخ خام اپراتور</b>\n"..quote(plain(d.raw_text)) end
+		if type(d.raw_text)=="string" and d.raw_text~="" then
+			-- Preserve multiline replies and stay below the Telegram text limit.
+			local text=d.raw_text:gsub("\r\n?","\n"):gsub("[%z\1-\9\11-\31\127]"," ")
+			local n=0
+			for pos in text:gmatch("()[%z\1-\127\194-\244]") do
+				n=n+1
+				if n>1750 then text=text:sub(1,pos-1).."…"; break end
+			end
+			rows[#rows+1]="\n<b>پاسخ اپراتور</b>\n"..quote(html(text))
+		end
 		body=table.concat(rows,"\n")
 	else
-		body="<b>اپراتور</b>  "..html(label).."\n\n"..quote("⚠️ "..plain(d.error or "پاسخی دریافت نشد."))
+		local reason="پاسخی دریافت نشد. اپراتور سیم‌کارت و آنتن مودم را بررسی کنید."
+		if d.sms_only then
+			reason="شبکه در حالت فعلی مودم از USSD پشتیبانی نمی‌کند."
+		elseif d.sent and not d.replied then
+			reason="پیامک استعلام ارسال شد. هنوز پاسخی از همراه اول نرسیده است. کمی بعد صندوق پیامک را بررسی کنید."
+		elseif d.sent==false then
+			reason="ارسال پیامک استعلام انجام نشد. توانایی ارسال پیامک سیم‌کارت را بررسی کنید."
+		end
+		body="<b>اپراتور</b>  "..html(label).."\n\n"..quote("⚠️ "..reason)
 	end
 	return payload(chat,card("📦 نتیجهٔ استعلام مانده",body,os.time()))
 end

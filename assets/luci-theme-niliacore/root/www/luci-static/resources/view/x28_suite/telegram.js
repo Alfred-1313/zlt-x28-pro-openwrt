@@ -302,6 +302,7 @@ return view.extend({
 			['/status', _('Uptime, RAM, SoC temperature, WAN IP & PassWall 2 status')],
 			['/signal', _('Live 5G/LTE RAT, Band, EARFCN, PCI, RSRP & RSRQ')],
 			['/quota', _('SIM monthly data usage, days left & top 3 LAN talkers')],
+			['/balance', 'استعلام ماندهٔ بسته از ایرانسل، همراه اول یا رایتل'],
 			['/sms', 'نمایش پنج پیامک دریافتی اخیر در چت خصوصی'],
 			['/bench', _('Show latest Proxy Stability server ranking')],
 			['/bench_run', _('Start a 30s parallel Instagram/YouTube proxy benchmark')],
