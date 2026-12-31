@@ -394,11 +394,11 @@ function M.balance_menu(chat)
 	return j.stringify({
 		chat_id=chat, parse_mode="HTML", disable_web_page_preview=true,
 		protect_content=true,
-		text="<b>📦 استعلام ماندهٔ بسته</b>\n\nاپراتور سیم‌کارت را انتخاب کنید تا کد استعلام ارسال شود.",
+		text="<b>📦 استعلام ماندهٔ بسته</b>\n\nاپراتور سیم‌کارت داخل مودم را انتخاب کنید.",
 		reply_markup={inline_keyboard={
-			{{text="🟨 ایرانسل", callback_data="balance:irancell"},
-			 {text="🔵 همراه اول", style="primary", callback_data="balance:mci"}},
-			{{text="🔴 رایتل", style="danger", callback_data="balance:rightel"}}
+			{{text="ایرانسل", callback_data="balance:irancell"},
+			 {text="همراه اول", style="primary", callback_data="balance:mci"}},
+			{{text="رایتل", style="danger", callback_data="balance:rightel"}}
 		}}
 	})
 end
@@ -424,10 +424,15 @@ function M.balance_result(chat, operator, raw)
 		body=table.concat(rows,"\n")
 	else
 		local reason="پاسخی دریافت نشد. اپراتور سیم‌کارت و آنتن مودم را بررسی کنید."
-		if d.sms_only then
-			reason="شبکه در حالت فعلی مودم از USSD پشتیبانی نمی‌کند."
+		if d.invalid_preset then
+			reason="پیامکی ارسال نشد. اتصال به شبکهٔ ایرانسل، سرشماره و متن استعلام ذخیره‌شده در پنل را بررسی کنید."
+		elseif d.sms_only then
+			reason="پاسخ USSD دریافت نشد. مودم در وضعیت «فقط پیامک» ثبت شده است."
+			if operator=="irancell" then
+				reason=reason.." برای استعلام پیامکی، سرشماره و متن معتبر ایرانسل را در بخش استعلام بستهٔ پنل ذخیره کنید."
+			end
 		elseif d.sent and not d.replied then
-			reason="پیامک استعلام ارسال شد. هنوز پاسخی از همراه اول نرسیده است. کمی بعد صندوق پیامک را بررسی کنید."
+			reason="پیامک استعلام ارسال شد. هنوز پاسخی از "..label.." نرسیده است. کمی بعد صندوق پیامک را بررسی کنید."
 		elseif d.sent==false then
 			reason="ارسال پیامک استعلام انجام نشد. توانایی ارسال پیامک سیم‌کارت را بررسی کنید."
 		end

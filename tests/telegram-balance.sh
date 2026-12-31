@@ -14,7 +14,7 @@ cat >"$dir/balance" <<'BALANCE'
 #!/bin/sh
 printf '%s\n' "$*" >>"$(dirname "$0")/calls"
 case "$1" in
- --check-ussd) echo '{"ok":true,"remaining_gb":12.5,"expire_date":"2027-01-01","raw_text":"نمونه پاسخ اپراتور <1> &"}' ;;
+ --check-ussd|--check-irancell) echo '{"ok":true,"remaining_gb":12.5,"expire_date":"2027-01-01","raw_text":"نمونه پاسخ اپراتور <1> &"}' ;;
  --check-sms) [ "$BAL_MCI_REPLY" = 1 ] || exit 1
      echo '{"ok":true,"remaining_gb":8.25,"expire_date":"2027-02-02","raw_text":"پاسخ پیامکی نمونه"}' ;;
  *) exit 1 ;;
@@ -59,7 +59,7 @@ poll_commands "$identity" 0
 [ "$(wc -l < "$dir/calls")" -eq 3 ]
 [ "$(wc -l < "$dir/callbacks")" -eq 3 ]
 [ "$(wc -l < "$dir/messages")" -eq 4 ]
-grep -Fxq -- '--check-ussd *555*1*4*1#' "$dir/calls"
+grep -Fxq -- '--check-irancell' "$dir/calls"
 grep -Fxq -- '--check-sms 8080 0' "$dir/calls"
 grep -Fxq -- '--check-ussd *200*5*2#' "$dir/calls"
 grep -q ' /balance$' "$STATE_DIR/command_last_reply"
@@ -74,9 +74,9 @@ for line in io.lines(os.getenv("DIR").."/messages") do
 end
 local rows=lines[1].reply_markup.inline_keyboard
 assert(#rows==2 and #rows[1]==2 and #rows[2]==1)
-assert(rows[1][1].callback_data=="balance:irancell" and rows[1][1].text:find("🟨"))
-assert(rows[1][2].callback_data=="balance:mci" and rows[1][2].style=="primary")
-assert(rows[2][1].callback_data=="balance:rightel" and rows[2][1].style=="danger")
+assert(rows[1][1].callback_data=="balance:irancell" and rows[1][1].text=="ایرانسل")
+assert(rows[1][2].callback_data=="balance:mci" and rows[1][2].text=="همراه اول" and rows[1][2].style=="primary")
+assert(rows[2][1].callback_data=="balance:rightel" and rows[2][1].text=="رایتل" and rows[2][1].style=="danger")
 assert(lines[2].text:find("ایرانسل") and lines[2].text:find("12.5",1,true))
 assert(lines[2].text:find("نمونه پاسخ اپراتور &lt;1&gt; &amp;",1,true))
 assert(lines[3].text:find("همراه اول") and lines[3].text:find("8.25",1,true))
@@ -116,4 +116,33 @@ SMS
 chmod 700 "$dir/sms"
 reply=$(BAL_MCI_REPLY=1 sh "$dir/query" --check-sms 8080 0)
 [ "$(printf '%s' "$reply" | jsonfilter -e '@.raw_text')" = CARRIER_REPLY ]
+# Test both Irancell methods with a fake preset, modem and SMS sender.
+# Remove the AT transport entirely so no test can initiate live USSD.
+sed -e '/^local uci = /c\local uci = {get=function(_,_,_,k) return ({method=os.getenv("METHOD"),sms_to=os.getenv("TO"),sms_text="TEST"})[k] end}' \
+    -e '/^local function read_modem_info()/,/^end$/c\local function read_modem_info() return os.getenv("NETWORK") end' \
+    -e '/^local function at_open_socket()/,/^end$/c\local function at_open_socket() return nil end' \
+    -e '/^local function at_mipc(/,/^end$/c\local function at_mipc(cmd) if cmd:find("*555*1*4*1#",1,true) then return [[+CUSD: 0,"SIMULATED",15]] end return "" end' \
+    "$dir/query" > "$dir/ir"
+if grep -Eq 'mipc_wan_cli|adb_atci_socket|/usr/sbin/x28-sms|luci.model.uci' "$dir/ir"; then exit 1; fi
+export NETWORK=43235 TO=123 METHOD=ussd
+reply=$(sh "$dir/ir" --check-irancell)
+[ "$(printf '%s' "$reply" | jsonfilter -e '@.raw_text')" = SIMULATED ]
+cat >"$dir/sms" <<'IR'
+#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+case "$1" in
+ send) [ "$2 $3" = "123 TEST" ] || exit 1; touch sent_ir; echo '{"ok":true}' ;;
+ list)
+  if [ -f sent_ir ]; then
+   echo '[{"dir":"in","time":19,"number":"77777","text":"UNRELATED 99GB"},{"dir":"in","time":12,"number":"Irancell","text":"IR_REPLY"}]'
+  else echo '[]'; fi ;;
+esac
+IR
+export METHOD=sms
+if NETWORK=43211 sh "$dir/ir" --check-irancell >/dev/null; then exit 1; fi
+if TO=8080 sh "$dir/ir" --check-irancell >/dev/null; then exit 1; fi
+if TO=1234567890 sh "$dir/ir" --check-irancell >/dev/null; then exit 1; fi
+[ ! -e "$dir/sent_ir" ]
+reply=$(sh "$dir/ir" --check-irancell)
+[ "$(printf '%s' "$reply" | jsonfilter -e '@.raw_text')" = IR_REPLY ]
 echo TELEGRAM_BALANCE_TESTS_OK

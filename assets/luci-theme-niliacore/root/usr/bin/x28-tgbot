@@ -335,7 +335,7 @@ handle_balance_callback() {
 	case "$operator" in
 		irancell)
 			callback_answer "$callback_id" 'در حال استعلام ایرانسل…' || true
-			result=$(/usr/bin/x28-balance --check-ussd '*555*1*4*1#' 2>/dev/null || true)
+			result=$(/usr/bin/x28-balance --check-irancell 2>/dev/null || true)
 			;;
 		mci)
 			callback_answer "$callback_id" 'در حال استعلام همراه اول…' || true

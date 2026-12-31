@@ -5,6 +5,7 @@
 #   x28-balance --save <method> <sms_to> <sms_text> <ussd_code>
 #   x28-balance --scan-inbox
 #   x28-balance --check-sms [to] [text]
+#   x28-balance --check-irancell
 #   x28-balance --check-ussd [code]
 #   x28-balance --parse-test <text>
 
@@ -660,9 +661,27 @@ if action == "scan-inbox" then
 	os.exit(0)
 end
 
+-- Honor an explicit local inquiry preset. Telegram never supplies SMS
+-- recipients or body text, and a preset for a different SIM is not enough.
+local irancell = action == "check-irancell"
+if irancell then
+	local network = read_modem_info()
+	local preset = read_config(network)
+	if preset.method == "sms" and uci:get("x28_quota","balance","method") == "sms" then
+		if network ~= "43235" or not preset.sms_to:match("^%d%d%d%d?%d?%d?$")
+			or preset.sms_to == "8080" or not preset.sms_text:match("%S") then
+			print(jsonc.stringify({ok=false, invalid_preset=true}))
+			os.exit(1)
+		end
+		action, arg1, arg2 = "check-sms", preset.sms_to, preset.sms_text
+	else
+		action, arg1 = "check-ussd", "*555*1*4*1#"
+	end
+end
+
 if action == "check-sms" then
-	local mccmnc = read_modem_info()
-	local cfg = read_config(mccmnc)
+	local cfg = {}
+	if arg1 == "" or arg2 == "" then cfg = read_config(read_modem_info()) end
 	local to = (arg1 ~= "") and arg1 or cfg.sms_to
 	local text = (arg2 ~= "") and arg2 or cfg.sms_text
 	local ts = now_str()
@@ -688,9 +707,11 @@ if action == "check-sms" then
 	-- Keep custom shortcodes and the manual panel workflow unchanged.
 	local mci_only = os.getenv("BAL_MCI_REPLY") == "1" and to == "8080"
 	local function expected_sender(m)
-		if not mci_only then return true end
+		if not mci_only and not irancell then return true end
 		local sender = tostring(m.number or ""):lower():gsub("%s+", "")
-		return sender == "8080" or sender == "+988080" or sender == "988080" or sender == "mci"
+		if sender == to or sender == "+98"..to or sender == "98"..to then return true end
+		if irancell then return sender == "irancell" or sender == "mtnirancell" end
+		return sender == "mci"
 	end
 	local before = sms_list()
 	local seen = {}
@@ -802,9 +823,7 @@ if action == "check-sms" then
 end
 
 if action == "check-ussd" then
-	local mccmnc = read_modem_info()
-	local cfg = read_config(mccmnc)
-	local code = (arg1 ~= "") and arg1 or cfg.ussd_code
+	local code = (arg1 ~= "") and arg1 or read_config(read_modem_info()).ussd_code
 	local ts = now_str()
 
 	if code == "" or not code:match("^[%*#0-9]+$") or #code < 2 or #code > 32 then
@@ -927,6 +946,9 @@ case "${1:-status}" in
 	--scan-inbox)
 		with_lock run_lua scan-inbox
 		;;
+	--check-irancell)
+		with_lock run_lua check-irancell
+		;;
 	--check-sms)
 		sms_to="${2:-}"
 		sms_text="${3:-}"
@@ -952,7 +974,7 @@ case "${1:-status}" in
 		run_lua parse-test "${2:-}"
 		;;
 	*)
-		echo "Usage: $0 [--status | --save <method> <sms_to> <sms_text> <ussd_code> | --scan-inbox | --check-sms [to] [text] | --check-ussd [code]]" >&2
+		echo "Usage: $0 [--status | --save <method> <sms_to> <sms_text> <ussd_code> | --scan-inbox | --check-irancell | --check-sms [to] [text] | --check-ussd [code]]" >&2
 		exit 1
 		;;
 esac
